@@ -525,14 +525,34 @@ Replacement clears volatile state, fences the prior writer and rebuilds from an
 empty checkpoint, one finite owner suffix per step in any order. Replacement
 can interrupt partial recovery again. A lost reply can span a later insertion.
 
-Eleven single-guard controls cover scope on two routes, fingerprint conflicts,
+Twelve single-guard controls cover scope on two routes, fingerprint conflicts,
 losing proposal execution, original counts, writer epoch, current disclosure,
-terminal cancellation, quota, ordering and readiness. Using local positions
+terminal cancellation, quota, ordering, readiness and serialization. Using local positions
 collides across partitions. Treating an unavailable suffix as empty loses a
-durable winner. These last two controls exercise proposed storage semantics.
+durable winner. Allowing Queue admission between Table selection and append
+lets both requests win. These last three controls exercise proposed semantics
+without a corresponding installed crash point.
 Two separate Queue profiles check eventual directory readiness and settlement
 under weak fairness of recovery and execution after interruptions stop.
 Availability of the full inventory and current authority for repair are assumed.
+
+The [Zig adapter](write_lifecycle_state.zig) replays the nine split-path
+counterexamples and six additional histories against memory-backed production
+owners. Both proposals are staged before the race. Stage events release each
+proposal to the caller. Additional histories reverse admission order, lose the
+Catalog reply and reopen the original binding before further work. They cover
+both winning owners, identical retries, different accounts and distinct tokens.
+Table reply loss is injected during commit. The adapter reads the durable
+outcome before retry, then compares the exact original receipt and counts.
+For disclosure it repeats an authorized lookup after revocation and requires
+denial. This is a component check of current authority, with no transport.
+
+The audit reopens the Catalog, enumerates pending work, resolves only stored
+references and settles with real owner evidence. It checks token and operation
+lookup against ordered history, including continuation after each ID, charged
+operations and bytes, zero pending work, Table keys and values, and the Queue
+append receipt and cut. The [driver](write_lifecycle_model.py) uses fixed
+fixture expectations and retains the routing traces and results separately.
 
 The model assumes a serialized local decision, atomic durable records and a
 complete retained inventory. Account operations have unit cost. It abstracts

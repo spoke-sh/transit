@@ -108,16 +108,18 @@ ROUTING_GUARDS = (
     ("quota", "CheckQuota", "Quota"),
     ("distinct", "CheckOrder", "OrderedHistory"),
     ("tables", "CheckReady", "IndexComplete"),
+    ("queue", "CheckSerialization", "UniqueWinner"),
 )
-CANDIDATE_ONLY = {"CheckOrder", "CheckReady"}
+CANDIDATE_ONLY = {"CheckOrder", "CheckReady", "CheckSerialization"}
 ROUTING_ACTIONS = {"Init", "Replace", "RebuildA", "RebuildB", "RebuildCatalog",
                    "Inspect", "Revoke", "Respond", "Denied", "Cancel", "LoseReply",
                    "LaterInsert", "Retry"} | {
-    f"{action}{i}" for action in ("Stage", "Admit", "Duplicate", "Conflict", "Commit", "Settle")
+    f"{action}{i}" for action in ("Stage", "Select", "Admit", "Duplicate", "Conflict", "Commit", "Settle")
     for i in range(1, 4)}
 
 
 def routing_checks(destination, seconds, evidence):
+    traces = {}
     for combined in (False, True):
         path = "combined" if combined else "split"
         for scenario in (*ROUTING_PROFILES, "fair"):
@@ -143,6 +145,55 @@ def routing_checks(destination, seconds, evidence):
             "owner": "candidate only" if combined else "split"
         }, indent=2) + "\n")
         evidence["checks"].append({"name": name, "status": "detected", "invariant": invariant})
+        if not combined:
+            traces[(scenario, guard)] = actions
+    return traces
+
+
+def replay_routing(binary, traces, destination, seconds):
+    # Fixed fixture data-operation IDs. SQL operation IDs are independently
+    # checked for stable lookup and order by the adapter, never guessed as LSNs.
+    first = {"replies": [101, 0], "refusal": "none", "keys": [[101, 0], [0, 0]],
+             "enqueued": 0, "history": [101, 0], "charged": [1, 0]}
+    conflict = first | {"refusal": "ClientTokenConflict"}
+    expected = {
+        "CheckScope": conflict, "CheckFingerprint": conflict,
+        "CheckOriginal": first | {"replies": [101, 101]},
+        "CheckCounts": first | {"keys": [[101, 103], [0, 0]]},
+        "CheckFence": first | {"replies": [0, 0], "keys": [[0, 0], [0, 0]], "history": [0, 0],
+                                "charged": [0, 0], "refusal": "StaleWriterEpoch"},
+        "CheckDisclosure": first | {"refusal": "CatalogDenied"},
+        "CheckStable": first,
+        "CheckQuota": first | {"refusal": "ClientTokenCapacity"},
+    }
+    cases = [([f"Route{scenario.capitalize()}", *events], expected[guard])
+             for (scenario, guard), events in traces.items()]
+
+    # The shortest TLC violations admit caller 1 first. Also force the reverse
+    # order, lose the Catalog reply and recover before the rival submits.
+    reverse = ["Init", "Stage1", "Stage2", "LoseBinding2", "RebuildCatalog",
+               "Admit1", "Admit2", "Commit2"]
+    second = conflict | {"replies": [0, 102], "history": [102, 0]}
+    both = first | {"replies": [101, 102], "history": [101, 102]}
+    cases.extend([
+        (["RouteTables", *reverse], second | {"keys": [[0, 0], [102, 0]]}),
+        (["RouteQueue", *reverse], second | {"keys": [[0, 0], [0, 0]], "enqueued": 1}),
+        (["RouteSame", *reverse], second | {"replies": [102, 102], "refusal": "none"}),
+        (["RouteAccounts", *reverse], both | {"keys": [[101, 102], [0, 0]], "charged": [1, 1]}),
+        (["RouteDistinct", *reverse], both | {"keys": [[101, 0], [102, 0]], "charged": [2, 0],
+                                               "history": [102, 101]}),
+        (["RouteQueue", "Init", "Stage1", "Stage2", "LoseBinding1", "RebuildCatalog",
+          "Admit2", "Admit1", "Commit1", "LoseReply", "Retry"], conflict),
+    ])
+    directory = destination / "routing-replay"
+    directory.mkdir()
+    actual = run_traces(binary, [events for events, _ in cases], directory, seconds)
+    (directory / "replay-results.json").write_text(json.dumps(actual, indent=2) + "\n")
+    for (events, oracle), result in zip(cases, actual, strict=True):
+        if result != oracle:
+            raise AssertionError(f"routing replay {events}: {result} != {oracle}")
+    return {"split_counterexamples": len(traces), "additional_histories": len(cases) - len(traces),
+            "candidate_only": sorted(CANDIDATE_ONLY)}
 
 
 def main():
@@ -174,7 +225,8 @@ def main():
                 "checks": []}
     traces = {}
     try:
-        routing_checks(destination, args.seconds, evidence)
+        routing = routing_checks(destination, args.seconds, evidence)
+        replay = replay_routing(args.binary, routing, destination, args.seconds)
         profiles = [(kind, variant, path) for path in ("split", "combined")
                     for kind in ("insert", "update", "delete", "truncate")
                     for variant in (("normal", "noop", "empty", "invalid") if kind == "update"
@@ -247,7 +299,7 @@ def main():
                 if actual[field] != value:
                     raise AssertionError(f"{guard} token replay {events}: {actual} != {expected_tokens[guard]}")
         (destination / "replay-results.json").write_text(json.dumps(replayed, indent=2) + "\n")
-        evidence["implementation_replay"] = {"selected_lifecycle_counterexamples": len(traces),
+        evidence["implementation_replay"] = {"routing": replay, "selected_lifecycle_counterexamples": len(traces),
                                               "tokens": len(token_traces), "truncate": False, "finite_edge_correspondence": False}
         evidence["binary_sha256"] = hashlib.sha256(Path(args.binary).read_bytes()).hexdigest()
         evidence["config_sha256"] = {cfg.parent.name: hashlib.sha256(cfg.read_bytes()).hexdigest()

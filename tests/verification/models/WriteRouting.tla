@@ -4,7 +4,8 @@ EXTENDS Naturals, Sequences, FiniteSets
 \* including its data operation, object and definition. Queue and DDL use the
 \* split path even when a Table may combine acceptance and completion.
 CONSTANTS Scenario, Combined, CheckScope, CheckOriginal, CheckOrder,
-          CheckReady, CheckFence, CheckDisclosure, CheckStable, CheckQuota, CheckCounts, CheckFingerprint
+          CheckReady, CheckFence, CheckDisclosure, CheckStable, CheckQuota,
+          CheckCounts, CheckFingerprint, CheckSerialization
 
 Callers == IF Scenario = "history" THEN 1..3 ELSE 1..2
 Account(i) == IF i = 2 /\ Scenario = "accounts" THEN 2 ELSE 1
@@ -18,13 +19,13 @@ Target(i) == CASE i = 1 -> "A"
 Joined(i) == Combined /\ Target(i) \in {"A","B"}
 Owner(i) == IF Joined(i) THEN Target(i) ELSE "Catalog"
 Owners == {Owner(i) : i \in Callers}
-Fingerprint(i) == Target(i)
+Fingerprint(i) == <<Account(i), Target(i)>>
 Limit == IF Scenario = "quota" THEN 1 ELSE 3
 \* log is the observer's interleaving of separate durable logs. Only a single
 \* owner's subsequence is available on its recovery page. No global LSN.
-VARIABLES log, directory, remaining, staged, epoch, effects, pending,
+VARIABLES log, claim, directory, remaining, staged, epoch, effects, pending,
           cancelled, buffered, allowed, probe, last
-vars == <<log,directory,remaining,staged,epoch,effects,pending,cancelled,
+vars == <<log,claim,directory,remaining,staged,epoch,effects,pending,cancelled,
           buffered,allowed,probe,last>>
 Accepted == {log[j].caller : j \in DOMAIN log}
 Ready == remaining = {}
@@ -34,7 +35,8 @@ Known(i) == {r \in directory : Key(i) = Key(r.caller) /\
 Sequence(i) == 1 + Cardinality(IF CheckOrder THEN AccountEntries(i)
     ELSE {r \in AccountEntries(i) : Owner(r.caller) = Owner(i)})
 Tag(action,i) == action \o (CASE i = 1 -> "1" [] i = 2 -> "2" [] OTHER -> "3")
-Init == /\ Scenario \in {"same","tables","queue","accounts","distinct","history","quota","policy"}
+Init == /\ claim = 0
+        /\ Scenario \in {"same","tables","queue","accounts","distinct","history","quota","policy"}
         /\ probe = [lost |-> FALSE, later |-> 0, count |-> 0] /\ log = <<>> /\ directory = {} /\ remaining = {}
         /\ epoch = 1 /\ staged = [i \in Callers |-> 0]
         /\ effects = {} /\ pending = {} /\ cancelled = {}
@@ -45,11 +47,24 @@ Stage(i) == /\ i \notin {r.caller : r \in directory} /\ staged[i] # epoch
             /\ last' = Tag("Stage",i)
             /\ UNCHANGED <<log,directory,remaining,epoch,effects,pending,cancelled,buffered,allowed>>
 
+Eligible(i) ==
+    /\ Ready /\ staged[i] # 0 /\ Known(i) = {}
+    /\ CheckFence => staged[i] = epoch
+    /\ CheckQuota => Cardinality(AccountEntries(i)) < Limit
+
+\* Hold the admission fence from the last absence check through append.
+\* Losing a volatile claim alone accepts nothing. The serialization control
+\* lets Catalog admissions ignore a Table claim and exposes the stale check.
+SelectTable(i) ==
+    /\ Joined(i) /\ claim = 0 /\ Eligible(i)
+    /\ claim' = i /\ last' = Tag("Select",i)
+    /\ UNCHANGED <<log,directory,remaining,staged,epoch,effects,pending,cancelled,buffered,allowed>>
+
 Admit(i) ==
     LET receipt == [caller |-> i, id |-> Sequence(i), generation |-> staged[i]]
-    IN /\ Ready /\ staged[i] # 0 /\ i \notin {r.caller : r \in directory} /\ Known(i) = {}
-       /\ CheckFence => staged[i] = epoch
-       /\ CheckQuota => Cardinality(AccountEntries(i)) < Limit
+    IN /\ IF Joined(i) THEN claim = i
+             ELSE (claim = 0 \/ ~CheckSerialization) /\ Eligible(i)
+       /\ claim' = IF Joined(i) THEN 0 ELSE claim
        /\ log' = Append(log,receipt)
        /\ directory' = IF Joined(i) THEN directory ELSE directory \cup {receipt}
        /\ remaining' = IF Joined(i) THEN remaining \cup {Owner(i)} ELSE remaining
@@ -78,7 +93,7 @@ Settle(i) == /\ Ready /\ i \in pending \cap (effects \cup cancelled)
 \* Lose all volatile indexing and replies. A second interruption during
 \* recovery starts from the same checkpoint (empty in this small instance).
 Replace == /\ epoch = 1 \/ (~Ready /\ remaining # Owners)
-           /\ epoch' = 2 /\ directory' = {} /\ remaining' = Owners
+           /\ epoch' = 2 /\ claim' = 0 /\ directory' = {} /\ remaining' = Owners
            /\ buffered' = "empty" /\ last' = "Replace"
            /\ UNCHANGED <<log,staged,effects,pending,cancelled,allowed>>
 Rebuild(o) ==
@@ -101,9 +116,12 @@ Revoke == /\ allowed /\ allowed' = FALSE /\ last' = "Revoke"
 Respond == /\ buffered = "held" /\ buffered' = "empty"
            /\ last' = IF CheckDisclosure /\ ~allowed THEN "Denied" ELSE "Respond"
            /\ UNCHANGED <<log,directory,remaining,staged,epoch,effects,pending,cancelled,allowed>>
-Route == (\E i \in Callers : Stage(i) \/ Admit(i) \/ Duplicate(i) \/ Commit(i) \/ Settle(i))
-        \/ Replace \/ (\E o \in Owners : Rebuild(o))
-        \/ (Scenario = "policy" /\ (Cancel \/ Inspect \/ Revoke \/ Respond))
+Worker(i) == (Commit(i) \/ Settle(i)) /\ UNCHANGED claim
+Repair == (\E o \in Owners : Rebuild(o)) /\ UNCHANGED claim
+Route == (\E i \in Callers : SelectTable(i) \/ Admit(i) \/ Worker(i)
+                         \/ ((Stage(i) \/ Duplicate(i)) /\ UNCHANGED claim))
+         \/ Replace \/ Repair
+         \/ (Scenario = "policy" /\ (Cancel \/ Inspect \/ Revoke \/ Respond) /\ UNCHANGED claim)
 \* One independent later insert. A retry observes the frozen one-row
 \* outcome even if the current Table now has two rows.
 Observation ==
@@ -116,15 +134,15 @@ Observation ==
              /\ probe' = [probe EXCEPT !.count = IF CheckCounts THEN 1 ELSE 1 + probe.later]
              /\ last' = "Retry"
          [] OTHER -> FALSE
-    /\ UNCHANGED <<log,directory,remaining,staged,epoch,effects,pending,cancelled,buffered,allowed>>
+    /\ UNCHANGED <<log,claim,directory,remaining,staged,epoch,effects,pending,cancelled,buffered,allowed>>
 Next == (Route /\ UNCHANGED probe) \/ Observation
 Spec == Init /\ [][Next]_vars
 
 \* Conditional recovery only. Once interruptions stop, a fair worker
 \* scans the complete inventory, executes and settles existing work.
-Advance == (\E o \in Owners : Rebuild(o)) \/ (\E i \in Callers : Commit(i) \/ Settle(i))
+Advance == Repair \/ (\E i \in Callers : Worker(i) \/ (claim = i /\ Admit(i)))
 FairSpec == Spec /\ WF_vars(Advance /\ UNCHANGED probe)
-Recovered == (<>[](last # "Replace")) => <>[](Ready /\ pending = {})
+Recovered == (<>[](last # "Replace")) => <>[](Ready /\ claim = 0 /\ pending = {})
 
 TruthfulCounts == probe.count \in 0..1
 FingerprintConflict == \A i \in Callers : last = Tag("Duplicate",i) =>
