@@ -3,8 +3,9 @@
 A shared SQL service with native HTTP/TLS, private Unix peer, PostgreSQL and
 MySQL adapters over explicit Transit catalogs and source bindings.
 The standalone executable composes the [shared SQL host](../../packages/zig/transit-sql-host/README.md) and public Catalog and Query clients;
-it has no storage-provider access. Each SQL account has Catalog-owned operation
-recovery and one database principal independently of its network connections. Direct Table reads
+it has no storage-provider access. Each SQL account has one operation history
+across Catalog and Table decisions and one database principal independently of
+its network connections. Direct Table reads
 and operation evidence use that caller's current native
 database/schema/Table grants and retain their selected role through recovery.
 

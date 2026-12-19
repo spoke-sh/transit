@@ -180,11 +180,13 @@ All operations use the current Table principal and role.
 | --- | --- |
 | `list [AFTER_ID]` | Reads at most eight operation references and an optional next numeric cursor |
 | `status OPERATION` | Reads the original domain outcome with current disclosure authorization |
-| `cancel OPERATION` | Records sticky cancellation intent; the original owner decides the terminal outcome |
+| `cancel OPERATION` | Records sticky cancellation intent for pending work. A completed single-decision Table write returns its unchanged receipt and progress |
 | `credential PASSWORD_FILE VERIFIER_FILE REVISION` | Atomically writes a salted verifier |
 
-List and status do not publish recovery work. Pagination is ordered by original
-acceptance LSN; it is not an atomic snapshot. Concurrent progress can change an
+List and status do not publish recovery work. Pagination follows the account's
+operation IDs across Catalog and Table decisions. The receipt's partition and
+log position identify the owning decision. Use `operation_id` for status and
+cancellation. Each page is a separate observation. Concurrent progress can change an
 operation between listing and inspection. Retained history has no automatic
 expiry. Terminal mutation counts require CONNECT, USAGE and the original action's
 privilege. Revoking INSERT hides its receipt without undoing an accepted insert.

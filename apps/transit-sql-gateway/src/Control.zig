@@ -67,9 +67,11 @@ pub fn run(init: std.process.Init, args: []const []const u8, diagnostics: *g.que
     const state = try source.operation(try number(args, 2));
     const caller = source.direct(state);
     if (std.mem.eql(u8, action, "cancel")) {
+        if (state.receipt.table_result != null) return print(init, state);
         return print(init, try g.catalog.DirectClientToken.update(caller, .{ .key = state.receipt.binding.key, .expected = state.revision, .pending = state.pending, .cancel = true, .record = state.record }));
     }
     if (!std.mem.eql(u8, action, "status")) return error.ExpectedControlArguments;
+    if (state.receipt.table_result != null) return print(init, .{ .operation = state, .terminal = try g.Terminal.fromTableReceipt(state.receipt) });
     const reference = state.receipt.binding.intent;
     if (reference == .external) return print(init, try g.SessionOperations.external(client.execution, &source, state.id()));
     const response = try reference.operation(caller, .inspect, 1);

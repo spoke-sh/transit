@@ -259,7 +259,7 @@ flowchart LR
   Native --> Registry
   Registry --> Session[Session: settings, prepared handles, cursor]
   Session --> Read[Authorized Fuze snapshot execution]
-  Session --> Account[Catalog operation history and recovery]
+  Session --> Account[Account operation history and recovery]
   Account --> Catalog[Catalog and Table owner]
   Account --> Query[Captured Query owner]
   Account --> Settings[Configuration owner]
