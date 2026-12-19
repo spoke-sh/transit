@@ -9,6 +9,34 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table decision recovery — 2026-12-19
+
+Can an unobserved Table decision lose its account token to another owner?
+At [`6ba08b7f9`](https://github.com/spoke-sh/transit/commit/6ba08b7f9df913e5e1c5fb1f2aa12a5abebeb3da),
+`nix develop --command just test::write-lifecycle-model` passed 41 finite
+safety profiles, three conditional progress checks and 27 named negative
+controls. The [routing adapter](../../../tests/verification/models/README.md#account-wide-token-routing)
+replayed nine split counterexamples, six further memory histories and six
+disk histories. The local evidence file
+`.cache/verification/write-lifecycle-model/20261219T111129-1256490/evidence.json`
+had SHA-256 `2cacc0e72e105732a8659257f8b322b8b7c08bc6cbe6efdf1a28d600a3f78206`.
+
+The driver killed separate children before the Table append, after the disk
+append returned to the test adapter and during Table log reconstruction.
+The starting checkpoint contained a prior terminal Table receipt. The account
+also had one pending and one settled Catalog operation. Fresh owners observed
+absence before append, rejected the stale writer and recovered operation 4
+after append. A competing Queue request conflicted. The original retry left
+both log tails unchanged, with four charges and one pending entry.
+
+The same Catalog sources passed all 15 `client token` tests with a fresh Zig
+cache. The checks included removing and restoring a required receipt page
+after archive, trim, rename, DROP and name reuse. The disk adapter injected
+an append refusal and an acknowledgement loss separately. These results
+cover [local client receipts](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings).
+They do not establish power-loss behavior, installed transport coverage,
+distributed writer serialization or latency.
+
 ## Account-wide token routing — 2026-12-19
 
 Can two operations win the same account token if a Table records its own

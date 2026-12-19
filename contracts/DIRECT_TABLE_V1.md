@@ -781,8 +781,10 @@ lease is an incompatible saved request, not an implicit single-fence form.
 original row-operation state. INSERT/UPDATE/DELETE evaluate their frozen work and
 publish state, indexes and outcome in one Table WAL append. There is no
 intermediate Table admission record. Repeating the exact request returns the
-original outcome; changed work conflicts. Token acceptance and recovery-index
-settlement remain separate Catalog transitions. DDL is excluded from this action.
+original outcome. Changed work conflicts. This action does not bind a token.
+An existing Catalog binding still needs its separate settlement. Use
+[`client_token.commit_table`](#durable-client-token-bindings) to accept a token
+with the terminal DML decision. DDL is excluded from both actions.
 
 Catalog roots require all token, operation, pending and account directories and
 counters. The shared definition rejects superseded layouts before execution;

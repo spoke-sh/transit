@@ -1874,10 +1874,10 @@ acknowledgement is therefore a storage-format/recovery change, not a consequence
 of a lifecycle model passing. A token directory and a Table log cannot be treated
 as one atomic domain merely because both use WAL.
 
-Separate-acceptance and candidate combined-acceptance profiles check the same
-finite safety predicates. The latter models an atomic acceptance/decision action;
-it does not prove refinement of the installed multi-step path or implementation
-of transaction coordination. The modeled TRUNCATE action is a proposed empty
+Separate and combined acceptance profiles check the same finite safety
+predicates. The combined model abstracts the atomic decision. Disk tests
+interrupt the writer around the WAL append and during recovery. Neither
+establishes general refinement or transaction coordination. The modeled TRUNCATE action is a proposed empty
 successor, distinct from executable DELETE and from physical reclamation.
 
 The executable model guide records bounds, fairness, removed-guard controls and

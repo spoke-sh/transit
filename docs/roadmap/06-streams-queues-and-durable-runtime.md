@@ -8,11 +8,10 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [G.1b — commit eligible Table work in one WAL decision](#g1b-commit-eligible-table-work-in-one-wal-decision).
-After losing an autocommit reply, a caller should recover the original operation
-and counts by token, even after a restart and later writes. Start with one
-`INSERT` on local disk and a competing Queue request. Prove that both see the
-same winner before extending the path to `UPDATE` and `DELETE`.
+**Next delivery:** Finish [G.1b qualification](#g1b-acceptance) for the
+[single-decision Table path](#g1b-commit-eligible-table-work-in-one-wal-decision).
+Keep mixed-owner recovery, contention and installed evidence distinct before
+extending the receipt to [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -388,17 +387,16 @@ runtime is implemented.
 [Implementation tracker #211](https://github.com/spoke-sh/transit/issues/211)
 orders contract/model work, concrete replay, exact console measurement, resident
 owners, bounded publication batches, combined single-partition commitment and
-read-after-write qualification. Preserve the separate Catalog acceptance and
-Table completion boundaries until a common transaction envelope actually replaces
-them. The [finite models](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
-include both paths without treating the candidate as implemented.
+read-after-write qualification. The [finite models](../../tests/verification/models/README.md#finite-sql-write-lifecycle-models)
+cover separate and combined decisions. The [direct contract](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+defines the single-partition Table profile and the remaining split bindings.
 
 The resident-owner/direct-completion implementation delivers part of W4: bounded
 catalog and Table workspaces, suffix validation on changed history, exact proof
 verification reuse, principal projections tied to the complete native head, and
 foreground INSERT/UPDATE/DELETE completion through the original accepted intent.
-Successful foreground writes return authoritative counts without client polling;
-Catalog pending accounting still settles separately. Current authorization,
+Successful foreground writes return authoritative counts without client polling.
+Eligible autocommit Table decisions leave no pending entry. Current authorization,
 activation fencing, recovery and control capacity remain independent gates.
 Repeated immutable publication can reuse an acknowledged object within the same
 exclusive owner epoch; first-publication durability barriers remain required.
@@ -1176,7 +1174,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | Review the proposed fence and receipt below | [Disk checkpoint](#first-checkpoint-on-local-disk) followed by [installed recovery and WAL counts](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | Exclusive Catalog fence and terminal receipt | [Disk checkpoint](#first-checkpoint-on-local-disk) followed by [installed recovery and WAL counts](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1388,10 +1386,10 @@ No durability barrier is removed by the model.
 
 #### G.1b Commit eligible Table work in one WAL decision
 
-**Decision for review.** Adopt the [G.1a protocol](#g1a-prove-account-wide-routing-and-recovery)
+**Local decision.** Use the [G.1a protocol](#g1a-prove-account-wide-routing-and-recovery)
 for fully staged, single-partition autocommit `INSERT`, `UPDATE` and `DELETE`
-under one fenced local Catalog. Give the signed direct service one operation
-that accepts a binding and decides the Table work together. This replaces
+under one fenced local Catalog. The signed direct service accepts the binding
+and decides the Table work together through `client_token.commit_table`. This replaces
 the foreground sequence of Catalog bind, Table `commit_saved` and Catalog
 settlement for eligible writes.
 
@@ -1400,9 +1398,14 @@ own decision paths. All routes must share the same token check, account sequence
 and quota accounting. Defer `TRUNCATE` to G.2 and latency qualification to G.3.
 The checkpoints below belong to one current-v1 cutover.
 
+The [disk recovery account](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
+covers competing owners and process interruption. Outstanding acceptance rows
+below require their own observations, including installed contention, collection
+and deployment budgets.
+
 ##### First checkpoint on local disk
 
-- [ ] **Specify the receipt and fixtures.** Define the change across the
+- [x] **Specify the receipt and fixtures.** Define the change across the
   [direct](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings),
   [SQL](../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery) and
   [storage](../../contracts/TRANSIT_STORAGE_V1.md) contracts. Allocate an
@@ -1412,7 +1415,7 @@ The checkpoints below belong to one current-v1 cutover.
   coordination, branch cuts and progress revision checks tied to their owners.
   Specify pre-admission refusal, uncertain submission and terminal success or
   rejection separately.
-- [ ] **Record one decision.** Start with a frozen `INSERT` in
+- [x] **Record one decision.** Start with a frozen `INSERT` in
   [TablePartition](../../packages/zig/transit-storage/src/TablePartition.zig).
   Extend [record validation](../../packages/zig/transit-storage/src/TablePartitionRecord.zig)
   and [recovery](../../packages/zig/transit-storage/src/TableRecovery.zig)
@@ -1421,7 +1424,7 @@ The checkpoints below belong to one current-v1 cutover.
   fit the encoded record within existing limits and prepare all required pages
   before the guarded `TWAL1` append. Preserve first-publication barriers. A
   staged object or an identity claim alone cannot establish token acceptance.
-- [ ] **Make both owners searchable.** Replace the Catalog-only log offset in
+- [x] **Make both owners searchable.** Replace the Catalog-only log offset in
   [DirectCatalogStore](../../packages/zig/transit-catalog/src/DirectCatalogStore.zig)
   with a typed receipt locator. Recover the account sequence, tokens, ordered
   operations, pending work and usage from paged checkpoint data and subsequent
@@ -1443,7 +1446,7 @@ The checkpoints below belong to one current-v1 cutover.
   response. On ambiguous append or failed publication, block competing
   admission and absence claims until reconciliation. Withhold Catalog
   readiness if the affected scope or total charge is unknown.
-- [ ] **Account for terminal decisions.** Update
+- [x] **Account for terminal decisions.** Update
   [DirectClientToken](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
   so a terminal receipt retains its operation and byte charges without a
   pending entry. Preserve reservations, cancellation and settlement for
@@ -1458,12 +1461,12 @@ The checkpoints below belong to one current-v1 cutover.
 
 ##### Complete the shared path and cut over
 
-- [ ] **Cover all eligible outcomes.** Extend the same decision to `UPDATE`,
+- [x] **Cover all eligible outcomes.** Extend the same decision to `UPDATE`,
   `DELETE`, zero matches, unchanged rows and durable statement rejection.
   Return the saved counts or rejection reason on retry, including after a
   later change to the same key. Refuse invalid or unauthorized submissions
   before acceptance.
-- [ ] **Route direct and SQL callers.** Connect the signed
+- [x] **Route direct and SQL callers.** Connect the signed
   [protocol](../../packages/zig/transit-catalog/src/DirectTableProtocol.zig),
   dispatch, response and client to the fenced owner. In
   [DatabaseRuntime](../../packages/zig/transit-sql/src/DatabaseRuntime.zig),

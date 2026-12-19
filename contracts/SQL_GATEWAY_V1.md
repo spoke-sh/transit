@@ -481,11 +481,12 @@ Station mailbox frames or KV values.
 
 The [direct contract](DIRECT_TABLE_V1.md#durable-client-token-bindings) owns
 account/token first-bind selection, recovery CAS transitions, request fences and
-paged inventory. An accepted SQL ID is the token's Catalog acceptance position;
-the underlying operation retains its independent, original data identity.
-Repeated tokens return the original binding under current rights. Different
-fingerprints conflict. Staging is not admission; token acceptance is not data
-completion. A missing reply requires inspecting the original token or operation.
+paged inventory. An accepted SQL ID orders the account's operations across
+Catalog and Table owners. The frozen data operation and the owner's WAL position
+have independent identities. Repeated tokens return the original binding under
+current rights. Different fingerprints conflict. Only the durable decision
+establishes acceptance. A missing reply requires inspecting the original token
+or operation.
 
 CREATE IF NOT EXISTS on an existing Table and DROP IF EXISTS on an absent name
 produce name assertions. Their commitment includes the exact SQL, dialect and
@@ -497,15 +498,17 @@ from the changed schema. Preparation does not allocate or publish either kind.
 `transit-sql` depends only on public client, Catalog, direct query and logical
 result/session contracts. Its build graph rejects Station dependencies.
 `DatabaseRuntime` observes the bounded pending index and advances original saved
-intents. `commit_saved` commits complete single-partition DML with one Table WAL
-append, including its outcome; it does not publish an intermediate Table
-admission. Token acceptance and pending-index settlement use separate Catalog
-transitions. DDL and cancellation use their owning public operation contracts.
+intents. For fully staged single-partition autocommit Table DML,
+`client_token.commit_table` publishes the binding and terminal outcome in one
+Table WAL decision. It never adds pending work. If a Catalog binding won first,
+only its original saved intent may execute. That path uses `commit_saved` and
+settles pending progress separately. DDL and cancellation use their owning
+public operation contracts.
 
 `DatabaseAccount.Configuration` fixes realm, account, database principal and one
 to eight namespace/role routes within one Catalog. Independent catalogs cannot
 share an account's numeric operation IDs. Operation, recovery-byte and pending
-budgets are charged atomically by Catalog admission. Pending capacity is released
+budgets are charged under the same exclusive Catalog fence. Pending capacity is released
 on settlement; retained identities and byte charges remain. The default pending
 limit is 16 and its maximum is 1024. Budget changes require a separately designed
 account reconfiguration operation; changing a runtime configuration cannot

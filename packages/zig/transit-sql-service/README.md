@@ -65,10 +65,11 @@ an already open result keeps its original snapshot through completion.
 
 Native SQL and the database wire adapters attempt accepted INSERT, UPDATE and
 DELETE in the submitting request. Successful responses carry the owner's verified
-terminal outcome and matched/changed counts. The foreground also settles pending
-accounting; a failed settlement or interrupted command wakes recovery with the
-original token and frozen intent. Status remains observation-only; ordinary
-retries never recompile accepted SQL against later data.
+terminal outcome and matched/changed counts. A fully staged single-partition
+autocommit Table statement records its token and outcome together. Recovery
+discovers the original receipt even if the reply was lost. Separate Catalog
+bindings retain their pending work until settlement. Status only observes the
+operation. Ordinary retries never recompile accepted SQL against later data.
 
 `SessionTransaction` attaches temporary sessions to Catalog-owned mixed-object
 transactions. `TransactionSql` parses common BEGIN/COMMIT/ROLLBACK and savepoint
