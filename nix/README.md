@@ -416,7 +416,7 @@ TLC, Lean, Git, Vite+, Node and task runner. It installs locked frontend
 dependencies for the Board TypeScript correspondence check and does not wait for
 SDK tests. It obtains its Nix tools from the pinned upstream substitutes
 and restores only the Zig dependency cache. It neither stores another Nix archive
-nor removes the hosted image's unrelated SDK installations. Its 15-minute job limit includes cold preparation and concrete
+nor removes the hosted image's unrelated SDK installations. Its 30-minute job limit includes cold preparation and concrete
 Zig replay; unchanged task-local limits still apply. `just ci clean --lane formal`
 uses this same shell and records clone, shell, dependency and check phases
 separately. Other single-lane clean runs likewise use the environments declared
@@ -444,11 +444,11 @@ the store. Exact cache hits do not upload again. Cache keys deliberately change
 for heavy toolchain/pin updates; the first new-key run pays that upload cost.
 New lane caches can fall back to the previous shared cache for their first run.
 
-The four SDK lanes run through the pinned transit-sdks workflow. Its flake
+The four SDK lanes run independently in the transit-sdks repository. Its flake
 inherits the Transit toolchain pins and adds the language-specific tools.
 
 The [hosted workflow](../.github/workflows/ci.yml) gives core 120 minutes,
-installation-ui 120 minutes, browser 90 minutes, storage-query and
+installation-ui 120 minutes, browser 90 minutes, storage-query 240 minutes,
 interfaces 150 minutes each, and launchers 90 minutes. These are
 finite failure limits, not measured feedback budgets. A larger cap does not
 qualify a slower run or change any accepted operation's deadline.

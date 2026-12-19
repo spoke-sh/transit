@@ -36,7 +36,7 @@ def validate(suite, invariants, limits, recipes):
         assert set(item["tasks"]) <= set(tasks), item["id"]
         for path in [item["owner"], *item["implementation"]]:
             if path.startswith("transit-sdks/"):
-                # The paired SDK inventory checks its files against this same revision.
+                # The SDK repository owns its file inventory.
                 relative = Path(path).relative_to("transit-sdks")
                 assert ".." not in relative.parts and relative.parts[0] in {"bindings", "sdks", "tests"}, path
             else:

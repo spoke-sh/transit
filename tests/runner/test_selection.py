@@ -40,8 +40,14 @@ class Selection(unittest.TestCase):
         for event in ("push", "merge_group", "workflow_dispatch", "unknown"):
             self.assertTrue(select(["tests/verification/models/Wal.tla"], event, mode="enabled")["full"])
 
-    def test_external_sdk_pin_qualifies_the_pair_and_board_keeps_browser_coverage(self):
-        self.assertTrue(select(["build/sdk-source.json"])["full"])
+    def test_transit_qualification_is_independent_of_consumer_sdks(self):
+        for event in ("schedule", "push", "workflow_dispatch", "pull_request"):
+            plan = select(["build/sdk-source.json"], event)
+            self.assertEqual(list(plan["lanes"]), SUITE["tiers"]["ordinary"])
+            self.assertTrue(set(plan["lanes"]).isdisjoint(SUITE["tiers"]["sdks"]))
+            self.assertEqual([row["lane"] for row in plan["matrix"]["include"]], list(plan["lanes"]))
+
+    def test_board_keeps_browser_coverage(self):
         for path in ("apps/transit-board-web/src/data-workbench.tsx",
                      "packages/ts/transit-query-client/src/read.ts"):
             plan = select([path])

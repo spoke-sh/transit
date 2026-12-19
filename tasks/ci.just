@@ -10,7 +10,7 @@ dependencies:
 _default:
     @just --list ci
 
-# Run every hosted lane sequentially with the pinned language qualification tools.
+# Run the nine Transit lanes sequentially, including Chromium.
 all:
     nix develop .#ci-experience --command python3 -B tests/runner/ci.py all
 
@@ -19,7 +19,7 @@ all:
 clean *args:
     python3 -B tests/runner/ci_clean.py "$@"
 
-# Ordinary hosted qualification including Chromium (install it first).
+# Run Transit and the optional cross-repository SDK suites, including Chromium.
 complete:
     nix develop .#ci-experience --command python3 -B tests/runner/ci.py complete
 

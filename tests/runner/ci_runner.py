@@ -147,7 +147,7 @@ def release_workflow():
     triggers = workflow[True]['pull_request']['paths']
     assert {'tests/interfaces/installation/board_workbench.py',
             'tests/interfaces/cli/console_terminal.py', 'tests/interfaces/cli/console_edit.py',
-            'apps/transit-board-web/browser/workbench.spec.ts', 'build/sdk-source.json',
+            'apps/transit-board-web/browser/workbench.spec.ts',
             'tasks/test.just', 'tests/interfaces/installation/board_profiles.py',
             'tests/interfaces/installation/server_sql.py', 'tests/interfaces/installation/server_sql_types.py',
             'tests/interfaces/sql_wire/type_cases.py', 'tests/interfaces/cli/operations/**',
@@ -172,17 +172,12 @@ def release_workflow():
         assert any(step.get('env', {}).get('TEST_TRANSIT_OPERATIONS') ==
                    '${{ github.workspace }}/.cache/operation-fixture/operation-fixture'
                    for step in jobs[job]['steps'])
-    sdk = jobs['sdks']
-    pin = json.loads((ROOT / 'build/sdk-source.json').read_text())['revision']
-    assert sdk['uses'] == f'spoke-sh/transit-sdks/.github/workflows/release.yml@{pin}'
-    assert sdk['needs'] == ['prepare', 'build']
-    assert sdk['with']['sdk_revision'] == '${{ needs.prepare.outputs.sdk_revision }}'
-    assert sdk['with']['transit_revision'] == '${{ needs.prepare.outputs.revision }}'
-    assert 'sdks' not in ancestors('installed') and 'sdks' in ancestors('assemble')
-    for job in ('qualification', 'build', 'sdks'):
+    assert set(jobs['assemble']['needs']) == {'prepare', 'build', 'images', 'handbook'}
+    assert jobs['qualification']['uses'] == './.github/workflows/ci.yml'
+    for job in ('qualification', 'build'):
         assert 'prepare' in ancestors(job) and 'console-latency' not in ancestors(job)
     required = {'console-latency', 'qualification', 'build', 'images', 'installed', 'board',
-                'sdks', 'handbook', 'assemble', 'homebrew'}
+                'handbook', 'assemble', 'homebrew'}
     assert required <= ancestors('publish')
     assert 'images' in ancestors('assemble')
     assert {'publish', 'published'} <= ancestors('promote-nightly')
@@ -230,18 +225,22 @@ def main():
     selected = [row["lane"] for row in workers]
     assert selected == SUITE["tiers"]["ordinary"]
     assert SUITE["tiers"]["sdks"] == ["sdks-conformance", "sdks-scripting", "sdks-systems", "sdks-managed"]
-    assert set(SUITE["tiers"]["sdks"]) <= set(selected)
+    assert set(SUITE["tiers"]["sdks"]).isdisjoint(selected)
+    assert SUITE["tiers"]["complete"] == selected + SUITE["tiers"]["sdks"]
     assert workflow["jobs"]["checks"]["strategy"]["fail-fast"] is False
     lane_workflow = yaml.safe_load((ROOT / '.github/workflows/ci-lane.yml').read_text())
     execution = lane_workflow['jobs']['execute']
     steps = execution['steps']
     assert workflow['jobs']['console-latency']['needs'] == 'plan'
     assert workflow['jobs']['console-latency']['if'] == "needs.plan.outputs.checks == 'true'"
-    sdk = workflow['jobs']['sdks']
-    pin = json.loads((ROOT / 'build/sdk-source.json').read_text())['revision']
-    assert sdk['needs'] == 'plan' and sdk['with']['transit_revision'] == '${{ github.sha }}'
-    assert sdk['uses'] == f'spoke-sh/transit-sdks/.github/workflows/ci.yml@{pin}'
-    assert sdk['with']['sdk_revision'] == '${{ needs.plan.outputs.sdk_revision }}'
+    for name in ('nightly', 'release', 'ci', 'ci-lane'):
+        definition = (ROOT / f'.github/workflows/{name}.yml').read_text()
+        assert 'transit-sdks' not in definition and 'sdk-source.json' not in definition
+        assert 'external-sdk-' not in definition and 'sdk_revision' not in definition
+        for job in yaml.safe_load(definition)['jobs'].values():
+            if 'uses' in job:
+                assert job['uses'].startswith('./.github/workflows/')
+    assert 'handbook_sdks.py' not in (ROOT / 'tasks/transit-docs.just').read_text()
     assert workflow['jobs']['checks']['needs'] == 'plan'
     assert execution["env"]["ZIG_LOCAL_PKG_DIR"] == ".cache/ci-zig/p"
     for definition in (workflow, yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())):
@@ -280,9 +279,9 @@ def main():
     assert {".cache/ci/runs/", ".cache/checks/runs/"} <= set(artifacts["with"]["path"].splitlines())
     assert ".cache/native-artifacts/" in artifacts["with"]["path"].splitlines()
     gate = workflow["jobs"]["foundation-and-protocol"]
-    assert gate["if"] == "always()" and gate["needs"] == ["plan", "console-latency", "checks", "sdks", "documentation"]
+    assert gate["if"] == "always()" and gate["needs"] == ["plan", "console-latency", "checks", "documentation"]
     assert workflow["jobs"]["documentation"]["if"] == "needs.plan.outputs.documentation == 'true'"
-    assert workflow["jobs"]["checks"]["if"] == "needs.plan.outputs.runtime_checks == 'true'"
+    assert workflow["jobs"]["checks"]["if"] == "needs.plan.outputs.checks == 'true'"
     assert "transit-docs::check" in LANES["installation-ui"]
     # Renaming a lane must not omit its frontend preparation or the separately
     # invoked browser continuation from hosted qualification.
@@ -292,8 +291,11 @@ def main():
         assert next(step["if"] for step in steps if step.get("name") == name) == "inputs.lane == 'browser'"
     assert select([], "push")["lanes"]["browser"] == LANES["browser"]
     assert not select([], "push")["additional_lanes"]
+    assert workflow['jobs']['checks']['with']['timeout'] == '${{ matrix.timeout }}'
+    assert execution['timeout-minutes'] == '${{ inputs.timeout }}'
     for row in workers:
         assert row["shell"] == SUITE["environments"][row["lane"]]["shell"]
+        assert row["timeout"] == SUITE["workers"][row["lane"]]["timeout"]
     assert profile(SUITE, "formal") == {"shell": "ci-formal", "prepare": [["just", "transit-board::install"]]}
     assert LANES["formal"] == ["test::sql-rewrites", "test::model-delivery", "test::queue-lease-transaction-model",
                                "test::wal-model", "test::resident-owner-cache-model", "test::transaction-decision-model",
@@ -339,9 +341,6 @@ def main():
     measured = summarize(sample, full_jobs, full_log, budgets)
     nested = summarize(sample, [dict(row, name=row['name'] + ' / execute') for row in full_jobs], full_log.replace('\t', ' / execute\t'), budgets)
     assert nested['budget_met'] and nested['inventory'] == measured['inventory']
-    sdk_jobs = [dict(row, name=f"sdks / installed ({row['name']})") if row['name'] in SUITE['tiers']['sdks'] else row for row in full_jobs]
-    paired = summarize(sample, sdk_jobs, full_log, budgets)
-    assert not paired['missing_lanes'] and not paired['duplicate_lanes']
     assert measured['budget_met'] and measured['restored_cache_bytes'] == 300 * len(selected)
     assert measured['feedback_seconds'] == 10 and measured['aggregate_runner_seconds'] == 9 * len(selected)
     assert not measured['missing_lanes'] and not measured['duplicate_lanes']
@@ -509,10 +508,9 @@ def main():
             for result in ("success", "failure", "cancelled", "skipped", ""):
                 for docs in ("success", "failure", "cancelled", "skipped", ""):
                     passed = subprocess.run(["bash", "-e", "-c", gate_script], env=os.environ | {
-                        "PLAN": plan, "ALL_CHECKS": checks, "GATE": "success" if checks == "true" else "skipped",
+                        "PLAN": plan, "GATE": "success" if checks == "true" else "skipped",
                         "CHECKS": checks, "DOCUMENTATION": documentation,
                         "RESULT": result, "DOCS": docs,
-                        "SDKS": "false", "NATIVE_RESULT": "skipped", "SDK_RESULT": "skipped",
                     }).returncode == 0
                     assert passed == (plan == "success" and (checks, documentation) != ("false", "false")
                                       and (checks, result) in {("true", "success"), ("false", "skipped")}
@@ -520,9 +518,8 @@ def main():
                                           plan, checks, documentation, result, docs)
     for gate_result in ("success", "failure", "cancelled", "skipped", ""):
         passed = subprocess.run(["bash", "-e", "-c", gate_script], env=os.environ | {
-            "PLAN": "success", "ALL_CHECKS": "true", "GATE": gate_result,
+            "PLAN": "success", "GATE": gate_result,
             "CHECKS": "true", "RESULT": "success",
-            "SDKS": "false", "NATIVE_RESULT": "skipped", "SDK_RESULT": "skipped",
             "DOCUMENTATION": "false", "DOCS": "skipped",
         }).returncode == 0
         assert passed == (gate_result == "success")
@@ -545,14 +542,6 @@ def main():
     assert 'b.step("test-compute",' in (ROOT / "packages/zig/transit-fuze/build.zig").read_text()
     # Run the actual entry point with a deterministic failing task executable.
     # Later tasks must not run and the original status/evidence must survive.
-    for sdk in ("success", "failure", "skipped", "cancelled", ""):
-        passed = subprocess.run(["bash", "-e", "-c", gate_script], env=os.environ | {
-            "PLAN": "success", "ALL_CHECKS": "true", "GATE": "success",
-            "CHECKS": "false", "RESULT": "skipped",
-            "SDKS": "true", "SDK_RESULT": sdk,
-            "DOCUMENTATION": "false", "DOCS": "skipped",
-        }).returncode == 0
-        assert passed == (sdk == "success")
     with tempfile.TemporaryDirectory(prefix="transit-ci-runner-") as directory:
         path = Path(directory)
         script = path / "just"

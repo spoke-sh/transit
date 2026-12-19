@@ -113,9 +113,13 @@ owned pins and loader version literals in temporary staging trees; source
 manifests and third-party dependency versions remain unchanged.
 
 The release workflow retains each qualified native runtime archive before
-starting container export, SDK packaging and downloaded-installer checks. The SDK workflow at the commit in `build/sdk-source.json` builds the language archives and tests their loaders and installed consumers against those runtime artifacts. The assembler verifies both source commits and the checksums before combining the assets.
-Those jobs report independent results; publication still requires every runtime,
-container, SDK, documentation and Homebrew gate plus ordinary CI. Container
+starting container export and downloaded-installer checks. Publication requires
+ordinary Transit CI and every runtime, container, handbook and Homebrew gate.
+The assembler checks the two runtime architectures and the handbook against
+the same release identity, exact file inventory and checksums. The
+[SDK repository](https://github.com/spoke-sh/transit-sdks) runs its own CI,
+nightly and release workflows and publishes its language archives separately.
+Container
 conversion failures retain public image configuration diagnostics separately
 from installation state. Retrying an image job reuses the original runtime
 archive and source identity rather than rebuilding the runtime.
@@ -124,8 +128,8 @@ between failures, including failures while obtaining the signed download URL.
 Every attempt selects the same named artifact from the same workflow run. An
 exhausted download fails its job and blocks publication; build and qualification
 steps retain their original failure behavior.
-Pull requests build nightly candidates without publishing, so installed SDK
-checks exercise prerelease dependency pins and native-loader version markers.
+Pull requests build nightly candidates without publishing. This exercises
+prerelease installation, image, chart and handbook packaging.
 Manual candidates can select stable or nightly versions; tag publication uses
 the exact stable version in `VERSION`.
 New PR commits cancel their obsolete candidate runs so qualification follows the

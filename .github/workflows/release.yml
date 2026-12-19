@@ -15,14 +15,13 @@ on:
       - 'flake.*'
       - 'nix/**'
       - 'charts/**'
-      - 'build/sdk-source.json'
       - 'tasks/*release*'
-      - 'tasks/bindings.just'
       - 'tasks/test.just'
       - 'tasks/package_handbook.py'
       - 'docs/handbook/**'
       - 'tasks/version.py'
       - 'tests/runner/test_release.py'
+      - 'tests/runner/test_assemble_release.py'
       - 'tests/runner/test_release_identity.py'
       - 'tests/runner/test_publication.py'
       - 'tests/runner/test_version_build.py'
@@ -82,19 +81,16 @@ jobs:
       channel: ${{ steps.identity.outputs.channel }}
       publish: ${{ steps.identity.outputs.publish }}
       skip: ${{ steps.identity.outputs.skip }}
-      sdk_revision: ${{ steps.sdk.outputs.revision }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: sdk
-        run: jq -r '"revision=\(.revision)"' build/sdk-source.json >> "$GITHUB_OUTPUT"
       - name: Freeze the source and distribution identity
         id: identity
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # PRs exercise prerelease package versions and loader markers too.
+          # PRs exercise prerelease versions too.
           CHANNEL: ${{ inputs.channel || (github.event_name == 'pull_request' && 'nightly' || 'stable') }}
           PUBLISH: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.publish == true && github.ref == 'refs/heads/main')) && 'true' || 'false' }}
         run: python3 -B tasks/release_channel.py prepare --channel "$CHANNEL" --publish "$PUBLISH" --output .cache/release-identity.json
@@ -322,14 +318,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-  sdks:
-    needs: [prepare, build]
-    if: needs.prepare.outputs.skip != 'true'
-    uses: spoke-sh/transit-sdks/.github/workflows/release.yml@c2b12343781c69d5535c39cf1917ffe46cb66040
-    with:
-      sdk_revision: ${{ needs.prepare.outputs.sdk_revision }}
-      transit_revision: ${{ needs.prepare.outputs.revision }}
-      version: ${{ needs.prepare.outputs.version }}
   installed:
     needs: [prepare, build]
     strategy:
@@ -475,7 +463,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   assemble:
-    needs: [prepare, build, images, sdks, handbook]
+    needs: [prepare, build, images, handbook]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -493,24 +481,14 @@ jobs:
           path: dist/release
       - uses: ./.github/actions/download-artifact
         with:
-          name: external-sdk-release-artifacts-x86_64
-          path: dist/sdks
-      - uses: ./.github/actions/download-artifact
-        with:
           name: release-arm64-artifacts
           path: dist/arm64
       - uses: ./.github/actions/download-artifact
         with:
           name: handbook-release-artifacts
           path: dist/handbook
-      - uses: ./.github/actions/download-artifact
-        with:
-          name: external-sdk-release-artifacts-aarch64
-          path: dist/arm64-sdks
       - name: Assemble matching qualified artifacts
-        env:
-          SDK_REVISION: ${{ needs.prepare.outputs.sdk_revision }}
-        run: python3 -B tasks/assemble_release.py dist/release dist/sdks --arm64 dist/arm64 --handbook dist/handbook --arm64-sdks dist/arm64-sdks --sdk-revision "$SDK_REVISION"
+        run: python3 -B tasks/assemble_release.py dist/release --arm64 dist/arm64 --handbook dist/handbook
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: assembled-release-artifacts
@@ -560,7 +538,7 @@ jobs:
           TEST_TRANSIT_OPERATIONS: ${{ github.workspace }}/.cache/operation-fixture/operation-fixture
         run: python3 -B tasks/verify_release_brew.py dist/release
   publish:
-    needs: [prepare, console-latency, qualification, build, images, installed, board, sdks, assemble, homebrew]
+    needs: [prepare, console-latency, qualification, build, images, installed, board, assemble, homebrew]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

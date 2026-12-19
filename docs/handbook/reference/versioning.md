@@ -22,7 +22,9 @@ domain meanings; they are not protocol generations.
 
 ## Software releases
 
-Transit-owned runtime, library, SDK and chart packages share one release version.
+Transit-owned runtime, library, SDK and chart packages share a base version.
+[SDK releases](distribution.md#sdk-packages) record both the SDK commit and the
+exact Transit source used for qualification. Each repository owns its tags.
 The repository's `VERSION` file is the source of truth; the current baseline is
 `0.0.1`. Package-manager manifests and exact internal dependency pins mirror it.
 Upstream dependencies retain their own versions. This version identifies the

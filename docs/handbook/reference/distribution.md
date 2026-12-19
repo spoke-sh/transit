@@ -37,7 +37,8 @@ outside this artifact set.
 
 ## SDK packages
 
-GitHub Releases contain `transit-sdk-<language>-<version>-linux-<architecture>.tar.gz` (`x86_64` or `aarch64`)
+The [SDK repository](https://github.com/spoke-sh/transit-sdks/releases) publishes
+language packages separately from Transit. Its GitHub Releases contain `transit-sdk-<language>-<version>-linux-<architecture>.tar.gz` (`x86_64` or `aarch64`)
 for `python`, `node`, `rust`, `ruby`, `c`, `java`, `dotnet`, `beam` and `go`.
 Each archive groups the language's native client, ordinary client, available
 Station adapter and examples. C includes C++ headers; BEAM includes Erlang and
@@ -51,13 +52,15 @@ Native SDK libraries and helper processes target Linux 5.10 or newer on x86_64 a
 with glibc 2.28 or newer. They use the system loader and archive-relative library paths, without
 Nix dependencies. Language runtimes and their documented dependencies remain
 separate requirements. `sdk-manifest.json` identifies the compiler, native target,
-contract definition and SHA-256 digest of every language package; the main
-release manifest and `SHA256SUMS` cover the enclosing archives.
+contract definition, SDK and Transit source commits and SHA-256 digest of every
+language package. Use the SDK release's `SHA256SUMS` to verify the enclosing
+archives. Check its recorded Transit revision and definition before choosing a
+runtime. The two nightly schedules advance independently.
 
 `transit-sdk-zig-<version>-source.tar.gz` preserves the public SDK's relative
 shared-package dependencies and the work-items application. Build it with the
 compiler recorded in the manifest and the [Zig SDK instructions](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/sdks/zig/README.md).
-The release workflow builds that application outside the checkout and exercises
+The SDK release workflow builds that application outside the checkout and exercises
 installation, interrupted provisioning, current grants, retained data and
 compatible worker replacement against the installed runtime.
 
@@ -105,7 +108,7 @@ Use the [local guide](../guides/quickstart.md) after installation.
 ### Nightly channel
 
 Nightlies package one captured `main` revision and use the same CI, installed
-runtime, SDK, handbook and Homebrew gates as tagged releases. The daily workflow
+runtime, handbook and Homebrew gates as tagged releases. The daily workflow
 runs at 07:17 UTC; GitHub may delay scheduled execution. An unchanged revision
 already selected by the channel is skipped. Manual candidate builds do not
 publish.

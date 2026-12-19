@@ -52,7 +52,7 @@ def check_profile(scope):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--complete", action="store_true", help="include the installed Chromium proof")
+    selection.add_argument("--complete", action="store_true", help="include the four cross-repository SDK lanes")
     suite = json.loads((ROOT / "tests/runner/suite.json").read_text())
     selection.add_argument("--lane", choices=[*suite["lanes"], "sdks"],
                            help="qualify one lane or all SDK lanes in a clean checkout; not the full suite")
@@ -117,8 +117,8 @@ def main():
         # must not leak from the calling shell into the isolated proof.
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("TRANSIT_") and key not in ("KUBECONFIG", "LOG_LEVEL", "LOG_FORMAT", "CI_NATIVE_BUNDLE_DIR")}
-        mirror = os.environ.get("TRANSIT_DOCS_SDK_SOURCE") or ROOT.parent / "transit-sdks"
-        if Path(mirror).is_dir():
+        mirror = ROOT.parent / "transit-sdks"
+        if selected in ("complete", "sdks", *suite["tiers"]["sdks"]) and mirror.is_dir():
             env["SDK_SOURCE_MIRROR"] = str(Path(mirror).resolve())
         # Zig 0.17 keeps fetched packages separately from its compiler cache.
         # Keep this relative: the pinned Zig rejects path dependencies nested in

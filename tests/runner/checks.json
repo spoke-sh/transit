@@ -85,12 +85,12 @@
         ]
       },
       {
-        "id": "release-sdk-controls",
+        "id": "release-assembly-controls",
         "phase": "tooling",
         "command": [
           "python3",
           "-B",
-          "tests/runner/test_sdk_release.py"
+          "tests/runner/test_assemble_release.py"
         ]
       },
       {

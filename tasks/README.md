@@ -100,7 +100,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `nix develop .#ci-formal --command just ci::formal` | Run finite Authority, WAL, Delivery, Console and SQL result checks, concrete replay where defined, and Lean rewrite theorems with their own pinned tools |
 | `just ci::cost RUN_ID` | Collect a completed hosted run's setup/check/cache cost and compare it with the declared CI budgets; requires authenticated `gh` |
 | `just ci clean` | Requires committed changes; clones HEAD into a temporary directory, installs locked frontend dependencies and runs the `just ci all` inventory without existing workspace outputs |
-| `just ci clean --lane NAME` | Runs one inventory lane in its own clean checkout with its declared shell/preparation; complete ordinary qualification needs all ten lane reports at the same committed revision |
+| `just ci clean --lane NAME` | Runs one inventory lane in its own clean checkout with its declared shell/preparation; complete ordinary qualification needs all nine Transit lane reports at the same committed revision |
 | `just ci clean --lane browser --browser-system-deps preinstalled` | Use already provisioned host libraries without sudo; still install Chromium and execute the complete browser lane, recording this preparation choice |
 | `just ci clean --check fast`, `just ci clean --check contracts` | Run a check-module scope from committed HEAD and retain preparation and validation reports; `--check core` and `--check all` select the broader repository scopes |
 | `just test::authorization`, `just test::authorization-cli` | Exercise native policy staging/recovery and shared caller/ABI/host administration against disk-backed authority |
@@ -235,7 +235,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::query [--finish-pages N]` | Focuses query capture, sealing, publication and partial-consumption recovery using ReleaseSafe binaries; included in the growing service proof |
 | `just test::growing-station` | Focuses growing Station calls, retained Table sources and recovery; also included in the full growing service proof |
 | `just ci::select BASE [HEAD]` | Previews conservative PR qualification selection |
-| `just ci::complete`, `just ci clean --complete` | Includes installed Chromium in ordinary local or clean-checkout qualification |
+| `just ci::complete`, `just ci clean --complete` | Run the nine Transit lanes plus the four cross-repository SDK lanes, including Chromium |
 | `just bindings::sdk-interop` | Builds public SDK/example artifacts, installs external consumers and qualifies ten different-language counter/query pairs; writes a local timing record |
 | `just test::packages` | Runs each library’s standalone test suite for focused package work |
 | `just test::serving-counter` | Typed counter queue, frozen deltas, lost turns, overflow and output-budget rollback |
@@ -283,9 +283,17 @@ Missing or duplicate lanes leave the result inconclusive; measured job timings
 and restored bytes remain available. A successful selected profile does not
 qualify the ordinary-suite budget.
 
-Hosted execution caps are 120 minutes for core, 150 each for storage-query and
-the three interface lanes, 120 for installation-ui, 90 for browser, 90 for launchers,
-and 360 for each SDK lane. These are execution ceilings, not feedback targets.
+Hosted execution caps are 30 minutes for formal, 120 for core, 240 for storage-query,
+150 for each of the three interface lanes, 120 for installation-ui, 90 for browser,
+and 90 for launchers.
+The [nightly formal job](https://github.com/spoke-sh/transit/actions/runs/50308710228/job/155181757570)
+spent about ten minutes preparing its environment and reached the Board model
+before the previous 15-minute cap expired. The same run's
+[storage-query job](https://github.com/spoke-sh/transit/actions/runs/50308710228/job/155181757474)
+reached exchange storage after 74 minutes and was still exercising it at the
+previous 150-minute cap. Both runs were incomplete. The caps cover setup and
+the entire lane. Task deadlines, model bounds and measured feedback budgets
+remain unchanged.
 The authorization budget record (archived)
 records the measured basis: the complete core lane takes 27.91 minutes before
 hosted setup, and one original 40 KiB SQL mutation takes 56.61 minutes to complete.
@@ -346,7 +354,7 @@ SDK qualification is grouped by purpose, with matching hosted job and Just names
 
 The SDK repository owns all four lanes and its pinned language toolchains. Its
 workflow builds native fixtures for the selected Transit commit, then runs the
-installed suites. Transit CI requires the result for the selected pair.
+installed suites. SDK checks and publication run independently of Transit CI.
 `just ci::sdks` runs the forwarded recipes sequentially.
 
 Installed SDK Table schedules select `--cold`: the native history plus SDK and
@@ -530,8 +538,10 @@ implementation under `packages/`. `just bindings::runtime-boundary` runs the
 Nix runtime and SQL gateway with test and SDK sources excluded and exercises
 missing-input controls. In transit-sdks, `just bindings::zig-test` checks module
 identity and compiles the source-only work-items application outside the checkout.
-The handbook stages installation guides from the SDK revision in
-[`build/sdk-source.json`](../build/sdk-source.json).
+The [handbook refresh](../docs/handbook/README.md) records the SDK guides from
+[`build/sdk-source.json`](../build/sdk-source.json). Transit CI, handbook builds
+and releases use only committed local inputs. Explicit SDK recipes still use
+the pinned SDK checkout.
 
 ## Release artifacts
 
