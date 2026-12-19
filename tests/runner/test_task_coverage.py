@@ -46,7 +46,7 @@ class TaskCoverage(unittest.TestCase):
                     if parent in lane:
                         lane.remove(parent)
                 # Keep its focused recipe available: existence alone cannot
-                # satisfy the invariant's required ordinary tier.
+                # satisfy the invariant's complete cross-repository tier.
                 suite["external_tasks"]["focused"].append(parent)
                 with self.assertRaisesRegex(AssertionError, "SQL-MUTATION-01.*found 0"):
                     self.validate(suite)

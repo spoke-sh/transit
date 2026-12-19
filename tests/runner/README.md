@@ -176,24 +176,13 @@ recipe nesting and required tier ownership before expensive qualification.
 
 `just ci select BASE HEAD` reports the changed inputs, transitive consumer groups,
 proposed tasks and enforced lanes from `suite.json`. Changes confined to the
-reviewed formal-model, language SDK or Board frontend inputs execute their dependent tasks. Other code
+reviewed formal-model or Board frontend inputs execute their dependent tasks. Other code
 changes retain the full ordinary inventory; documentation-only changes run the
 documentation checks. Main, release, merge-group and manually dispatched qualification stay full.
 Both ends of a rename are inputs; a missing comparison revision fails planning.
 
 The reviewed graph is deliberately small. The Authority, WAL, Console and Delivery
-specifications feed their model drivers and formal tasks. The Go module feeds its
-archive builder, then the installed Go consumer and example in
-`bindings::go-sdk-test`. That task includes formatting, vet, race/cgo checks,
-foreign-definition rejection and the disk-backed raw-client recovery schedule.
-Changes to Go's generated ABI declarations also select `bindings::check` for
-generation drift; shared generators and authoritative contracts select full CI.
-The [task recipes](../../tasks/bindings.just), [native registration](../../build/checks.zig)
-and [consumer registry](https://github.com/spoke-sh/transit-sdks/blob/c2b12343781c69d5535c39cf1917ffe46cb66040/tests/sdk/consumer_registry.py) are the audited callers; Go
-does not participate in the Station interoperability ring. Each other language keeps
-its installed suite, generated-contract checks and the shared interoperability ring.
-Python and Node also retain logical-value consumers; Python retains SQL and connector
-consumers, and Node retains its separate adapter check. Board frontend changes keep
+specifications feed their model drivers and formal tasks. Board frontend changes keep
 the installation/UI lane and every browser scenario. Native packages still select
 full qualification. Shared harnesses, contracts, fixtures,
 active budgets, build/runner policy and unknown files also stay full.
@@ -205,8 +194,7 @@ complete successful runs before enabling it. Directory location alone is not
 evidence that no other caller exists. CI records the proposal with the executed
 tasks; the runner rejects plans for another commit, unowned/omitted tasks or a
 different policy. A scoped successful result cannot qualify a full-suite budget.
-Hosted work schedules thirteen lanes; each
-lane remains sequential, with isolated mutable state and one writer per selected
+Transit schedules nine hosted lanes. Each lane runs sequentially, with isolated mutable state and one writer per selected
 Nix cache group; formal does not write a Nix cache. Storage/catalog/query tasks
 belong to `storage-query`; SQL protocol/relational and HTTP/gRPC tasks belong to
 `interfaces-sql`, `interfaces-relational` and `interfaces-connectors`.
@@ -216,13 +204,10 @@ preparation. `just ci::interfaces` executes all three interface lanes sequential
 interoperability (`sdks-conformance`), Python/Node/Ruby (`sdks-scripting`),
 Rust/Go/C/C++ (`sdks-systems`), and Java/.NET/Erlang/Elixir (`sdks-managed`).
 `just ci::sdks` runs all four SDK suites sequentially. Every recipe declares its
-own build prerequisites. SDK lanes consume verified native publications from four
-family/profile producer jobs; runtime lanes start independently. Formal feedback
-stays early. The runtime matrix allows seven concurrent jobs and the native/SDK
-stage allows four, so a full run may use eleven runners. This additional parallelism
-is explicit; aggregate runner cost includes producers and consumers. Each job
-repeats shell/cache preparation; cost comparisons
-must include that work as well as elapsed-time changes. Renamed or regrouped
+own build prerequisites. The SDK repository runs its producers and consumers
+independently. Transit CI selects only the ordinary tier and allows seven
+concurrent matrix jobs. The explicit local `complete` tier retains all thirteen
+lanes to verify cross-repository invariants. Renamed or regrouped
 inventories require new measurements; archived names and budget hashes still
 describe their original source revisions.
 
@@ -282,7 +267,10 @@ failed installations remain local; only synthetic browser evidence is uploaded.
 
 The `transit-board::computations-test` and `transit-board::computations-browser`
 schedules extend the existing disk-backed managed Table fixture with a separate
-signed read principal and real Board HTTP adapter. They retain the original
+signed read principal and real Board HTTP adapter. The proxy refuses the first
+managed inspection. An expected successful read may retry a typed authority
+failure twice with the same selector within its original ten-second budget.
+The fixture discards each failed observation and retains the original
 prepare/restart/recover/retained-prefix schedule. The browser variant checks the
 deferred diagram/grid/Inspector, exact revision selection, empty and missing
 results, known-denial clearing and keyboard/accessibility behavior. The recorded

@@ -30,15 +30,26 @@ def exercise(board, root, endpoint, profile, reads, browser=False):
     path.write_text(json.dumps(config))
     http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     def request(revision=None, expected=None, status=200, name='managed_projection'):
-        body = dict(definition=profile['definition'], namespace=1, name=name, expected=expected, revision=revision)
+        body = json.dumps(dict(definition=profile['definition'], namespace=1, name=name, expected=expected, revision=revision))
         deadline = time.monotonic() + 10
+        unavailable = 0
         while True:
-            with closing(HTTPConnection('127.0.0.1', port, timeout=5)) as client:
-                client.request('POST', '/api/v1/computations', json.dumps(body), {'Origin': origin, 'Content-Type': 'application/json'})
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, 'Computation observation deadline'
+            with closing(HTTPConnection('127.0.0.1', port, timeout=min(5, remaining))) as client:
+                client.request('POST', '/api/v1/computations', body, {'Origin': origin, 'Content-Type': 'application/json'})
                 response = client.getresponse()
                 value = json.loads(response.read())
+            assert time.monotonic() < deadline, 'Late computation observation'
+            # Each POST is one read-only observation. Discard a failed read in
+            # full and keep the same selector and original deadline.
+            if (status == 200 and response.status == 503 and unavailable < 2
+                    and value.get('err') == 'Unavailable'
+                    and (value.get('diagnostic') or {}).get('code') == 'inspection.authority_unavailable'):
+                unavailable += 1
+                time.sleep(.15)
+                continue
             if response.status == 429 and status != 429:
-                assert time.monotonic() < deadline
                 time.sleep(.15)
                 continue
             assert response.status == status, (response.status, value)
@@ -48,6 +59,7 @@ def exercise(board, root, endpoint, profile, reads, browser=False):
         try:
             wait_ready(http, child, origin + '/health')
             current = request()
+            assert reads.count('managed_inspection') >= 2, 'Initial inspection refusal was not exercised'
             assert current['current']['state'] == 'retired', current
             assert current['completed']['revision'] == '5' and current['completed']['rows'] == '4'
             assert current['binding']['name'] == 'managed_projection'

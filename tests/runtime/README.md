@@ -54,7 +54,12 @@ power-loss or distributed authority qualification.
 (`profile: "transactional_http_v1"`) and [http_transactional.zig](effects/http_transactional.zig),
 then runs [http_transactional.py](effects/http_transactional.py) against a real
 `transit server` with `external.courier: false`, a receipt-dropping / secret-auditing
-HTTP proxy and an independent HTTPS/TLS peer. The internal transactional caller
+HTTP proxy and an independent HTTPS/TLS peer. During object provisioning only,
+the proxy can forward the identical signed bytes up to three times on a typed
+`HttpCapacity`, `ControlCapacity` or `AuthorityUnavailable` response. It withholds
+one real acceptance and verifies that the duplicate returns the same receipt.
+The worker journeys retain their own reply-loss and recovery checks.
+The internal transactional caller
 commits more than four state mutations (five KV keys plus one `BYTEA` Table row)
 and a 1,024-byte value, inbox `ACK`, journal, correlated `Wait.Record` and
 immutable HTTP outbox intent in one `DirectTransaction`. The schedule exercises

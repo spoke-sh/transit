@@ -126,7 +126,7 @@ jobs:
         run: nix develop .#${{ inputs.shell }} --command vp exec --filter @transit/board-web playwright install --with-deps chromium
       - name: Run ${{ inputs.lane }} checks
         run: nix develop .#${{ inputs.shell }} --command just ci::${{ inputs.lane }}
-      - name: Summarize build and SDK feedback
+      - name: Summarize build feedback
         if: always()
         env:
           LANE: ${{ inputs.lane }}

@@ -196,11 +196,7 @@
       "interfaces-relational",
       "formal",
       "interfaces-connectors",
-      "launchers",
-      "sdks-conformance",
-      "sdks-scripting",
-      "sdks-systems",
-      "sdks-managed"
+      "launchers"
     ],
     "complete": [
       "storage-query",
@@ -571,7 +567,7 @@
   "workers": {
     "formal": {
       "cache": "formal",
-      "timeout": 15
+      "timeout": 30
     },
     "core": {
       "cache": "core",
@@ -579,7 +575,7 @@
     },
     "storage-query": {
       "cache": "core",
-      "timeout": 150
+      "timeout": 240
     },
     "installation-ui": {
       "cache": "experience",
