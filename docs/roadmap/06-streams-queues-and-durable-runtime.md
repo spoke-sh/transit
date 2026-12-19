@@ -8,10 +8,11 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Finish [G.1b qualification](#g1b-acceptance) for the
-[single-decision Table path](#g1b-commit-eligible-table-work-in-one-wal-decision).
-Keep mixed-owner recovery, contention and installed evidence distinct before
-extending the receipt to [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
+**Next delivery:** [G.1b installed token contention](#installed-token-contention) (proposed for review).
+When a Table insert and a Queue enqueue race for one account token, prove
+that the caller can recover exactly one winner after losing the reply and
+restarting the node. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
+behind the remaining [receipt and recovery checks](#g1b-acceptance).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -25,7 +26,7 @@ including the synchronous-durability latency targets and deployment proofs.
 
 The earlier December 11 target preceded E6. Assess the
 [remaining reviews](#execution-checkpoints) against available capacity,
-the [G.1b disk checkpoint](#first-checkpoint-on-local-disk) and M7's integration
+the [installed contention work](#installed-token-contention) and M7's integration
 forecast. A completion date depends on recovery feasibility, the Document
 handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
@@ -1174,7 +1175,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | Exclusive Catalog fence and terminal receipt | [Disk checkpoint](#first-checkpoint-on-local-disk) followed by [installed recovery and WAL counts](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path merged](https://github.com/spoke-sh/transit/pull/501) | [Installed contention](#installed-token-contention), then the remaining [recovery, retention, capacity and WAL checks](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1376,13 +1377,12 @@ ordering, duplicate charges and missing evidence before publishing the rebuilt
 index. If coverage is uncertain, withhold admission, history and absence claims.
 Foreground success must require no second synchronous Catalog decision.
 
-**Gate for implementation.** The finite model assumes complete, durable owner
-records and checks an empty starting checkpoint. Before activating the format,
-G.1b must prove a nonempty checkpoint, retention through DROP and trim,
-ambiguous append recovery, bounded restart and actual lock ordering under
-process loss. If a required owner cannot participate in the fence or a second
-synchronous decision is necessary, retain the split path and revisit G.1.
-No durability barrier is removed by the model.
+**Gate for extending the receipt.** The finite model assumes complete, durable
+owner records and checks an empty starting checkpoint. G.1b must prove a
+nonempty checkpoint, retention through DROP and trim, ambiguous append recovery,
+bounded restart and actual lock ordering under process loss. If a required
+owner can bypass the fence or the Table path needs a second synchronous
+decision, stop G.2 and revisit G.1. Preserve all durability barriers.
 
 #### G.1b Commit eligible Table work in one WAL decision
 
@@ -1451,13 +1451,10 @@ and deployment budgets.
   so a terminal receipt retains its operation and byte charges without a
   pending entry. Preserve reservations, cancellation and settlement for
   existing split work. Reject ID exhaustion before append.
-- [ ] **Decide whether to proceed.** Seed a disk checkpoint with pending and
-  settled Catalog work. Race the `INSERT` against a Queue bind for the same
-  token in both orders. Lose the winner's reply, restart from the checkpoint
-  and compare live and recovered lookups with the original inputs and effects.
-  Require one winner, one charge and no extra synchronous Catalog decision for
-  a Table winner. Keep the installed path unchanged if this requires an
-  additional decision or any route can bypass the fence.
+- [ ] **Verify the fence on the installed path.** Run the
+  [competing admissions](#installed-token-contention) from a nonempty disk
+  checkpoint. Require one winner, one charge and no extra synchronous Catalog
+  decision for a Table winner.
 
 ##### Complete the shared path and cut over
 
@@ -1476,13 +1473,110 @@ and deployment budgets.
   uncertainty by the original token and fingerprint even when no ID reached
   the caller. Never retry via a different route, recompile accepted work or
   let a background scan repeat a terminal decision.
-- [ ] **Qualify one definition.** Replace
-  `Growth.current_definition`, regenerate schemas, bindings and signing
-  fixtures and migrate affected consumers together. Reject missing or foreign
-  definitions before execution. Run [G.1b acceptance](#g1b-acceptance) against
-  that build and affected SDK checks separately in `transit-sdks`. Document
-  matching-build recovery for accepted work, update the public write and
-  recovery guides and record executed evidence before release.
+- [ ] **Qualify one definition.** Verify the definition, generated schemas,
+  bindings and signing fixtures from [Transit #501](https://github.com/spoke-sh/transit/pull/501)
+  and [transit-sdks #5](https://github.com/spoke-sh/transit-sdks/pull/5).
+  Reject missing or foreign definitions before execution. Run
+  [G.1b acceptance](#g1b-acceptance) against that build and affected SDK checks
+  separately in `transit-sdks`. Document matching-build recovery for accepted
+  work, update the public write and recovery guides and record executed
+  evidence before release.
+
+##### Installed token contention
+
+**Proposed scope.** Exercise the [signed token contract](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+with two independent callers on one node using local disk. The
+[disk replay](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
+reopens a Table decision before a Queue challenges it. The
+[SQL gateway fixture](../../tests/interfaces/sql/sql_gateway_native.py) binds
+the same Table intent before forwarding the combined request.
+[#502](https://github.com/spoke-sh/transit/pull/502) adds
+[SQL recovery by saved token](../../tests/interfaces/installation/server_direct_faults.py)
+after reply loss. The missing observation is a second, different request
+reaching the directory while the first holds the lock between its final
+absence check and its WAL append.
+
+Implement in the following commit order. Keep the current definition, public
+operations, SDK fixtures and durability policy unchanged.
+
+- [ ] **Prepare both requests before admission.** Extend the
+  [direct service driver](../../tests/storage/tables/direct_table_service.py)
+  and [signed caller](../../tests/interfaces/native/direct_table_client.zig).
+  Reuse the [prepared Table](../../tests/catalog/tables/direct_table_prepared.zig)
+  and [Queue workload](../../tests/catalog/tables/direct_log_token.zig) helpers.
+  Seed a checkpoint with one terminal Table receipt, one pending Catalog
+  operation and one settled Catalog operation. Verify coverage, then stage
+  both requests on separate transports with the same signed connection,
+  principal, account and token. Use distinct data operations and fingerprints.
+  Save the inputs, expected rows, Queue contents, snapshot cuts, account totals
+  and next account ID independently of the responses.
+- [ ] **Prove overlap at the lock.** In a dedicated test build of the node,
+  stop the selected request immediately before its guarded
+  [Table append](../../packages/zig/transit-storage/src/TablePartition.zig)
+  or [Catalog bind append](../../packages/zig/transit-catalog/src/DirectCatalogStore.zig).
+  Have the rival demonstrate contention on the same exclusive
+  [directory lock](../../apps/transit-node/LocalTableHost.zig) with a failed
+  `tryLock` before its ordinary blocking acquisition. Let the driver release
+  the first request once that event arrives. Require the host to publish
+  the winner before the rival acquires the lock and selects a resident.
+  Release the lock before sending the reply. Bound every wait, release and
+  join on failure, and fail on missing, repeated or out-of-order events.
+  Keep these controls out of production builds and the wire protocol.
+- [ ] **Run each order and lose the winning reply.** Apply the cases below
+  to fresh installations. Drop exactly one successful response after the
+  decision, before the winning caller sees an ID. Require `Conflict` for
+  the different fingerprint. Compare an independent live lookup with the
+  saved inputs. Send `SIGKILL` to the node and reopen the same disk in a
+  fresh process. Discover the winner by the saved key before resubmission.
+  Compare `inspect`, lookup by `operation_id`, current data and the old snapshot.
+  Retry the original request and a new preparation with the same fingerprint
+  but a different proposed data operation. Both must return the original
+  receipt without dispatching the alternative. Repeat the losing request and
+  require the same conflict. Verify that revoking access denies disclosure
+  and restoring it reveals the same receipt.
+
+| First request holding the lock | Rival | Required durable observations |
+| --- | --- | --- |
+| Table A `commit_table` for one `INSERT` | Queue `bind` for `ENQUEUE` | One Table decision with one matched and affected row, no Queue entry, no new pending work and zero Catalog bind or settlement decisions. Read the receipt through a different resident while Catalog `root.next_lsn` is unchanged. |
+| Queue `bind` for `ENQUEUE` | Table A `commit_table` | One pending Catalog binding, no new Table row and no Queue entry at admission. After restart execute only the recovered intent, settle it once, then reopen and verify one Queue entry and no pending entry for this token. |
+| Table A or B `commit_table` | The other Table at the same local log position | Run both orders. Only the winning Table changes. Verify its stable object and owner position separately from the account ID. |
+
+- [ ] **Check the complete account history.** Interleave distinct tokens on
+  both Tables and the Queue to reach at least 17 operations. Walk every
+  eight-entry page of [history and pending work](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
+  before and after restart. Compare exact membership, order and continuation
+  through exhaustion. Repeat a token in a second account with a fresh data
+  operation and check both accounts independently. Compare test-only
+  observations of account usage with the saved budgets. Each winner adds
+  one ID and its reserved bytes exactly once. Only split work adds a pending
+  charge, released at settlement. Preserve existing transaction reservations.
+- [ ] **Count decisions and register the proof.** Correlate successful WAL
+  appends by owner and operation with recovered records. Report attempts,
+  physical syncs and immutable publications separately. Retries and background
+  scans must add no decisions for a terminal operation. Make the checker fail
+  on a missing fault, a second winner, an extra Catalog append for a Table
+  winner, a missing or duplicate page entry and an incorrect charge. Wire the proposed
+  `token-contention` mode through the [test build](../../build/checks.zig)
+  and [tasks](../../tasks/test.just) into the [storage-query lane](../../tests/runner/suite.json).
+  Extend [SQL-WRITE-02](../../tests/verification/invariants.json) and record
+  source, definition, binary hashes, ordered events and counts in the
+  [qualification record](../history/qualification/verification.md). Distinguish
+  the instrumented node from the ordinary build in the evidence. Keep
+  credentials, saved request bodies and installation files private.
+
+**Review exit.** Run the proposed `just test::direct-table-service token-contention`
+and the [G.1b validation matrix](#validation-required-for-review-and-implementation).
+Retain `just test direct-workload-token`, `just test sql-gateway`,
+`just test sql-sessions` and `just test server-direct-faults` as separate
+regressions on the ordinary build. Run the affected clean lanes on committed
+HEAD, including `storage-query` for the new test. A missed race or fault
+leaves the result unproved. A second winner, stale read or extra decision
+requires a fix at the owning boundary and a rerun of both orders.
+
+This slice targets **Competing owners** and the contested `INSERT` portion of
+**Decision count**. Keep interruption inside an append, collection and corrupt
+coverage, capacity and revocation under load, and counts for the remaining
+terminal outcomes open in [G.1b acceptance](#g1b-acceptance).
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2066,9 +2160,10 @@ every page of history. Run the [disk tests](../../packages/zig/transit-storage/s
 and the [installed direct](../../tests/storage/tables/direct_table_service.py)
 and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
 
-- [ ] **Competing owners.** Pause after the last absence check and submit the
-  same token through the other route. Exercise both Table/Queue orders and two
-  Tables at equal local log positions. Require one winner, an identical retry
+- [ ] **[Competing owners](#installed-token-contention).** Pause after the last
+  absence check and submit the same token through the other route. Exercise
+  both Table/Queue orders and two Tables at equal local log positions.
+  Require one winner, an identical retry
   result and a conflict for changed content. Interleave distinct tokens across
   more than eight entries. Require strictly increasing operation IDs across
   pages within each account, exact pending lists and isolation between accounts.
@@ -2448,7 +2543,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | [G.1b disk checkpoint](#first-checkpoint-on-local-disk) and installed cutover, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | [G.1b installed contention](#installed-token-contention) and remaining qualification, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 
