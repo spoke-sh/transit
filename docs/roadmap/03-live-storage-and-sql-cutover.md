@@ -13,15 +13,16 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** Extend the [installed SQL lifecycle test](#first-installed-proof).
-Follow one known row from an accepted WAL position to a verified segment and
-through restart. Establish the matched control before changing runtime costs.
-This closes a gap between the existing SQL readback and file checks and gives
-maintenance, performance and inspection work the same independent oracle.
+**Next delivery:** Extend the [installed SQL lifecycle test](#first-installed-proof)
+to the P4.2 crash and retention cases. Compare the original and replacement
+values for repeated changes to the same key. Keep the original pin and
+accepted history readable through archival, checkpoints and compaction.
+Complete the P0 controls before attributing a change in runtime cost.
 
-The [implementation sequence](#implementation-sequence) has seven remaining
-review units. P1–P3 and P7 supply the owners and regression cases. P0 still
-needs a usable comparison and compatibility inventory. P4–P6 need combined
+The [implementation sequence](#implementation-sequence) has seven review units.
+The first now has an executable two-row case. P1–P3 and P7 supply the owners
+and regression cases. P0 still needs a usable comparison and compatibility
+inventory. P4–P6 need combined
 installed evidence and fixes for any measured gaps. P8 requires all four
 acceptance matrices on one candidate. The [source review](#starting-point-for-the-remaining-work)
 distinguishes prior results from these gates.
@@ -491,49 +492,45 @@ reviewer needs. Mark a checklist item complete only when its full scope passes.
 
 ### First installed proof
 
-Extend [`server_direct_tables.py`](../../tests/interfaces/installation/server_direct_tables.py)
-in `server-direct-tables`. Today `enable_default_flushing` checks a directory
-difference, file magic, filename digest, pending count and SQL values. An
-unrelated valid segment could satisfy the file checks. Use the existing
-[retained projection reads](../../contracts/DIRECT_TABLE_V1.md#retained-projection-coverage)
-to connect those observations without exposing storage handles to callers.
+The [installed Table schedule](../../tests/interfaces/installation/server_direct_tables.py)
+and its [independent verifier](../../tests/interfaces/installation/server_direct_projection.py)
+join SQL completion, [retained projection reads](../../contracts/DIRECT_TABLE_V1.md#retained-projection-coverage)
+and physical segment contents. Keep these assertions together in
+`server-direct-tables` when extending P4 and P8.
 
-1. With automatic flushing disabled, save the original operation, Table object,
-   immutable definition, accepted and logical positions and an explicit private
-   pin for the known rows. Verify WAL placement and exact values before and
-   after abrupt restart. Keep the retained reader while UPDATE and compatible
-   ALTER create mixed interpretations. In the existing fixture, key 1 changes
-   from 10 to 11. Key 2 stays at 20 and is the WAL row to follow.
-2. Restore default flushing. Require `pending_complete` and zero pending rows
-   at an unchanged logical frontier after ALTER, without a manual flush.
-   Capture a **second** pin after relocation.
-   Walk `projection_definitions` and `projection_locations` to exhaustion on
-   each pin. Match original row identities, physical schema revisions, counts
-   and ADD-time defaults. The latest pin must show the moved row in a segment.
-   The earlier pin must still resolve its WAL-backed value.
-3. In the private disk fixture, resolve the referenced content by byte length
-   and SHA-256 beneath the authorized root. Reuse the
-   [independent footer checks](../../tests/storage/tables/direct_table_maintenance.py)
-   for the appropriate column count. Check definition, object, segment ID,
-   row ordinal and decoded values against the independently authored rows.
-   After another restart verify the two original rows through the old pin,
-   and `(1, 11, 42)` and `(2, 20, 42)` through the new one after the fixture's
-   DROP and ADD. Require verified terminal counts and release each pin after
-   its last check.
-4. Feed the verifier a valid segment from a different object and a truncated
-   location traversal. Both must fail even if SQL readback succeeds. Verify
-   current SELECT denial on the retained locations separately from metadata
-   access.
-5. In a separate [installed fault run](../../tests/interfaces/installation/server_direct_faults.py),
-   extend the caller-loss case to withhold a reply after acceptance. Reopen
-   that installation with its matching fault build. Resolve the saved identity
-   and check exactly one outcome and one change without submitting new SQL.
-   Keep failed installations and their saved identities private.
+1. Match the two-row INSERT receipt to the Table object, immutable definition,
+   accepted position, original row identities and logical change position.
+   With flushing disabled, compare both WAL digests and the complete signed
+   scan to independently encoded rows. Recheck the original pin after SIGKILL.
+2. After UPDATE and five compatible column changes, verify that key 1 has
+   value 11 in a segment and key 2 still has its original WAL location and
+   value 20. Check the frozen ADD default, rename and DROP followed by reuse
+   of the name with a different column ID. Release the intermediate pin.
+3. Restore default flushing. Require complete, zero pending rows and bytes at
+   the same logical frontier. The physical log can advance during observation.
+   Acquire each pin once with the observed lower bound and exact interpretation,
+   then require its actual accepted position on every page. Walk definitions,
+   locations and rows through exhaustion. Check schema revisions independently
+   of definition revisions and attribute the initial value 42 to its ADD.
+4. Resolve the referenced segments under the private native root by digest
+   and length. Verify footer, object, layout, segment ID, row identity, ordinal
+   and column values. Only the second row moves to a newly created segment.
+   Reject a valid segment from another Table and incomplete location coverage.
+   After another SIGKILL compare the original rows `(1, 10)`, `(2, 20)` with
+   the retained current rows `(1, 11, 42)`, `(2, 20, 42)`. Revoking SELECT
+   must deny locations while metadata stays readable. Restore access, verify
+   the same locations and release the pin.
+5. In the separate [installed fault schedule](../../tests/interfaces/installation/server_direct_faults.py),
+   discard the INSERT reply body and independently witness acceptance. Restart
+   the matching installation and resolve the saved token. Require the same
+   operation, one terminal outcome, one changed row and exact final values
+   without resubmitting the mutation.
 
 Run `just test server-direct-tables`, `just test server-direct-faults` and
 `just test direct-table-maintenance` against matching artifacts. Keep the
-signed node scenario separate from the installed SQL result. P8.1 still
-requires the other callers, larger workloads and failure schedules.
+[signed node schedule](../../tests/storage/tables/direct_table_maintenance.py)
+separate from the installed SQL result. P8.1 still requires the other callers,
+larger workloads and failure schedules.
 
 ### P0 — Freeze the contracts and baseline
 
@@ -1903,6 +1900,16 @@ Record unexecuted platforms separately. Preserve historical artifacts and
 pinned retained installations.
 
 ## Delivered scope and evidence
+
+### Installed SQL row placement and reply recovery
+
+The [first installed proof](#first-installed-proof) extends existing installation
+tasks without changing an operation, stored field, wire type, signing input,
+generated binding or installed configuration format. P0.5 therefore keeps the
+shared definition for this test-only change. Every future incompatible slice
+still requires its own cutover review. The [qualification record](../history/qualification/storage.md#installed-sql-row-placement-and-reply-recovery--2026-12-19)
+separates the local two-row case, the fault build and the controls. P0 and P8.1
+remain open.
 
 ### Allocation boundary delivery — 2026-11-08
 
