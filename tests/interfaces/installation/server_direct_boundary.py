@@ -37,11 +37,14 @@ class Boundary:
         wrapper.chmod(0o700)
         (fixture.root / 'node-proxy.json').write_text(json.dumps([str(wrapper)]))
 
-    def pause(self):
+    def pause(self, account='local'):
         # The typed SQL fault host first lets a signed Catalog bind win
         # eligible Table writes. Only the split winner can remain pending.
         self.observed.unlink(missing_ok=True)
-        self.blocked.touch(mode=0o600)
+        assert account in ('local', 'owner')
+        pending = self.directory / 'block-execute.pending'
+        pending.write_text(account)
+        pending.replace(self.blocked)
 
     def resume(self):
         self.blocked.unlink(missing_ok=True)

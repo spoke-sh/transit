@@ -367,7 +367,7 @@ def run(cli, node, host, board, gateway, *, bundle=None):
 
         # Lose the client response after an operation reaches the durable Catalog.
         # Observe its identity; never submit this SQL a second time.
-        fixture.boundary.pause()
+        fixture.boundary.pause(account='owner')
         before = {e['id'] for e in inventory()}
         lost = subprocess.Popen([*mysql_args(), "INSERT INTO shared_rows (id,label) VALUES (2,'retained')"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:

@@ -28,7 +28,12 @@ const Boundary = struct {
                 .operation => |value| if (value.command == .execute) try self.block(invocation, value.binding),
                 .namespace_operation => |value| if (value.command == .execute) try self.block(invocation, value.binding),
                 .commit_saved => |value| try self.block(invocation, value.binding),
-                .client_token => |value| if (value == .commit_table) try self.compete(invocation, &request),
+                .client_token => |value| if (value == .commit_table) {
+                    self.compete(invocation, &request) catch |err| {
+                        std.debug.print("Competing Catalog bind failed: {s}\n", .{@errorName(err)});
+                        return err;
+                    };
+                },
                 .client_progress => |value| if (value == .update) {
                     if (value.update.record) |record| if (record.format == 0x53514131) {
                         if (try self.dropActivation(invocation, request)) return;
@@ -46,11 +51,14 @@ const Boundary = struct {
     noinline fn compete(self: *@This(), invocation: *real.LocalEndpoint.Invocation, request: *const c.DirectTableProtocol.Request) !void {
         const directory = try std.Io.Dir.cwd().openDir(self.io, self.directory, .{});
         defer directory.close(self.io);
-        directory.access(self.io, "block-execute", .{}) catch |err| switch (err) {
+        // The bounded reader needs room to observe EOF after the account.
+        const account = directory.readFileAlloc(self.io, "block-execute", self.allocator, .limited("local".len + 1)) catch |err| switch (err) {
             error.FileNotFound => return,
             else => return err,
         };
-        const owner = try std.fmt.allocPrint(self.allocator, "{s}/../installation/sql/accounts/owner/table.seed", .{self.directory});
+        defer self.allocator.free(account);
+        if (!std.mem.eql(u8, account, "local") and !std.mem.eql(u8, account, "owner")) return error.InvalidFaultAccount;
+        const owner = try std.fmt.allocPrint(self.allocator, "{s}/../installation/sql/accounts/{s}/table.seed", .{ self.directory, account });
         defer self.allocator.free(owner);
         var rival: c.DirectTableClient = .{
             .allocator = invocation.allocator,
