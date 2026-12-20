@@ -1695,6 +1695,33 @@ outside this slice.
    `INSERT` through the original native token. Preserve the
    [gateway's lost-reply semantics](../../contracts/SQL_GATEWAY_V1.md)
    without transparent SQL resubmission.
+
+   Review the following work together for one current-v1 cutover. Keep
+   [G.1b qualification](#matching-definition-qualification) on its pinned
+   sources. A later build cannot supply a missing result for that pair.
+
+   - [ ] **Contract and controls.** Specify one qualified Table name in
+     autocommit, current DELETE authority, exact object and definition,
+     frozen data position and a distinct reset action. Reject unsupported
+     options, non-Table targets and private transaction use before admission.
+     Exercise empty and nonempty resets, stale data and original-token
+     replay against the write lifecycle model.
+   - [ ] **Storage and recovery.** Derive both counts from predecessor
+     metadata. Clear the live indexes without a scan or per-key tombstones.
+     Check the empty reset's frontier during publication and replay alongside
+     a no-op UPDATE control. Preserve definitions, receipts, grants, leases,
+     operation identities and retained predecessors through collection.
+   - [ ] **Admission and completion.** Use the fenced account token and one
+     Table decision. Race a concurrent writer, revoke access before publication
+     and after buffering, lose the terminal reply and recover by token and ID.
+     Verify the original counts after reinsertion and reject attempts to
+     retarget a prepared command after name reuse.
+   - [ ] **Consumers and evidence.** Compare native, console, PostgreSQL and
+     MySQL completions, including zero counts. Regenerate the affected
+     schemas and fixtures, reject incompatible saved inputs, pin the new
+     candidate in the SDK repository and record results for the matching
+     sources before closing G.2.
+
 - [ ] **Read-after-write refinement and matched `19 ms` / `10–20 ms` latency qualification (`G.3`):**
    Eliminate remaining redundant cohosted control/cut overhead while preserving
    `#356`/`#359` snapshot capture, policy-epoch fencing and first-publication
