@@ -9,6 +9,99 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed collection with retained Table history — 2026-12-20
+
+Would removing an unpublished block and segment invalidate an old SQL result?
+The [installed case](../../../tests/interfaces/installation/server_direct_collection.py)
+reused the [two-row history fixture](../../../tests/interfaces/installation/server_direct_history.py).
+It followed the [collection contract](../../../contracts/TRANSIT_STORAGE_V1.md#local-direct-data-collection)
+through two accepted cuts, owner loss and physical reclamation.
+
+### Local pilot
+
+The driver and [staging helper](../../../tests/storage/local/installed_collection.zig)
+match `ced68b79177ca6db14c1f757107573c572d0ed5f`. The ReleaseSafe
+executable identified itself as Transit 0.0.1 at
+`9fa997e600b5bda12c217dbd7f8eb43eba29e312-dirty`. This was a development
+run. The runtime sources and [shared definition](../../../contracts/transit-v1.schema.json)
+were unchanged from `7a8688144`. The test used the local backend on ext4
+under `/var/tmp`, synchronous durability and the installed clock.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Installed executable | `bf00597a11d1b01f4d3719acbc20cd69a44186e335cc63c6ce028e0b660de09a` |
+| Staging helper | `71b9334ab5ac2348f23c726a0c167bbc13aa2ee79abd24671837cacc4ce7092f` |
+| Collection driver | `1b3045bf91f768c07ccf683667f8bd4f60fd0be6c14995a64e980080f44c1874` |
+
+The installation kept the collection threshold at 1,000,000 during setup.
+Partition 2 reached checkpoint 41 and WAL cleanup, floor and tail 38/38/43.
+After the manager and children stopped, the helper reopened the same genesis,
+staged the two candidates in epoch 1 and left the native journal tail unchanged.
+The manager reopened with threshold 1. The [independent disk reader](../../../tests/storage/local/collection.py)
+matched each allocation to its inventory entry and each cut to its accepted
+fence. Times below are seconds from the start of observation before reopening.
+
+| Owner | Cut / epoch | Source activity | Candidate / exclusive end | Wait | Sweep | Complete |
+| --- | --- | --- | --- | --- | --- | --- |
+| Native | 98 / 2 | 780 | 779 / 784 | 234.70 | 367.35 | 551.45 |
+| Direct | 101 / 3 | 333 | 323 / 333 | 292.54 | 369.36 | 488.47 |
+
+SIGKILL interrupted the manager while both collectors were marking. The
+installed node role resumed those cuts with the high threshold restored.
+Marking verified 598 native pages and drained all 1,314 direct work items.
+The manager reopened the retained reads and was killed again during grace.
+Both candidates were still intact. The fence upper bounds plus 360,000 ms
+gave deadlines of 1,797,791,491,098 and 1,797,791,493,231 ms. On reopen,
+two further fences established native time floors of 1,797,791,493,172 and
+1,797,791,495,253 ms. The original collection targets stayed fixed.
+
+Each pending deletion matched its saved cursor, key, epoch, length and digest.
+The descriptor, payload, marker and applicable checksum sidecar disappeared for
+`native/b/f8aac070e3ffdd0705bb62a7272c91f8de534459621e8203fc4e447220d088eb`
+and the 65,537-byte `table-segments/unpublished.tseg`. Both inventory cursors
+and their physical cleanup frontiers reached the respective exclusive ends.
+The independent `table/untouched.data` survived byte for byte.
+
+After restart the native caller identity, catalog binding, original WAL rows,
+two separate segments, merged segment and five original SQL outcomes matched.
+History from 4 through 22 delivered two updates and a no-op. The interval
+through 44 delivered the delete. The live row was `(1, 10)`, the last change
+was 26 and the history floor stayed zero. Releasing the merged pin produced
+`QueryExpired` only on that read. The other pins and lease remained usable.
+Revoking SELECT denied history access, including an empty interval. Restoring
+it permitted the historical scan before release. The fixture joined its
+children and removed the successful installation.
+
+### Timing, failures and limits
+
+The pilot took approximately 655 seconds after 5,319 seconds waiting for
+[exclusive disk admission](../../../tests/runner/README.md#concurrent-local-disk-proofs).
+The manager used its one-second interval. The node role used a private copy of
+the resolved configuration with a 5 ms interval for marking and 40 ms for
+sweeping. It reported 3,310 and 2,875 completed scheduler steps respectively,
+with no failures. The two-second operation limit stayed in effect. This
+measures a single local recovery schedule. Default-cadence performance,
+remote storage, power loss and mixed-workload capacity remain unqualified.
+
+The first two attempts rejected an exact-length definition at an exclusive
+read limit. Another saw `AuthorityUnavailable` during a storage observation.
+The driver now permits the exact length and retries only the affected reads.
+A shared-disk attempt logged 30 maintenance timeouts and missed the marking
+boundary. Concurrently the growing authority write exceeded its 180-second
+limit in the clean storage lane. Both tests now use exclusive admission.
+Failed installations were retained privately. The logs and identities under
+`.cache/milestone3/collection-Wj1CCO/` include `pilot.log`, `build.log`,
+`retry.log`, `third.log`, `storage-clean.log`, `installed-2.log`,
+`installed-2.sha` and `fence-observations.log`.
+
+Separately, the [controlled-clock schedules](../../../tests/storage/local/local_native_collection_faults.py)
+passed 33 process deaths per owner. At the new stops the same intent covered
+intact bytes before unlink and absent bytes after FIFO consumption but before
+checkpoint replacement. A second recovery preserved the queue frontiers.
+Equality at the grace deadline and a missing accepted time fence both blocked
+sweep. The local native and direct suites and 13 storage I/O fault tests
+passed (`local.log`).
+
 ## Installed Table history and Stream expiry — 2026-12-20
 
 Can an offline reader distinguish two updates that restore the original value
