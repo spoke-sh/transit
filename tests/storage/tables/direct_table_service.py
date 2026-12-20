@@ -219,7 +219,7 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "append-interruption":
         from storage.tables import append_interruption
@@ -252,7 +252,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
         if mode in ("resource-growth", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
             # Match the installed native cache. The 139 live resources still
@@ -336,7 +336,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         managed_fault = {"pages_before_failure": None, "failed": False, "staging_reply_lost": False, "attachments_withheld": 0}
         application_faults = ApplicationFaults() if mode in ("managed", "managed-board", "managed-board-browser") else None
         from storage.tables import token_contention
-        contention = token_contention.ReplyFault() if mode == "token-contention" else None
+        contention = token_contention.ReplyFault() if mode in ("token-contention", "token-retention") else None
         from storage import exchange_capture
         exchange_faults = (exchange_capture.Faults(root) if mode == "exchange-storage"
                            else exchange_capture.LifecycleFaults(root) if mode == "exchange-lifecycle"
@@ -890,6 +890,32 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             endpoint = f"http://127.0.0.1:{proxy.server_port}"
+            if mode == "token-retention":
+                from storage.tables import token_retention
+
+                def reopen(kind="inspect"):
+                    nonlocal authority
+                    if authority is not None:
+                        stop(authority)
+                        authority = None
+                    if kind == "stop":
+                        return
+                    if kind == "inspect":
+                        settings.pop("maintenance", None)
+                        settings.pop("storage", None)
+                    else:
+                        settings["maintenance"] = {"principal": 0, "seed_file": str(seed), "interval_ms": 10,
+                                                   "operation_timeout_ms": 10000}
+                        settings["storage"] = {"maintenance": {
+                            "collection_every_records": 1 if kind == "collect" else 1_000_000_000,
+                            "flush": {"enabled": False}, "archive": {"enabled": kind == "archive"},
+                            "compact": False}}
+                    config.write_text(json.dumps(settings))
+                    authority = start()
+                    return authority
+
+                token_retention.exercise(node, caller, url, endpoint, profile, root, contention, reopen)
+                return
             if contention is not None:
                 def replace_node():
                     nonlocal authority

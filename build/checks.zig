@@ -1766,6 +1766,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         },
     }) });
     inline for (.{
+        .{ "token-retention", "Verify signed Table receipts through collection, retirement and name reuse" },
         .{ "token-contention", "Race installed Table and Queue decisions under one account token" },
         .{ "append-interruption", "Kill the installed node during a Table append and verify recovery" },
     }) |proof| {
