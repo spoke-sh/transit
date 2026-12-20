@@ -9,6 +9,52 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Local Table recovery qualification — 2026-12-20
+
+[Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+is the source selected by the [installed SDK checks](#installed-sdk-checks-for-table-recovery--2026-12-20).
+The [hosted recovery matrix](#installed-table-recovery-on-the-pr-test-merge--2026-12-20)
+ran on a different commit. The local runs below used the exact pin.
+
+For each successful `nix develop --command just ci clean --lane NAME`
+run, the [capture verifier](../../../tests/runner/capture.py) checked the
+saved task outcomes and log digests. The preparation and lane records
+identified clean source, the expected flake lock and every task in the
+pinned lane. Neither run omitted diagnostic bytes.
+
+| Lane | Tasks passed | SHA-256 of the run's `results.json` |
+| --- | ---: | --- |
+| `formal` | 15 | `3c0559d8b7869e372deee9bd3c78c102263fe38c931e6b7a431bdf57a1d38182` |
+| `core` | 30 | `9ceae8e6e8d572ecb8b08fe2d39aaac126bb87fdbaebe713b2342db0e2e265aa` |
+
+**Storage and SQL attempts.** Two clean storage runs exceeded the
+240-second Growing Station write deadline. The isolated repeat with the
+first run's binaries finished the write in 217.905 seconds and passed
+recovery and resume. The first SQL run was interrupted. Subsequent runs
+stopped on interactive SET completion and an uncertain MySQL transaction
+start. The failed installation was retained for inspection. Additional
+attempts interrupted before disk admission executed no SQL checks.
+The separate `just test server-sql-types` repeat passed 30 checks,
+including console, PostgreSQL and MySQL restart, after an interruption
+and the loss of a temporary checkout. The [three focused recovery runs](#table-recovery-with-a-matching-definition--2026-12-20)
+each recorded the same 11 outcomes and zero retry appends.
+
+**Console latency.** The first local run lost its temporary checkout and
+could not complete. A fresh
+`nix develop .#ci-experience --command just test console-latency-gate`
+completed under exclusive local proof disk admission and failed 49 of 70
+comparisons. Four startup, nine statement class, 35 individual statement
+and one resource comparison exceeded their limits. Fresh readiness took
+23,664.656 ms against 6,660.726 ms. The cycle PSS growth ratio reached
+1.1732 against 1.15.
+
+The [hosted console gate](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530150)
+passed all 70 comparisons with the same budget digest. Startup and all five
+statement transcript hashes matched each report. The local report SHA-256
+was `6ed9fcc36a88b13009b6c55bf763d50625737ffee7b6b37ae7bba84de6dad689`.
+The different environments and revisions preclude attributing the timing
+difference to a particular change. G.3 requires its own matched measurements.
+
 ## Installed Table recovery on the PR test merge — 2026-12-20
 
 [Transit #510](https://github.com/spoke-sh/transit/pull/510) ran all five
