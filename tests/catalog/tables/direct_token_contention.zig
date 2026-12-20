@@ -97,6 +97,13 @@ fn submit(client: Client, binding: T.Binding) !T.Receipt {
     return if (binding.intent == .table) T.commitTable(client, binding) else T.bind(client, binding);
 }
 
+fn expectQuota(client: Client, binding: T.Binding) !void {
+    // HTTP 503 describes availability. Only its signed request's detailed
+    // rejection distinguishes capacity from another service failure.
+    try t.expectError(error.AuthorityUnavailable, submit(client, binding));
+    try t.expectEqual(p.ErrorCode.StorageQuota, client.service.last_rejection.?);
+}
+
 fn settle(self: Self, binding: T.Binding, first: u64) !void {
     const state = (try T.inspect(self.client, binding.key)).?;
     try t.expect(state.pending);
@@ -208,7 +215,7 @@ fn fillLimits(self: Self) !void {
         const accepted = try submit(self.client, pair.accepted);
         try t.expectEqual(1, accepted.operation_id);
         try t.expectEqual(1, accepted.table_result.?.committed.affected);
-        try t.expectError(error.StorageQuota, submit(self.client, pair.refused));
+        try expectQuota(self.client, pair.refused);
     }
 }
 
@@ -217,7 +224,7 @@ fn verifyLimits(self: Self) !void {
     for (&pairs) |*pair| {
         const found = (try T.lookup(self.client, pair.accepted.key)).?;
         try t.expectEqualDeep(found, try submit(self.client, pair.accepted));
-        try t.expectError(error.StorageQuota, submit(self.client, pair.refused));
+        try expectQuota(self.client, pair.refused);
         try t.expect(try T.lookup(self.client, pair.refused.key) == null);
         try self.history(&.{pair.accepted}, false);
     }
@@ -230,7 +237,7 @@ fn accountProgress(self: Self, saved: *const Saved, phase: []const u8) !void {
     const held = try self.read(T.Receipt, "begin.json");
     const key_tx = held.binding.key;
     if (std.mem.eql(u8, phase, "refuse")) {
-        try t.expectError(error.StorageQuota, submit(client, pending));
+        try expectQuota(client, pending);
         try t.expect(try T.lookup(client, pending.key) == null);
     } else if (std.mem.eql(u8, phase, "cancel")) {
         const before = (try T.inspect(client, saved.winner.key)).?;
@@ -609,7 +616,7 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
         try t.expectError(error.HttpConnectionClosing, submit(client, first));
         try t.expect(client.service.last_rejection == null);
     } else if (std.mem.eql(u8, phase, "capacity-rival")) {
-        try t.expectError(error.StorageQuota, submit(client, saved.rival));
+        try expectQuota(client, saved.rival);
     } else if (std.mem.eql(u8, phase, "at-limit")) {
         const found = try self.discover(&saved);
         try t.expectEqualDeep(found, try submit(client, first));
@@ -617,7 +624,7 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
         var changed = first;
         changed.fingerprint[1] ^= 1;
         try t.expectError(error.Conflict, submit(client, changed));
-        try t.expectError(error.StorageQuota, submit(client, saved.rival));
+        try expectQuota(client, saved.rival);
         try t.expect(try T.lookup(client, saved.rival.key) == null);
         try t.expect(try T.operation(client, @splat(other), 1) == null);
         for ([_]bool{ false, true }) |pending| {
