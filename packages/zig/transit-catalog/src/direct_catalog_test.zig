@@ -13169,6 +13169,47 @@ test "client token Table decision survives disk reopen, equal partition offsets 
     }
 }
 
+test "client token graph distinguishes checkpoint, replay and current directories after trim" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var access: Access = .{ .exclusive = true };
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    try catalog.initialize(access.policy());
+    const ddl = try creation(7, 1, "events");
+    _ = try catalog.admit(ddl, access.policy());
+    try finishTableDdl(&catalog, &access, ddl.binding);
+
+    var generations: [3]s.TablePartitionRecord.ClientIndex = undefined;
+    var receipts: [3]c.DirectClientToken.Receipt = undefined;
+    var scratch = std.heap.ArenaAllocator.init(t.allocator);
+    defer scratch.deinit();
+    for (&generations, &receipts, 1..) |*generation, *receipt, i| {
+        _ = scratch.reset(.retain_capacity);
+        const input = try stagedInsert(&catalog, &access, "events", @intCast(i), @intCast(i));
+        receipt.* = (try catalog.clientToken(.{ .commit_table = input }, access.policy())).?;
+        generation.* = catalog.store.table_tokens.?;
+        if (i == 2) continue;
+        var view = (try resolve(&catalog, &access, "events")).?;
+        defer view.deinit();
+        const guard = try access.dataGuard(scratch.allocator(), view.properties, 7);
+        const graph = @import("direct_storage_graph_test.zig");
+        if (i == 3) try graph.expectClientRoots(&view.table, &generations, false);
+        while (!(try view.table.archive(receipt.position, .{}, guard)).complete) {}
+        _ = try view.table.checkpoint(.{ .partition = receipt.position.partition, .next_lsn = view.table.root.next_lsn }, guard);
+        try t.expectEqual(receipt.position.next_lsn, try view.table.trimArchived(guard));
+        if (i == 3) try graph.expectClientRoots(&view.table, &generations, true);
+    }
+    try catalog.recover();
+    for (receipts) |receipt| {
+        try t.expectEqualDeep(receipt, (try catalog.clientToken(.{ .lookup = receipt.binding.key }, access.policy())).?);
+    }
+}
+
 test "client token refuses absence across ambiguous Table append, trim, retirement and missing checkpoint pages" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
@@ -13247,9 +13288,17 @@ test "client token refuses absence across ambiguous Table append, trim, retireme
     const bytes = try t.allocator.alloc(u8, @intCast(meta.size));
     defer t.allocator.free(bytes);
     _ = try objects.getObjectRange(path, 0, @intCast(bytes.len), bytes);
+    const catalog_tail = try wal.tailLsn(1);
+    const table_tail = try wal.tailLsn(failed.partition);
     try objects.deleteObject(path);
     try t.expectError(error.MissingDataIndexObject, catalog.recover());
+    try t.expectError(error.CatalogRecoveryRequired, catalog.clientToken(.{ .lookup = original.key }, access.policy()));
+    for ([_]bool{ false, true }) |pending| {
+        try t.expectError(error.CatalogRecoveryRequired, catalog.clientProgress(.{ .list = .{ .scope = original.key.scope(), .after = null, .pending = pending } }, access.policy()));
+    }
     try t.expectError(error.CatalogRecoveryRequired, catalog.clientToken(.{ .bind = rival }, access.policy()));
+    try t.expectEqual(catalog_tail, try wal.tailLsn(1));
+    try t.expectEqual(table_tail, try wal.tailLsn(failed.partition));
     _ = try objects.putImmutableObject(path, bytes, meta.sha256);
     try catalog.recover();
     try t.expectEqualDeep(receipt, (try catalog.clientToken(.{ .lookup = original.key }, access.policy())).?);
