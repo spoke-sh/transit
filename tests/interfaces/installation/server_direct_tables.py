@@ -2,6 +2,7 @@
 import ctypes
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,10 @@ from harness.sql_placement import call as placement
 from interfaces.cli.table_console import atom, records
 from interfaces.installation.server_application_faults import ExistingKey, native, post
 from interfaces.http.serving import compact
-from interfaces.installation.server_direct_projection import RetainedCut, segment_row
+from interfaces.installation.server_direct_expiry import stream_expiry
+from interfaces.installation.server_direct_history import retained_history
+from interfaces.installation.server_direct_projection import RetainedCut, check_original, segment_row
+from interfaces.sql_sessions.local import Client
 
 
 class LifecycleFixture(Fixture):
@@ -29,6 +33,42 @@ class LifecycleFixture(Fixture):
         # Accepted work has the CLI's separate 270-second settlement budget.
         # Let it report that result instead of killing it after 180 seconds.
         return super().console(text, expected, request_timeout_ms=120000, timeout=300)
+
+    def direct(self, action, expected=200):
+        port, request = signed_direct(self, self.record(), action)
+        response = post(port, '/table/v1', request, expected=expected)
+        return response['result'] if expected == 200 else response
+
+    def submit(self, label, sql):
+        saved = self.root / f'{label}-token.json'
+        with saved.open('x') as output:
+            json.dump(list(os.urandom(16)), output)
+        token = json.loads(saved.read_text())
+
+        def settle(action):
+            client = Client(self.console_config(), self.record()['definition']).open()
+            try:
+                operation = client.terminal(client.call(action)['operation'])
+            except (ConnectionError, TimeoutError, HTTPException):
+                client.http.close()
+                raise
+            client.close()
+            return operation
+
+        try:
+            operation = settle(dict(execute=dict(sql=sql, token=token)))
+        except (ConnectionError, TimeoutError, HTTPException):
+            # Do not submit again, even if the admission response was lost.
+            operation = settle(dict(status=dict(token=token)))
+        assert operation['token'] == token
+        return saved, operation
+
+    def reopen(self, *, flush=False, compact=False, archive=False, work_frames=1):
+        self.config['storage'] = dict(maintenance=dict(flush=dict(enabled=flush), compact=compact,
+                                                      archive=dict(enabled=archive, work_frames=work_frames)))
+        self.path.write_text(json.dumps(self.config))
+        self.start()
+        self.ready(timeout=300)
 
 
 def signed_direct(fixture, record, action):
@@ -132,11 +172,6 @@ def insert_and_retain(fixture, record):
     assert pending['pending']['complete'] and pending['pending']['rows'] == 2, pending
     assert not list((fixture.installation / 'data/native').rglob('*.tseg'))
 
-    def direct(action, expected=200):
-        port, request = signed_direct(fixture, record, action)
-        response = post(port, '/table/v1', request, expected=expected)
-        return response['result'] if expected == 200 else response
-
     assert terminal['state'] == 'applied' and terminal['matched'] == terminal['changed'] == 2
     assert terminal['operation'] == insert['identity']['operation']
     assert terminal['principal'] == insert['identity']['principal']
@@ -145,21 +180,8 @@ def insert_and_retain(fixture, record):
     assert pending['position']['next_lsn'] >= pending['changed_lsn'] == terminal['next_lsn']
     assert insert['target'] == record['default_table']['binding']['target']
     assert insert['expected_definition'] == pending['interpretation']['interpretation']
-    original = RetainedCut(direct, record, pending, 900001, insert['identity'], [(1, 10), (2, 20)])
+    original = RetainedCut(fixture.direct, record, pending, 900001, insert['identity'], [(1, 10), (2, 20)])
     return insert_id, progress, original, check_original(original)
-
-
-def check_original(cut):
-    locations = cut.inspect([(1, cut.observed['interpretation'])] * 2)
-    pending = cut.observed['pending']
-    for entry, row in zip(locations, cut.rows, strict=True):
-        wal = entry['location']['wal']
-        assert wal['lsn'] == pending['oldest_lsn'] < cut.observed['position']['next_lsn']
-        assert wal['bytes'] == len(row) and bytes(wal['row_digest']) == hashlib.sha256(row).digest()
-    first, second = (entry['location']['wal'] for entry in locations)
-    assert first['offset'] == 0 and second['offset'] == first['bytes']
-    assert first['bytes'] + second['bytes'] == pending['bytes']
-    return locations
 
 
 def check_relocation(fixture, record, original, wal, foreign):
@@ -302,7 +324,6 @@ def run(cli, node, host, board, gateway):
                     print('Direct installed SQL statement:', statement, flush=True)
                     fixture.console(statement + ';\n')
                 foreign, = set(root.rglob('*.tseg')) - segments
-                from interfaces.sql_sessions.local import Client
                 peer = Client(fixture.console_config(), before['definition']).open()
 
                 def peer_console(statement, expected=0):
@@ -389,6 +410,27 @@ def run(cli, node, host, board, gateway):
             shutil.rmtree(fixture.root)
         else:
             print(f'Failed direct installed SQL evidence retained at {fixture.root}', flush=True)
+
+    installed_case(cli, node, host, retained_history)
+    installed_case(cli, node, host, stream_expiry)
+
+
+def installed_case(cli, node, host, case):
+    fixture = LifecycleFixture(cli, node, host)
+    fixture.config['sql'].update(command_ms=120000, request_timeout_ms=30000)
+    success = False
+    print(f'{case.__name__} installation: {fixture.root}', flush=True)
+    try:
+        fixture.reopen()
+        case(fixture)
+        fixture.stop()
+        success = True
+    finally:
+        fixture.cleanup()
+        if success:
+            shutil.rmtree(fixture.root)
+        else:
+            print(f'Failed {case.__name__} evidence retained at {fixture.root}', flush=True)
 
 
 if __name__ == '__main__':

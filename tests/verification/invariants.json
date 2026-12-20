@@ -2028,12 +2028,14 @@
         "packages/zig/transit-storage/src/TablePartitionRecord.zig",
         "packages/zig/transit-backend-local/src/DataStore.zig",
         "tests/verification/models/storage_lifecycle_state.zig",
-        "tests/verification/models/storage_lifecycle_model.py"
+        "tests/verification/models/storage_lifecycle_model.py",
+        "tests/interfaces/installation/server_direct_history.py"
       ],
       "profile": "Current native v1; serialized local Table owner with unlimited logical history",
       "tasks": [
         "check::native",
         "test::table-archives",
+        "test::server-direct-tables",
         "test::storage-lifecycle-model"
       ],
       "scenarios": [
@@ -2042,11 +2044,12 @@
         "Current authority rejects publication after staging and trim after revocation; control reserve allows archival after ordinary admission fills",
         "Missing/foreign/malformed coverage, regressed frontiers and substituted original coordinates fail closed",
         "SIGKILL during archive object/index staging, acceptance publication and resumable physical prefix deletion",
-        "SIGKILL during automatic archive target creation and completion preserves the fixed cut, covering recovery checkpoint and eventual idle state without granting physical trim"
+        "SIGKILL during automatic archive target creation and completion preserves the fixed cut, covering recovery checkpoint and eventual idle state without granting physical trim",
+        "Installed SQL updates, a no-op and a delete replay in two frozen intervals after automatic archive and WAL cleanup. Check one-frame progress, exact WAL commitments, original receipts, interruption after one row, SELECT revocation and release."
       ],
-      "limits": "Complete logical history and immutable objects remain retained. Full replay still scales with history. Process death preserves the OS/page cache; no power-loss, logical expiry, immutable Table-object collection or automatic installed maintenance claim.",
+      "limits": "Complete logical history and immutable objects remain retained. Full replay still scales with history. Process death preserves the OS/page cache; no power-loss, logical expiry, or immutable Table-object collection claim. Installed evidence covers a two-row schedule with isolated maintenance classes.",
       "model": "tests/verification/models/StorageLifecycle.tla",
-      "qualification": "Executed component and process-death results are recorded in tests/README.md; full clean qualification is separate."
+      "qualification": "See docs/history/qualification/storage.md for executed profiles. The installed schedule and component faults establish separate claims."
     },
     {
       "id": "STORAGE-05",
@@ -2057,13 +2060,16 @@
         "packages/zig/transit-storage/src/TableMaintenanceState.zig",
         "packages/zig/transit-memory/src/Budget.zig",
         "tests/verification/models/storage_lifecycle_state.zig",
-        "tests/verification/models/storage_lifecycle_model.py"
+        "tests/verification/models/storage_lifecycle_model.py",
+        "tests/interfaces/installation/server_direct_history.py",
+        "tests/interfaces/installation/server_direct_projection.py"
       ],
       "profile": "Current native v1; serialized local Table owner, immutable retained history",
       "tasks": [
         "check::native",
         "test::table-compaction",
         "test::direct-table-maintenance",
+        "test::server-direct-tables",
         "test::storage-lifecycle-model"
       ],
       "scenarios": [
@@ -2075,11 +2081,12 @@
         "Private row/encoder/build memory, encoded-row bytes, row counts and index staging work reject before publication",
         "Current authority and reserved control capacity apply to compaction publication",
         "SIGKILL at segment/index staging and acceptance boundaries preserves original receipts, rows and snapshots",
-        "SIGKILL before acceptance, during WAL write, after each sync/publication and before reply preserves target creation, each skipped segment and completion"
+        "SIGKILL before acceptance, during WAL write, after each sync/publication and before reply preserves target creation, each skipped segment and completion",
+        "Installed SQL with two rows goes from mixed WAL and segment placement to two segments and then one. Check both row identities, primary key ordinals, values and older pinned placements across restart."
       ],
       "limits": "Old segment/index bytes remain retained; compaction grants no immutable-object collection or logical expiry. Automatic selection can retain dense or oversized inputs, and budget changes alone do not trigger a new pass. Resident candidate budget is separate from bounded reader caches, index work, acceptance-frame and provider buffers. Process death is not host power loss.",
       "model": "tests/verification/models/StorageLifecycle.tla",
-      "qualification": "Executed focused checks are recorded in tests/README.md; matched performance controls and complete clean qualification remain separate."
+      "qualification": "See docs/history/qualification/storage.md for executed profiles. The installed schedule and component faults establish separate claims."
     },
     {
       "id": "STORAGE-06",
@@ -2090,7 +2097,8 @@
         "packages/zig/transit-storage/src/TablePartition.zig",
         "packages/zig/transit-storage/src/TablePartitionRecord.zig",
         "tests/verification/models/storage_lifecycle_state.zig",
-        "tests/verification/models/storage_lifecycle_model.py"
+        "tests/verification/models/storage_lifecycle_model.py",
+        "tests/interfaces/installation/server_direct_history.py"
       ],
       "profile": "Current native v1; serialized local Table owner with explicit recovery checkpoints and unlimited logical history",
       "scenarios": [
@@ -2099,14 +2107,16 @@
         "Missing capsules, wrong identities/frontiers/chains, changed roots and a reference copied into the wrong action fail closed",
         "Pending conditional operations, permanent retirement, required persisted fields and allocation failures survive checkpoint recovery",
         "SIGKILL at capsule staging and WAL acceptance boundaries preserves original data and idempotent coverage; independent archive/trim still requires its own accepted floor",
-        "Older archived evidence is checked on access; missing receipts reject original retries without a fresh operation or silent history advance"
+        "Older archived evidence is checked on access; missing receipts reject original retries without a fresh operation or silent history advance",
+        "Interrupt installed archive, checkpoint and cleanup work. Verify the current root selects the expected recovery capsule by partition, definition, length, digest and frontier, then read the original cuts after SIGKILL."
       ],
-      "limits": "Table replay counters exclude LocalWal startup and separate historical/index I/O. Checkpointing is not a full historical integrity scrub, logical expiry, object collection, automatic scheduling, power-loss proof or matched latency/RSS claim.",
+      "limits": "Table replay counters exclude LocalWal startup and separate historical/index I/O. Checkpointing is not a full historical integrity scrub, logical expiry, object collection, power-loss proof or matched latency/RSS claim.",
       "model": "tests/verification/models/StorageLifecycle.tla",
-      "qualification": "Executed focused checks are recorded in tests/README.md; complete committed-HEAD clean qualification is separate.",
+      "qualification": "See docs/history/qualification/storage.md for executed profiles. The installed schedule and component faults establish separate claims.",
       "tasks": [
         "check::native",
         "test::table-checkpoints",
+        "test::server-direct-tables",
         "test::storage-lifecycle-model"
       ]
     },
@@ -2217,6 +2227,28 @@
       "limits": "No accepted-head journal, direct catalog or installed caller route, transaction/retention integration, succinct tree topology, large scalar profile, process-death or power-loss claim.",
       "model": null,
       "qualification": "Executable component assertions; registration alone does not establish a pass. Accepted Document service recovery remains STORAGE-09."
+    },
+    {
+      "id": "STORAGE-12",
+      "claim": "Opted-in Stream expiry advances the public lower offset while retaining the original append receipt and finite reads until release",
+      "owner": "docs/handbook/reference/retention.md",
+      "implementation": [
+        "packages/zig/transit-storage/src/LogPartition.zig",
+        "packages/zig/transit-storage/src/LogPartitionRecord.zig",
+        "apps/transit-node/LocalLogMaintenance.zig",
+        "tests/interfaces/installation/server_direct_expiry.py"
+      ],
+      "profile": "Installed local SQL declarations and signed direct Stream operations on two single-partition Streams with no consumer groups",
+      "tasks": [
+        "test::server-direct-tables"
+      ],
+      "scenarios": [
+        "Compare a one-second retention policy with unlimited retention for the same two rows. Check the accepted expiry references the original append and satisfies trusted time bounds.",
+        "After SIGKILL, a new read at zero observes HistoryReclaimed only on the timed Stream. Original finite reads on both Streams return both exact rows before release."
+      ],
+      "limits": "One sealed batch per Stream. No Table expiry, consumer-group protection, physical collection, real-time expiry deadline or power-loss claim.",
+      "model": null,
+      "qualification": "See docs/history/qualification/storage.md for executed profiles. Missing trusted time leaves this check incomplete."
     },
     {
       "id": "SQL-RESULT-01",

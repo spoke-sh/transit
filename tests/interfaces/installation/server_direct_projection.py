@@ -35,7 +35,14 @@ def encoded_row(object_id, columns, identity, values):
 
 
 def segment_row(root, definition, entry, columns, values):
-    """Read only the referenced immutable object. This schedule writes one row per segment."""
+    return segment_rows(root, definition, [entry], columns, [values])
+
+
+def segment_rows(root, definition, entries, columns, rows):
+    """Verify a complete single-group segment in this schedule's primary key order."""
+    entry = entries[0]
+    count = len(entries)
+    assert len(rows) == count
     segment = entry['location']['segment']
     content = segment['content']
     digest = bytes(content['sha256'])
@@ -58,24 +65,28 @@ def segment_row(root, definition, entry, columns, values):
     assert struct.unpack_from('<Q', header, 8)[0] == object_id, 'Wrong segment object'
     assert header == struct.pack('<QQQ', segment['id'], object_id, entry['schema_revision'])
     assert reader.take(32) == layout(object_id, columns)[1]
-    assert reader.take(8) == data[32:40] == struct.pack('<IHH', 1, 1, len(columns))
+    assert reader.take(8) == data[32:40] == struct.pack('<IHH', count, 1, len(columns))
     minimum = reader.take(reader.number(2))
-    assert minimum == reader.take(reader.number(2))
-    assert reader.take(8) == struct.pack('<II', 1, 0)
-    for value in values:
+    maximum = reader.take(reader.number(2))
+    assert reader.take(8) == struct.pack('<II', count, 0)
+    for values in zip(*rows, strict=True):
         start, length = reader.number(8), reader.number(4)
         assert start >= 64 and start % 64 == 0 and start + length <= offset
         page = data[start:start + length]
         assert hashlib.sha256(page).digest() == reader.take(32)
-        assert column_cells(page, TAGS['int64'], 1, definition) == [cell(value).hex()]
+        assert column_cells(page, TAGS['int64'], count, definition) == [cell(value).hex() for value in values]
     for _ in columns:
         # Skip zone-map keys, five state counters and the Bloom mask.
         reader.take(reader.number(2))
         reader.take(reader.number(2))
         reader.take(28)
-    assert reader.take(reader.number(2)) == minimum
-    assert reader.take(20) == identity_bytes(entry['identity'])
-    assert reader.take(8) == struct.pack('<HHI', 0, 0, 0) and segment['row'] == 0
+    keys = []
+    for index, item in enumerate(entries):
+        assert item['location']['segment'] == dict(segment, row=index)
+        keys.append(reader.take(reader.number(2)))
+        assert reader.take(20) == identity_bytes(item['identity'])
+        assert reader.take(8) == struct.pack('<HHI', 0, index, index)
+    assert keys == sorted(set(keys)) and (keys[0], keys[-1]) == (minimum, maximum)
     reader.done()
     return path
 
@@ -181,3 +192,16 @@ class RetainedCut:
 
     def release(self):
         assert self.direct(dict(release=self.snapshot)) == {'released': {}}
+
+
+def check_original(cut):
+    locations = cut.inspect([(1, cut.observed['interpretation'])] * 2)
+    pending = cut.observed['pending']
+    for entry, row in zip(locations, cut.rows, strict=True):
+        wal = entry['location']['wal']
+        assert wal['lsn'] == pending['oldest_lsn'] < cut.observed['position']['next_lsn']
+        assert wal['bytes'] == len(row) and bytes(wal['row_digest']) == hashlib.sha256(row).digest()
+    first, second = (entry['location']['wal'] for entry in locations)
+    assert first['offset'] == 0 and second['offset'] == first['bytes']
+    assert first['bytes'] + second['bytes'] == pending['bytes']
+    return locations

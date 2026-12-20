@@ -12,17 +12,17 @@ from runner.paths import ROOT
 from storage.tables.token_contention import check_usage, events, frames, usage
 
 
-def wal(root, definition):
+def wal(root, definition, expected_partition=2):
     """Read published metadata separately from the complete Table frames."""
-    data = (root / "native/wal/part-2.meta").read_bytes()
+    data = (root / f"native/wal/part-{expected_partition}.meta").read_bytes()
     assert len(data) == 128 and data[:8] == b"LWMT\x01\0\0\0"
     assert data[8:40].hex() == definition and hashlib.sha256(data[:96]).digest() == data[96:]
     partition, writer, policy, floor, tail, cleaned = struct.unpack_from("<6Q", data, 40)
-    assert partition == 2 and writer > 0 and policy > 0 and cleaned <= floor < tail
+    assert partition == expected_partition and writer > 0 and policy > 0 and cleaned <= floor < tail
     return floor, tail, cleaned
 
 
-def table_roots(root, definition, *, live_tail=None):
+def table_roots(root, definition, expected_partition=2, *, live_tail=None):
     roots = {}
 
     def visit(partition, lsn, body):
@@ -36,9 +36,9 @@ def table_roots(root, definition, *, live_tail=None):
         if partition not in roots or roots[partition]["next_lsn"] <= lsn:
             roots[partition] = current
 
-    frames(root, definition, visit, published=None if live_tail is None else (2, live_tail))
-    expected = wal(root, definition)[1] if live_tail is None else live_tail
-    assert roots[2]["next_lsn"] == expected
+    frames(root, definition, visit, published=None if live_tail is None else (expected_partition, live_tail))
+    expected = wal(root, definition, expected_partition)[1] if live_tail is None else live_tail
+    assert roots[expected_partition]["next_lsn"] == expected
     return roots
 
 
