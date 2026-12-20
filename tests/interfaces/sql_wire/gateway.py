@@ -1,5 +1,5 @@
 """Pinned database drivers against the real TLS gateway and local durable owners."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -46,8 +46,11 @@ def directory(binaries):
         shutil.rmtree(root)
 
 
-def run(node, catalog, ledger, host, gateway, configuration_host, console, slice="all", repeat="5", instrumentation=""):
-    assert slice in ("all","types","faults","controls","cli","settings","lifecycle","benchmark","schema","sessions","sessions-basic","sessions-log","sessions-wait","sessions-kv","sessions-table","sessions-integrity","sessions-history","transactions","console-statements")
+def run(node, catalog, ledger, host, gateway, configuration_host, console, slice="all", repeat="5", instrumentation="", *, parameterized=False):
+    session_slices = ('sessions', 'sessions-basic', 'sessions-log', 'sessions-wait', 'sessions-kv',
+                      'sessions-table', 'sessions-integrity', 'sessions-decisions', 'sessions-history', 'transactions')
+    assert slice in session_slices or slice in ('all', 'types', 'faults', 'controls', 'cli', 'settings',
+                                                'lifecycle', 'benchmark', 'schema', 'console-statements')
     assert instrumentation in ('', '--instrument')
     instrumented = instrumentation == '--instrument'
     assert not instrumented or slice == 'console-statements'
@@ -132,17 +135,17 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
             assert len({entry['id'] for entry in entries}) == len(entries)
             return entries
         settings_binding = None
-        def configure():
+        def configure(replacement=None):
             call(ledger, 'app-config', sql_port)
             configuration = json.loads((root/'sql-gateway.json').read_text())
             if settings_binding is not None:
                 configuration['settings'] = dict(url=settings_faults.url if settings_faults is not None else f'http://127.0.0.1:{settings_port}', binding=settings_binding)
             configuration['mysql_port'] = mysql_port
-            if slice in ('sessions', 'sessions-basic', 'sessions-log', 'sessions-wait', 'sessions-kv', 'sessions-table', 'sessions-integrity', 'sessions-history', 'transactions', 'console-statements'):
+            if slice in session_slices or slice == 'console-statements':
                 configuration['native'] = dict(instance=[81]*16, port=session_port, tls=dict(certificate_file=str(root/'certificate.pem'), key_file=str(root/'key.pem')))
                 configuration['accounts'][0]['sources'] = json.loads((root/'session-sources.json').read_text()) if slice in ('sessions', 'sessions-kv', 'sessions-table', 'sessions-history') else []
                 if session_faults is not None:
-                    configuration['native_url'] = session_faults.url
+                    configuration['native_url'] = (replacement or session_faults).url
                 if instrumented:
                     configuration['native_url'] = probe.url
             configuration['health_port'] = health_port
@@ -161,6 +164,8 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
             call(catalog, 'provision')
             authority.terminate()
             authority.wait(timeout=10)
+            if slice == 'sessions-decisions':
+                (root / 'decisions').touch()
             node_settings['table'] = json.loads((root/'catalog-node.json').read_text())
             node_config.write_text(json.dumps(node_settings))
             authority = start(node, node_config)
@@ -178,7 +183,7 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                 from interfaces.sql_sessions.faults import Faults
                 settings_faults = Faults(f'http://127.0.0.1:{settings_port}')
 
-            if slice in ('sessions', 'sessions-basic', 'sessions-log', 'sessions-wait', 'sessions-kv', 'sessions-table', 'sessions-integrity', 'sessions-history', 'transactions'):
+            if slice in session_slices:
                 from interfaces.sql_sessions.faults import Faults
                 session_faults = Faults(url)
             if slice in ('sessions', 'sessions-kv', 'sessions-table', 'sessions-history'):
@@ -204,7 +209,7 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                 tls(root, session_port, str(Path(console).resolve()), repeat,
                     probes={'native': probe} if instrumented else {})
                 return
-            if slice in ('sessions', 'sessions-basic', 'sessions-log', 'sessions-wait', 'sessions-kv', 'sessions-table', 'sessions-integrity', 'sessions-history', 'transactions'):
+            if slice in session_slices:
                 from interfaces.sql_sessions.native import run as sessions
                 source_processes = {}
                 def select_source(name):
@@ -226,12 +231,12 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                             requester['url'] = session_faults.url
                             requester_path.write_text(json.dumps(requester))
                         source_processes[name] = [start(host, root/f'session-{name}-{role}.json') for role in ('source', 'requester', 'courier')]
-                def restart_sessions(peer=False, wire=True, session_lease_ms=None, transaction_limits=None):
+                def restart_sessions(peer=False, wire=True, session_lease_ms=None, transaction_limits=None, *, replacement=None):
                     nonlocal server
                     server.kill()
                     server.wait(timeout=10)
                     call(ledger, 'fence')
-                    configure()
+                    configure(replacement)
                     if transaction_limits is not None:
                         configuration = json.loads((root/'sql-gateway.json').read_text())
                         account = configuration['accounts'][0]
@@ -282,6 +287,17 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                         except (ConnectionRefusedError, FileNotFoundError):
                             assert server.poll() is None and time.monotonic() < deadline
                             time.sleep(.02)
+                if slice == 'sessions-decisions':
+                    from interfaces.sql_sessions.decisions import run as decisions
+                    def stop_owners():
+                        for child in reversed(processes):
+                            if child.poll() is None:
+                                child.terminate()
+                                child.wait(timeout=15)
+                    with closing(Faults(url)) as replacement:
+                        decisions(root, session_port, restart_sessions, session_faults, replacement,
+                                  binaries, stop_owners, parameterized)
+                    return
                 if slice == 'sessions-wait':
                     from interfaces.sql_sessions.waits import isolated
                     isolated(root, session_port, *client_options(root, sql_port, mysql_port), restart_sessions, lambda allowed: call(catalog, 'external-role', 'allow' if allowed else 'deny'), str(Path(console).resolve()))
@@ -496,3 +512,5 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
 
 if __name__ == '__main__':
     run(*sys.argv[1:])
+    if sys.argv[-1] == 'sessions-decisions':
+        run(*sys.argv[1:], parameterized=True)

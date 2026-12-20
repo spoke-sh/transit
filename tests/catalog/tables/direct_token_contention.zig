@@ -563,8 +563,122 @@ fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
     } else return error.UnknownRetentionPhase;
 }
 
+// The Python driver fixes the expected outcomes and rows before any input is
+// staged. Each independent process gets the same signed account and SQL cases.
+const DecisionCase = struct { sql: []const u8, counts: ?[2]u64, rows: []const [2]i64 };
+
+fn decisionRows(self: Self, snapshot: Snapshot, expected: []const [2]i64) !void {
+    const client = self.client;
+    const old = try client.call(.{ .scan = .{ .snapshot = snapshot, .after = null, .limits = .{} } });
+    defer old.deinit();
+    try t.expectEqual(0, old.value.result.page.total_rows);
+    try t.expectEqual(0, old.value.result.page.rows.len);
+    const lookup = try client.call(.{ .lookup = .{ .namespace = 1, .name = "decision_rows" } });
+    defer lookup.deinit();
+    const current = lookup.value.result.lookup.?;
+    try t.expectEqualDeep(snapshot.object, current.interpretation.interpretation.object);
+    const result = try client.call(.{ .observe = .{ .namespace = 1, .interpretation = current.interpretation.interpretation, .rows = .{} } });
+    defer result.deinit();
+    const page = result.value.result.observation.page.?;
+    try t.expect(!page.more);
+    try t.expectEqual(expected.len, page.rows.len);
+    const a = self.init.arena.allocator();
+    var schema = try c.fuze.TableSchema.decode(a, try current.schema.decode(a, c.fuze.TableSchema.max_bytes));
+    defer schema.deinit();
+    // Scans can return the reinserted key after the older rows. Require
+    // every expected key exactly once, independent of insertion order.
+    const seen = try a.alloc(bool, expected.len);
+    @memset(seen, false);
+    for (page.rows) |encoded| {
+        var row = try c.fuze.TableRow.decode(a, schema.schema, try encoded.decode(a, c.fuze.TableRow.max_bytes));
+        defer row.deinit();
+        const cells = row.row().cells;
+        for (expected, 0..) |pair, i| {
+            if (pair[0] != cells[0].value.atom.signed) continue;
+            try t.expect(!seen[i]);
+            seen[i] = true;
+            try t.expectEqual(@as(i128, pair[1]), cells[1].value.atom.signed);
+            break;
+        } else return error.UnexpectedRow;
+    }
+}
+
+fn decisions(self: Self, admin: anytype, profile: anytype, phase: []const u8) !void {
+    const client = self.client;
+    const a = self.init.gpa;
+    if (std.mem.eql(u8, phase, "setup")) {
+        (try client.call(.initialize)).deinit();
+        var tables: Prepared = .{ .allocator = a, .client = client };
+        try tables.ddl("CREATE TABLE decision_rows (k BIGINT PRIMARY KEY, v BIGINT)", 750000, 900);
+        const lookup = try client.call(.{ .lookup = .{ .namespace = 1, .name = "decision_rows" } });
+        defer lookup.deinit();
+        const before = lookup.value.result.lookup.?;
+        const object = before.interpretation.interpretation.object;
+        const pinned = try client.call(.{ .pin = .{ .object = object, .owner = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 750001 }, .expected = before.position } });
+        defer pinned.deinit();
+        return self.write("snapshot.json", Snapshot{ .object = object, .handle = pinned.value.result.pin });
+    }
+    const snapshot = try self.read(Snapshot, "snapshot.json");
+    const cases = try self.read([]const DecisionCase, "cases.json");
+    const bindings = try self.init.arena.allocator().alloc(T.Binding, cases.len);
+    if (std.mem.eql(u8, phase, "submit")) {
+        const receipts = try self.init.arena.allocator().alloc(T.Receipt, cases.len);
+        for (cases, 0..) |case, i| {
+            var prepared = try c.DirectTablePreparedDml.prepare(a, client, 1, case.sql, .transit, null);
+            defer prepared.deinit();
+            var intent = try prepared.bind(a, client, 751001 + i, &.{}, .point, null);
+            defer intent.deinit();
+            const binding: T.Binding = .{
+                .key = self.key(account, @intCast(i + 1)),
+                .fingerprint = c.storage.TablePartitionRecord.hash(case.sql),
+                .intent = .{ .table = try intent.stage(client, 1) },
+            };
+            bindings[i] = binding;
+            if (i == 0) {
+                const database = c.TableAuthority.reference(profile.catalog.authority.database);
+                _ = try admin.change(.{ .transfer_object = .{ .object = database, .owner = 0 } });
+                try t.expectError(error.AccessDenied, T.commitTable(client, binding));
+                _ = try admin.change(.{ .transfer_object = .{ .object = database, .owner = profile.role } });
+                try t.expect(try T.lookup(client, binding.key) == null);
+                try self.decisionRows(snapshot, &.{});
+            }
+            const receipt = try T.commitTable(client, binding);
+            try t.expectEqualDeep(binding, receipt.binding);
+            try t.expectEqual(i + 1, receipt.operation_id);
+            const result = receipt.table_result.?;
+            if (case.counts) |counts| {
+                try t.expectEqual(counts[0], result.committed.matched);
+                try t.expectEqual(counts[1], result.committed.affected);
+                try t.expectEqual(case.rows.len, result.committed.live_rows);
+            } else try t.expectEqual(.duplicate_key, result.rejected);
+            receipts[i] = receipt;
+            try self.decisionRows(snapshot, case.rows);
+            try t.expectEqualDeep(receipt, try T.commitTable(client, binding));
+            // A prior duplicate is retried while its key is absent.
+            if (binding.intent.table.binding.action == .delete and case.counts.?[0] == 1) {
+                for (receipts[0..i]) |previous| if (previous.table_result.? == .rejected)
+                    try t.expectEqualDeep(previous, try T.commitTable(client, previous.binding));
+            }
+        }
+        try self.write("receipts.json", receipts);
+    } else if (std.mem.eql(u8, phase, "retry")) {
+        const receipts = try self.read([]const T.Receipt, "receipts.json");
+        for (receipts, bindings) |receipt, *binding| {
+            binding.* = receipt.binding;
+            try t.expectEqualDeep(receipt, (try T.lookup(client, binding.key)).?);
+            try t.expectEqualDeep(receipt, try T.commitTable(client, binding.*));
+            var rival = binding.*;
+            rival.fingerprint[0] ^= 1;
+            try t.expectError(error.Conflict, T.commitTable(client, rival));
+        }
+    } else return error.UnknownDecisionPhase;
+    try self.history(bindings, true);
+    try self.decisionRows(snapshot, cases[cases.len - 1].rows);
+}
+
 pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anytype, dir: std.Io.Dir, phase: []const u8) !void {
     const self: Self = .{ .init = init, .client = client, .dir = dir };
+    if (std.mem.startsWith(u8, phase, "decisions-")) return self.decisions(admin, profile, phase["decisions-".len..]);
     if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6], .{}, false);
     if (std.mem.startsWith(u8, phase, "last-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6], .{}, true);
     if (std.mem.eql(u8, phase, "account")) return self.openAccount(profile.role);

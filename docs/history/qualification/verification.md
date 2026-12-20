@@ -9,6 +9,115 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table decision counts — 2026-12-20
+
+Can a caller recover its original counts or rejection after another write
+changes the same key? On [`d0612b471`](https://github.com/spoke-sh/transit/commit/d0612b4716421ec933fabb4edff593550d678ed9),
+each of three fresh local installations recorded **11 Table decisions for
+11 terminal tokens**. Neither the foreground path nor recovery added a
+Catalog bind or settlement for these tokens. Exact retries added no decision.
+
+The [signed caller](../../../tests/catalog/tables/direct_token_contention.zig)
+used `just test::direct-table-service token-decisions`. The
+[SQL schedules](../../../tests/interfaces/sql_sessions/decisions.py) ran with
+`nix develop .#sql-wire --command zig build test-sql-table-decisions -Doptimize=ReleaseSafe`.
+Both checks used the pinned development environments and synchronous
+durability. The [driver](../../../tests/storage/tables/token_decisions.py)
+fixed the following expectations before submission.
+
+| Token byte | Action on the same Table | Matched | Changed | Live rows |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Insert key 1 with value 10 | 1 | 1 | 1 |
+| 2 | Insert key 2 with value 20 | 1 | 1 | 2 |
+| 3 | Set key 1 to 11 | 1 | 1 | 2 |
+| 4 | Repeat that update with a new token | 1 | 0 | 2 |
+| 5 | Set both values to 20 | 2 | 1 | 2 |
+| 6 | Update absent key 3 | 0 | 0 | 2 |
+| 7 | Delete absent key 3 | 0 | 0 | 2 |
+| 8 | Insert duplicate key 1 | `duplicate_key` | — | 2 |
+| 9 | Delete key 1 | 1 | 1 | 1 |
+| 10 | Insert key 3 with value 33 | 1 | 1 | 2 |
+| 11 | Reinsert key 1 with value 99 | 1 | 1 | 3 |
+
+Each token repeats its byte 16 times. The signed run used account operation
+IDs 1–11, data operations 751001–751011 and partition 2 positions 3–13
+(exclusive ends). Both SQL runs used operation IDs 2–12 and partition 2
+positions 2–12. SQL operation 1 created the Table. The signed caller pinned
+the empty Table before DML. That snapshot stayed empty while the current rows
+changed. Authorization denial before the first signed write and a SQL
+syntax error produced no decision. The signed account retained 11 charges
+and no pending work through disk reopen.
+
+The first SQL proxy withheld all 11 combined replies per run. The caller
+recovered each terminal result and retried the duplicate while key 1 was
+absent. The driver killed the gateway after the Catalog bound a separate
+CREATE as operation 13. A second proxy observed the replacement scan from zero
+through the final pending page and settle that CREATE before client inspection.
+Both runs recovered all 13 operations in order, including the original
+counts when key 3 now matched. Changed text conflicted. The parameterized
+run checked the BIGINT descriptors from `prepare` and rejected a handle
+alone with `SqlTokenRequiresText`. It submitted and retried the frozen text
+and bound values. Changing only the parameter also conflicted.
+
+### Local log and provider observations
+
+An independent frame walk checked positions and checksums. The
+[stopped-node decoder](../../../tests/storage/local/table_decisions.zig)
+used the owner types to separate a saved rejection from a plain checkpoint.
+Each physical frame matched one observed attempt and returned position.
+The table shows successful provider calls in the measured windows.
+Setup, the final SQL read and shutdown fall outside the SQL windows.
+
+| Caller and interval | Appends | File syncs | Immutable puts |
+| --- | ---: | ---: | ---: |
+| Signed submission and immediate retries | 11 | 890 | 148 |
+| Signed reopen | 0 | 12 | 0 |
+| Signed retry | 0 | 0 | 0 |
+| Ordinary SQL submission | 11 | 650 | 148 |
+| Ordinary SQL control and recovery | 8 | 319 | 27 |
+| Ordinary SQL retry | 0 | 0 | 0 |
+| Parameterized SQL submission | 11 | 650 | 148 |
+| Parameterized SQL control and recovery | 8 | 319 | 27 |
+| Parameterized SQL retry | 0 | 0 | 0 |
+
+The SQL recovery windows include the separate CREATE and gateway activation.
+The complete logs included four activation records and one read-cache
+record per run under independently derived internal accounts. The counters
+measure calls at the provider boundary. The schedules cover one
+local fenced Catalog and one DML partition per run. They leave power loss,
+distributed authority, matching SDK qualification and latency unmeasured.
+
+The storage package passed six ReleaseSafe tests selected by the
+`single partition autocommit` and `original DML retry` filters. All 21
+[driver tests](../../../tests/storage/tables/test_direct_table_service.py)
+passed, including controls for a missing reply fault, incomplete scan,
+duplicate decision, checkpoint substitution and unexpected settlement.
+All four installed contention schedules, the 16 Catalog tests selected by
+`client token`, `just test sql-wire-contracts` and the clean `formal` lane
+passed on this source. The models exercise finite schedules independently
+of the installed tests.
+
+Early runs exposed an assumption about scan order after reinsertion,
+unclassified SQL metadata, a handle-only submission and a parameter
+fixture that overwrote its input. The corrected checks compare unique
+key/value pairs, verify the metadata accounts and preserve the
+[native admission contract](../../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery).
+
+The original local logs include each data operation, owner position, result
+and source identity. The two pinned shells produced distinct private node
+binaries from the same source and definition. SHA-256 values identify the
+retained logs and binaries.
+
+| Evidence | Identity |
+| --- | --- |
+| Current definition | `b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7` |
+| `.cache/decisions/d0612b4716-direct.log` | `8f4d1cf29582083c8166eb183ec6fb30292043476307d4d5f250d7855148b0b0` |
+| `.cache/decisions/d0612b4716-sql.log` | `28d70d192a0a546a8724e81ec251fd45a3c454c6af3aa3962271cc7f8e1b0764` |
+| Private node in the default shell | `1e685687adc6bc757788137fcdffc35a657f99b38694f0c2165e51f665589238` |
+| Signed caller | `a995f79e5bbc736936c30dcfca12476f66367ca3303627fddb23d6b0025ede29` |
+| Private node in the SQL shell | `bf4c4d0d861225b59eee15ed56f3a6f506007e6f00f05ee4143385d40c0f824a` |
+| SQL gateway | `c9f9232a2f2c471693240c6fbbe909f188664ab389c7130b0add4951a3bb1317` |
+
 ## Table token authorization and capacity — 2026-12-20
 
 Can a caller recover an accepted insert when the Catalog or its account

@@ -23,6 +23,7 @@ class Faults:
         self.fail_transaction_once = False
         self.transaction_reply_losses = 0
         self.drop_commit = None
+        self.decision_probe = None
         self.commit_reply_losses = []
         self.table_receipts = {}
         self.split_table_writes = 0
@@ -246,6 +247,16 @@ class Faults:
                             owner.fail_transaction_once = False
                             owner.transaction_reply_losses += 1
                             lose_transaction = True
+                # Wait outside the proxy mutex. A replacement must be able to
+                # read the accepted work while the first reply is withheld.
+                if owner.decision_probe is not None and status == 200 and ('client_token' in table or 'client_progress' in table):
+                    try:
+                        owner.decision_probe.observe(owner, table, json.loads(body)['result'])
+                    except Exception as error:
+                        # Propagate evidence failures to the test thread even
+                        # when the gateway retries a disconnected request.
+                        owner.decision_probe.failure = error
+                        raise
                 if lose_commit or lose_transaction or lose_copy:
                     status, body = 503, b'{"err":"HttpCapacity"}'
                     content_type = 'application/json'

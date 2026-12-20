@@ -8,11 +8,10 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Verify [G.1b decision counts](#g1b-acceptance) after
-[Table token authorization and capacity](#table-token-authorization-and-capacity).
-For each eligible terminal outcome, measure one Table decision and no
-foreground Catalog bind or settlement. Check retries and background recovery
-separately. Finish matching-definition qualification before
+**Next delivery:** Qualify one matching Transit and SDK definition for
+[G.1b](#g1b-acceptance). Repeat the [decision counts](#table-decision-counts)
+and the other recovery checks on that build. Verify foreign-definition
+refusal and matching-build recovery before
 [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
@@ -27,7 +26,7 @@ including the synchronous-durability latency targets and deployment proofs.
 
 The earlier December 11 target preceded E6. Assess the
 [remaining reviews](#execution-checkpoints) against available capacity,
-the [capacity evidence](#table-token-authorization-and-capacity) and M7's integration
+the [decision counts](#table-decision-counts) and M7's integration
 forecast. A completion date depends on recovery feasibility, the Document
 handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
@@ -1176,7 +1175,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | Follow [authorization and capacity](#table-token-authorization-and-capacity) with [decision counts](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [installed contention](https://github.com/spoke-sh/transit/pull/503) and [authorization and capacity](#table-token-authorization-and-capacity) merged | Qualify one current-v1 definition across Transit and its SDKs, including the [decision counts](#table-decision-counts) |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1403,7 +1402,8 @@ The [disk recovery account](../history/qualification/verification.md#table-decis
 covers competing owners and process interruption. The [installed schedules](#interrupted-table-wal-append)
 exercise append interruption. The [retention checks](#table-receipt-retention)
 cover local collection and name reuse. The [capacity checks](#table-token-authorization-and-capacity)
-exercise local admission and recovery budgets. Decision counts remain open.
+exercise local admission and recovery budgets. The [decision counts](#table-decision-counts)
+cover the signed and SQL paths on one local authority.
 
 ##### First checkpoint on local disk
 
@@ -1570,8 +1570,32 @@ covers one fenced Catalog and the signed [token contract](../../contracts/DIRECT
   ordinary pressure. Register the [installed schedules](../../tests/storage/tables/token_capacity.py)
   and negative controls under [SQL-WRITE-02](../../tests/verification/invariants.json).
 
-[Decision counts](#g1b-acceptance) and matching-definition qualification
-still gate G.1b.
+##### Table decision counts
+
+The [reviewed plan](https://github.com/spoke-sh/transit/blob/c904b59944798d85bac599199d7eb0c796a57f60/docs/roadmap/06-streams-queues-and-durable-runtime.md#table-decision-counts)
+after [#507](https://github.com/spoke-sh/transit/pull/507) asks whether a
+caller can recover the same result after losing a reply and changing the key.
+The [local evidence](../history/qualification/verification.md#table-decision-counts--2026-12-20)
+covers 11 decisions per installation under synchronous durability.
+
+- [x] **Count the records.** Reconcile attempts and returns with every
+  [decoded frame](../../tests/storage/local/table_decisions.zig) in the
+  stopped Catalog and Table logs. Distinguish a saved rejection from a
+  checkpoint and report file syncs and immutable puts by phase.
+- [x] **Check the original outcome.** The [disk cases](../../packages/zig/transit-storage/src/table_statement_test.zig)
+  and [signed schedule](../../tests/storage/tables/token_decisions.py) cover
+  mixed, unchanged, missing and duplicate keys. The signed caller also
+  checks a pinned snapshot, current rows, account usage, history and
+  conflicts after reopening.
+- [x] **Observe recovery.** The [SQL sessions](../../tests/interfaces/sql_sessions/decisions.py)
+  lose every combined reply on separate ordinary and parameterized runs.
+  Preparation verifies the types. Tokenized writes carry the original SQL
+  text. A separate proxy observes the replacement gateway scan and settle a
+  pending CREATE in the same account. Neither recovery nor retry adds a
+  decision for any of the 11 terminal tokens.
+
+These checks cover [decision count](#g1b-acceptance) on local disk.
+Matching-definition qualification still gates G.1b.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2184,7 +2208,7 @@ and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
   Check exact totals, original retries, late cancellation, preserved M5
   reservations, peak recovery memory against the configured budget and
   progress of reserved control work under contention.
-- [ ] **Decision count.** For each eligible terminal write observe one Table
+- [x] **[Decision count](#table-decision-counts).** For each eligible terminal write observe one Table
   WAL decision, zero foreground Catalog bind or settlement appends and zero
   new decisions on retry. Check that background recovery adds no settlement.
   Report physical syncs and immutable publications separately. Repeat the
@@ -2540,7 +2564,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after authorization and capacity, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) on one matching definition, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 

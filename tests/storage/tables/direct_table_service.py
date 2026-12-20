@@ -219,7 +219,7 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("token-capacity", "token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("token-decisions", "token-capacity", "token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "append-interruption":
         from storage.tables import append_interruption
@@ -255,7 +255,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("token-capacity", "token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("token-decisions", "token-capacity", "token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
         if mode in ("resource-growth", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
             # Match the installed native cache. The 139 live resources still
@@ -271,6 +271,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         kv_caller = None
 
         def launch():
+            if mode == "token-decisions":
+                (root / "decisions").touch()
             if mode == "token-capacity":
                 (root / "capacity").touch()
             return subprocess.Popen([node, str(config), "--bootstrap"], stdout=log, stderr=subprocess.STDOUT)
@@ -818,6 +820,18 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 settings["table"]["client_token_quota"] = 4  # Three seeds plus one winner.
             config.write_text(json.dumps(settings))
             authority = start()
+            if mode == "token-decisions":
+                from storage.tables import token_decisions
+
+                def shutdown(reopen=False):
+                    nonlocal authority
+                    stop(authority)
+                    authority = None
+                    if reopen:
+                        authority = start()
+
+                token_decisions.direct(node, caller, url, profile, root, shutdown)
+                return
             if mode == "append-interruption":
                 def kill_node():
                     nonlocal authority

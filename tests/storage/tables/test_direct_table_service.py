@@ -16,9 +16,56 @@ from unittest.mock import Mock, call, patch
 
 from storage.tables import append_interruption as interruption
 from storage.tables import token_capacity as capacity
+from storage.tables import token_decisions as decisions
 from storage.tables import token_contention as contention
 from storage.tables import token_retention as retention
 from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
+
+
+class TokenDecisionEvidence(unittest.TestCase):
+    def test_each_attempt_requires_one_matching_return_and_frame(self):
+        trace = [["attempt", "2", "7", "manifest_checkpoint"], ["append", "2", "8", "manifest_checkpoint"]]
+        disk = {(2, 7): dict(kind="manifest_checkpoint")}
+        decisions.reconcile(trace, disk)
+        for bad in (trace[:1], trace[1:], trace * 2, trace + [["append", "1", "8", "catalog_ddl"]]):
+            with self.assertRaises(AssertionError):
+                decisions.reconcile(bad, disk)
+        with self.assertRaises(AssertionError):
+            decisions.reconcile(trace, {(2, 7): dict(kind="row_delta")})
+
+    def test_a_catalog_settlement_or_extra_table_decision_fails_even_with_correct_counts(self):
+        key = dict(account=[61], token=[1] * 16)
+        binding = dict(action="delete", identity=dict(operation=751001))
+        position = dict(partition=2, next_lsn=2)
+        outcome = dict(position=position, matched=0, affected=0, live_rows=0)
+        receipt = dict(binding=dict(key=key, intent=dict(table=dict(binding=binding))),
+                       operation_id=1, position=position, table_result=dict(committed=outcome))
+        create = dict(evidence=dict(decision=dict(mutation=dict(binding=dict(action="create"))), count=0))
+        mutation = dict(binding=binding, transaction=None, outcome=outcome)
+        record = dict(evidence=dict(decision=dict(mutation=mutation), count=1, through=2))
+        disk = {(2, 0): create, (2, 1): record}
+        extra = dict(evidence=dict(progress=dict(receipt=receipt, pending=False)))
+        with patch.object(decisions, "cases", return_value=[dict(sql="DELETE", counts=(0, 0), rows=[])]):
+            decisions.verify([receipt], disk)
+            for change in ({(1, 0): extra}, {(2, 2): record}, {(2, 1): dict(evidence=dict(table="checkpoint"))}):
+                with self.assertRaises(AssertionError):
+                    decisions.verify([receipt], disk | change)
+
+    def test_pending_scan_settlement_and_reply_loss_are_all_required(self):
+        control = dict(operation_id=13)
+        pages = [(0, [control], None)]
+        progress = [dict(receipt=control, pending=pending) for pending in (True, False)]
+        faults = [("delete", (9,) * 16)]
+        decisions.recovery_evidence(pages, control, progress, faults, faults)
+        for seen in ([], [(0, [], None)], [(0, [control], 13)], [(8, [control], None)]):
+            with self.assertRaises(AssertionError):
+                decisions.recovery_evidence(seen, control, progress, faults, faults)
+        for records in (progress[:1], progress[1:], progress + progress[1:]):
+            with self.assertRaises(AssertionError):
+                decisions.recovery_evidence(pages, control, records, faults, faults)
+        for lost in ([], faults * 2, [("insert", (9,) * 16)]):
+            with self.assertRaises(AssertionError):
+                decisions.recovery_evidence(pages, control, progress, lost, faults)
 
 
 class TokenCapacityEvidence(unittest.TestCase):
