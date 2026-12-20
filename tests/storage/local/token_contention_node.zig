@@ -82,6 +82,36 @@ pub fn buffered(action: *const Action) !void {
     }
 }
 
+// The negative startup run has a 1 MiB ordinary parent. Keep its remaining
+// bytes charged during the real Catalog recovery, then release on unwind.
+pub fn holdStartup(catalog: *c.DirectCatalog) !?[]u8 {
+    if (!capacity or !try take("starve")) return null;
+    const cached = catalog.store.index.residentBytes();
+    const held = try catalog.allocator.alloc(u8, 1024 * 1024 - cached);
+    event("pressure {d} {d}", .{ cached, held.len });
+    return held;
+}
+
+pub fn recoveryFailure(err: anyerror) void {
+    if (capacity) event("startup-failure {s}", .{@errorName(err)});
+}
+
+// Mark only the disposable resident as requiring reconciliation. The ordinary
+// refresh path must rebuild from the same disk files before answering.
+pub fn beforeRefresh(action: *const Action, catalog: *c.DirectCatalog) !void {
+    if (capacity and action.* == .client_token and action.client_token == .lookup and try take("reconcile")) {
+        catalog.store.recovery_required = true;
+        event("reconcile", .{});
+    }
+}
+
+pub fn delivery(bytes: usize) !void {
+    if (capacity and try take("deliver")) {
+        event("retained {d}", .{bytes});
+        try pause("delivering");
+    }
+}
+
 pub fn resident(action: *const Action, index: usize) !void {
     if (action.* != .client_token) return;
     if (operation(action)) |id| event("slot {d} {d}", .{ id, index });

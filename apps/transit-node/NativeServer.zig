@@ -263,6 +263,8 @@ pub fn Host(comptime Provider: type) type {
                         return self.json(request, refusal.status, wire.protocol.ErrorResponse{ .err = refusal.code });
                     };
                     defer budget.allocator().free(response);
+                    if (@hasDecl(@import("root"), "token_contention") and !control)
+                        try @import("root").token_contention.delivery(response.len);
                     // Typed results distinguish admission, commitment and reads;
                     // a successful HTTP exchange alone is not a native receipt.
                     self.observation.protocol_outcome = if (self.read_only) .read else .none;

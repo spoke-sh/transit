@@ -387,10 +387,42 @@ def exercise(caller, endpoint, profile, root, restart, owner, node, request_memo
           'all receipts and original/new cuts survive owner restart.', flush=True)
 
 
-def request_pressure(port, root, owner, saved_inspection, require_maintenance=False, aggregate=False):
-    """Real concurrent body readers exhaust bytes while exact recovery remains usable."""
+@contextmanager
+def exhausted_requests(port, aggregate=False):
+    """Keep a partial body charged after observing the other request refused."""
     import select
     import socket
+
+    held = [socket.create_connection(('127.0.0.1', port), timeout=5) for _ in range(2)]
+    failure = None
+    try:
+        for connection in held:
+            connection.sendall(b'POST /table/v1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 8388608\r\nContent-Type: application/json\r\n\r\n')
+        # Both partial bodies have identical bounded prefixes; neither can
+        # reach authentication or durable admission. Alternate equal chunks
+        # until their aggregate allocation, not the active-lane count, refuses.
+        for _ in range(31 if aggregate else 8):
+            for connection in held:
+                connection.sendall(b' ' * (262144 if aggregate else 65536))
+                time.sleep(.01 if aggregate else .05)
+                ready, _, _ = select.select(held, [], [], .01 if aggregate else .05)
+                if ready:
+                    # HTTPResponse only parses; it dispatches no new request.
+                    from http.client import HTTPResponse
+                    reply = HTTPResponse(ready[0]); reply.begin()
+                    failure = (reply.status, json.loads(reply.read()))
+                    break
+            if failure is not None:
+                break
+        assert failure == (503, {'err': 'StorageQuota'}), failure
+        yield held, failure
+    finally:
+        for connection in held:
+            connection.close()
+
+
+def request_pressure(port, root, owner, saved_inspection, require_maintenance=False, aggregate=False):
+    """Real concurrent body readers exhaust bytes while exact recovery remains usable."""
     from interfaces.http.serving import Key
     from interfaces.installation.server_application_faults import native, post
 
@@ -409,28 +441,7 @@ def request_pressure(port, root, owner, saved_inspection, require_maintenance=Fa
     before = process_usage(owner())
     observations = []
     for closure in ('disconnect', 'deadline'):
-        held = [socket.create_connection(('127.0.0.1', port), timeout=5) for _ in range(2)]
-        failure = None
-        try:
-            for connection in held:
-                connection.sendall(b'POST /table/v1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 8388608\r\nContent-Type: application/json\r\n\r\n')
-            # Both partial bodies have identical bounded prefixes; neither can
-            # reach authentication or durable admission. Alternate equal chunks
-            # until their aggregate allocation, not the active-lane count, refuses.
-            for _ in range(31 if aggregate else 8):
-                for connection in held:
-                    connection.sendall(b' ' * (262144 if aggregate else 65536))
-                    time.sleep(.01 if aggregate else .05)
-                    ready, _, _ = select.select(held, [], [], .01 if aggregate else .05)
-                    if ready:
-                        # HTTPResponse only parses; it dispatches no new request.
-                        from http.client import HTTPResponse
-                        reply = HTTPResponse(ready[0]); reply.begin()
-                        failure = (reply.status, json.loads(reply.read()))
-                        break
-                if failure is not None:
-                    break
-            assert failure == (503, {'err': 'StorageQuota'}), failure
+        with exhausted_requests(port, aggregate) as (held, failure):
             live = memory()
             current = observed()
             active = current['maintenance']
@@ -472,9 +483,6 @@ def request_pressure(port, root, owner, saved_inspection, require_maintenance=Fa
                                      ordinary=live, control=control, original_recovery=True,
                                      maintenance_progress_required=require_maintenance,
                                      released=memory()['used']))
-        finally:
-            for connection in held:
-                connection.close()
     after = process_usage(owner())
     assert before['pid'] == after['pid'] and before['start_ticks'] == after['start_ticks']
     print(json.dumps(dict(profile='direct_request_pressure', schedules=observations,

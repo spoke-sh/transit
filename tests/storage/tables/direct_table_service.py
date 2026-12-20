@@ -924,11 +924,18 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 token_retention.exercise(node, caller, url, endpoint, profile, root, contention, reopen)
                 return
             if contention is not None:
-                def replace_node():
+                def replace_node(storage=None):
                     nonlocal authority
-                    authority.kill()
-                    assert authority.wait(timeout=15) == -signal.SIGKILL
-                    authority = None
+                    if authority is not None:
+                        authority.kill()
+                        assert authority.wait(timeout=15) == -signal.SIGKILL
+                        authority = None
+                    if mode == "token-capacity":
+                        if storage is None:
+                            settings.pop("storage", None)
+                        else:
+                            settings["storage"] = storage
+                        config.write_text(json.dumps(settings))
                     authority = start()
                 if mode == "token-capacity":
                     token_capacity.exercise(node, caller, url, endpoint, profile, root, artifacts[0], contention, replace_node)

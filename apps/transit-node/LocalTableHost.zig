@@ -78,7 +78,12 @@ pub fn init(allocator: std.mem.Allocator, io: std.Io, config: Config, engine: *b
     defer catalog.deinit();
     // Validate retained configuration/history before listener readiness. This
     // does not initialize or execute an application's catalog declaration.
-    try catalog.recover();
+    const held = if (Probe != void) try Probe.holdStartup(&catalog) else null;
+    defer if (held) |bytes| allocator.free(bytes);
+    catalog.recover() catch |err| {
+        if (Probe != void) Probe.recoveryFailure(err);
+        return err;
+    };
     const recovered = try catalog.recoveryState();
     const transfers: ?@import("LocalQueueTransfers.zig").Identity = if (config.queue_transfers) |value| .{ .principal = value.principal, .key = try @import("transit_client").readKey(allocator, io, value.seed_file), .role = value.role, .account = value.account, .limits = value.limits, .budget = value.budget } else null;
     return .{ .configuration = config.catalog, .registrar = .{ .principal = config.registrar.principal, .key = key, .role = config.registrar.role }, .options = options, .recovery = recovered, .log_waits = try LogWaits.create(allocator, io), .queue_transfers = transfers };

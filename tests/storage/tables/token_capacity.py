@@ -4,12 +4,13 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import time
 
 from runner.capture import identity, provenance
 from runner.paths import ROOT
 from storage.tables.token_contention import check_race, events, frames, overlap, read_pair, wait_event
 
-CASES = ("account", "connect", "table", "aq", "qa")
+CASES = ("memory", "account", "connect", "table", "aq", "qa")
 RESERVATIONS = ("resident_bytes", "workspace_bytes", "participants", "statements", "savepoints")
 
 
@@ -73,7 +74,10 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
         return [caller, proxy if via_proxy else url, "token-contention-" + phase, str(profile)]
 
     def call(phase, via_proxy=False):
-        subprocess.run(command(phase, via_proxy), check=True, timeout=90)
+        # Reuse the retention driver's existing budgets for growing the
+        # physical inventory and verifying every owner across the page walk.
+        timeout = {"retain-owners": 600, "inventory": 180}.get(phase, 90)
+        subprocess.run(command(phase, via_proxy), check=True, timeout=timeout)
 
     def residents():
         mark = len(events(root))
@@ -81,7 +85,10 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
         call("control")
         return samples(events(root)[mark:])
 
-    call("last-" + case if case in ("aq", "qa") else "account" if case == "account" else "seed-aq")
+    if case in ("aq", "qa"):
+        call("last-" + case)
+    else:
+        call("account" if case == "account" else "seed-aq")
     original = (root / "inputs.json").read_bytes()
     inputs = json.loads(original)
     definition = inputs["winner"]["key"]["definition"]
@@ -93,9 +100,14 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
         call("combined")
         after = residents()
         check_residents(before, after, sum(part == 1 for part, _ in base), inputs, transaction)
-        assert frames(root, definition).keys() - base.keys() == {(2, 2)}
+        decided = frames(root, definition)
+        assert base.items() <= decided.items() and decided.keys() - base.keys() == {(2, 2)}
+        pressure = control_pressure(root, command, call, restart)
         evidence = account_limits(root, definition, inputs, transaction, call, restart)
+        evidence["pressure"] = pressure
         evidence["residents"] = [vars(r) for r in after]
+    elif case == "memory":
+        evidence = memory(root, definition, inputs, call, restart)
     elif case in ("aq", "qa"):
         evidence = final_slot(root, definition, inputs, case, base, command, call, fault, restart)
     else:
@@ -249,3 +261,121 @@ def account_limits(root, definition, inputs, transaction, call, restart):
             charges(row, row.account, 8, independent[row.account], 0)
     assert frames(root, definition) == complete
     return dict(limits=["operations", "bytes", "pending"], released=vars(released))
+
+
+def storage_reader(root):
+    from interfaces.http.serving import Key
+    from interfaces.installation.server_application_faults import native, post
+
+    port = json.loads((root / "node.json").read_bytes())["port"]
+    query = native(Key(root, "capacity-root", 17), 42, 0, {"storage": {}})
+    return port, lambda: post(port, "/v1/query", query)["body"]["storage"]
+
+
+def check_pressure(retained, live, during, inspection, released):
+    assert 0 < retained < live == during
+    assert inspection.control == 1 and (inspection.operation_id, inspection.operation) == (5, 720001)
+    assert released == 0
+
+
+def control_pressure(root, command, call, restart):
+    from storage.tables.direct_table_maintenance import exhausted_requests
+
+    restart({"requests": {"request_bytes": 1048576, "data_bytes": 1048576}})
+    port, observe = storage_reader(root)
+    assert observe()["data_requests"]["used"] == 0
+    mark = len(events(root))
+    (root / "deliver").touch()
+    child = subprocess.Popen(command("observe"))
+    try:
+        wait_event(root, mark, "delivering", child)
+        retained, = [int(row[1]) for row in events(root)[mark:] if row[0] == "retained"]
+        assert observe()["data_requests"]["used"] == retained
+        with exhausted_requests(port):
+            live = observe()["data_requests"]
+            assert live["limit"] == 1048576 and live["used"] <= live["peak"] <= live["limit"]
+            mark = len(events(root))
+            call("control")
+            inspection, = samples(events(root)[mark:])
+            current = observe()
+            during = current["data_requests"]["used"]
+            control = current["control_requests"]
+            assert 0 < control["peak"] <= control["limit"]
+            assert child.poll() is None
+        (root / "release").touch()
+        assert child.wait(timeout=15) == 0
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=15)
+    deadline = time.monotonic() + 8
+    while observe()["data_requests"]["used"]:
+        assert time.monotonic() < deadline, "Request memory leaked"
+        time.sleep(.02)
+    released = observe()["data_requests"]["used"]
+    check_pressure(retained, live["used"], during, inspection, released)
+    restart()
+    return dict(response=retained, charged=during, control_peak=control["peak"], released=released)
+
+
+def admission(value):
+    pools = value["admission"]
+    for pool in pools.values():
+        usage = pool["memory"]
+        assert usage["used"] <= usage["peak"] <= usage["limit"] and pool["refusals"] == 0
+    assert sum(pools[k]["memory"]["limit"] for k in ("data", "control", "maintenance", "collection")) == pools["total"]["memory"]["limit"]
+    assert pools["total"]["memory"]["peak"] >= pools["data"]["memory"]["peak"] > 0
+    return pools
+
+
+def memory(root, definition, inputs, call, restart):
+    _, observe = storage_reader(root)
+    observations = []
+
+    def measure(partitions, expected, phase):
+        base = frames(root, definition)
+        cold = admission(observe())
+        mark = len(events(root))
+        (root / "reconcile").touch()
+        call(phase)
+        trace = events(root)[mark:]
+        assert trace.count(["reconcile"]) == 1
+        rows = samples(trace)
+        for row in rows:
+            charges(row, 61, len(expected), expected, 1 if partitions == 1 else 2)
+            assert row.generation == partitions
+        assert frames(root, definition) == base
+        observations.append(dict(partitions=partitions, startup=cold, reconciled=admission(observe()),
+                                 resident_peak=max(r.peak for r in rows), resident_limit=rows[0].limit))
+
+    measure(1, inputs["seeds"], "checkpoint")
+    call("resume")
+    call("retain-later")
+    call("retain-owners")
+    owners = json.loads((root / "owners.json").read_bytes())["bindings"]
+    expected = inputs["seeds"] + [inputs["winner"], json.loads((root / "later.json").read_bytes())] + owners
+    assert len(owners) == 65
+    before = frames(root, definition)
+    offset = (root / "node.log").stat().st_size
+    mark = len(events(root))
+    (root / "starve").touch()
+    try:
+        restart({"admission": {"data_bytes": 1048576}})
+    except RuntimeError as error:
+        assert str(error) == "Service exited before readiness", error
+    else:
+        raise AssertionError("Recovery advertised readiness without allocation capacity")
+    failed = (root / "node.log").read_bytes()[offset:]
+    assert b"service.ready" not in failed and b"service.failed" in failed
+    trace = events(root)[mark:]
+    pressure, = [r for r in trace if r[0] == "pressure"]
+    assert sum(map(int, pressure[1:])) == 1048576
+    assert ["startup-failure", "OutOfMemory"] in trace
+    restart()
+    measure(67, expected, "lookup")
+    for pool in observations[0]["startup"]:
+        assert observations[0]["startup"][pool]["memory"]["limit"] == observations[1]["startup"][pool]["memory"]["limit"]
+    call("inventory")
+    call("retain-retry")
+    assert frames(root, definition) == before
+    return dict(memory=observations, refusal="OutOfMemory", restored=True)

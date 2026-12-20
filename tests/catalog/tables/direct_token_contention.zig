@@ -570,6 +570,14 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
     if (std.mem.eql(u8, phase, "account")) return self.openAccount(profile.role);
     const saved = try self.read(Saved, "inputs.json");
     if (std.mem.startsWith(u8, phase, "retain-")) return self.retention(&saved, phase[7..]);
+    if (std.mem.eql(u8, phase, "inventory")) {
+        const extra = try self.read(Growth, "owners.json");
+        try self.checkOwners(&extra);
+        const expected = saved.seeds ++ [2]T.Binding{ saved.winner, try self.read(T.Binding, "later.json") } ++ extra.bindings;
+        try self.history(&expected, false);
+        try self.effects(&saved, true, false);
+        return;
+    }
     if (std.mem.eql(u8, phase, "limits")) return self.fillLimits();
     if (std.mem.startsWith(u8, phase, "account-")) return self.accountProgress(&saved, phase[8..]);
     if (std.mem.startsWith(u8, phase, "auth-")) return self.authorization(admin, profile, &saved, phase[5..]);
