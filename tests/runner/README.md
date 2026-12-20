@@ -108,6 +108,12 @@ explicitly; the fast check has no frontend dependency installation.
 scopes from committed HEAD without workspace outputs. Use `--lane NAME` for CI
 inventory qualification; neither a check scope nor a single lane is full CI.
 
+The [required CI job](../../.github/workflows/ci.yml) checks every selected
+result. When a newer push to main cancels a previous run, the cancelled
+workflow skips the aggregate. A cancelled lane in a live run still fails
+the gate. Pull requests, merge groups and release qualification retain
+the gate even when the workflow is cancelled.
+
 Each check or CI invocation keeps a private, unique directory under
 `.cache/checks/runs/` or `.cache/ci/runs/`. The top-level profile/lane JSON points
 to the latest invocation; rerunning does not overwrite earlier results. Records

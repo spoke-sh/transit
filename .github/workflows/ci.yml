@@ -164,8 +164,10 @@ jobs:
       selection: ${{ needs.plan.outputs.selection }}
       cache_mode: ${{ inputs.cache_mode || 'reuse' }}
   foundation-and-protocol:
-    # Preserve the previous required-check name across the decomposition.
-    if: always()
+    # A newer main push cancels the whole older run. Don't turn that
+    # cancellation into a fresh failure. Keep the required gate on PRs,
+    # merge groups and release qualification, even after cancellation.
+    if: ${{ !cancelled() || github.event_name != 'push' || inputs.release_qualification }}
     needs: [plan, console-latency, checks, documentation]
     runs-on: ubuntu-24.04
     steps:
