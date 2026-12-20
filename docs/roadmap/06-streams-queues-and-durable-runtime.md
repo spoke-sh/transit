@@ -10,9 +10,10 @@ Run declarative Streams, Queues and transactional Station behaviors over databas
 
 **Next delivery:** Complete the [G.1b acceptance matrix](#g1b-acceptance)
 on the [pinned Transit and SDK pair](#matching-definition-qualification).
-The signed Table, native SQL and raw client checks have
-[focused evidence](../history/qualification/verification.md#table-recovery-with-a-matching-definition--2026-12-20).
-The remaining checks gate [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
+All four [installed SDK lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
+passed. Complete the clean storage and SQL lanes on the pinned Transit
+commit and resolve the [local console gate](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
+before [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -1175,7 +1176,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) through [decision counts](https://github.com/spoke-sh/transit/pull/509) merged | [One locked source pair](#matching-definition-qualification) passes the complete local recovery matrix and the affected SDK checks |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510) and [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) merged | Complete the [local recovery matrix](#matching-definition-qualification) on the source selected by the installed SDKs |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1640,7 +1641,7 @@ explains how to recover after a lost reply.
   current v1 definition for compatible changes. If an incompatible change
   proves necessary, stop qualification and follow the [cutover policy](../handbook/reference/versioning.md)
   before selecting another candidate. Never rewrite accepted history.
-- [ ] **4. Pin and verify the SDK consumer.** In a separate `transit-sdks` PR,
+- [x] **4. Pin and verify the SDK consumer.** In a separate `transit-sdks` PR,
   update `flake.nix` and `flake.lock` together to that exact commit. From a
   fresh checkout run `just prepare` without `SDK_TRANSIT_REVISION`. Verify the
   prepared source, version and generated binding resources against Transit.
@@ -1650,8 +1651,9 @@ explains how to recover after a lost reply.
   with their normal native artifacts. Report the actual SDK surfaces tested.
   Transit owns the signed direct and SQL proofs. Each repository keeps its
   own CI, nightly and release inputs.
-  The pin, binding checks and [raw client vectors](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tests/sdk/client_abi_growing.py)
-  passed. The four installed lanes remain a separate requirement.
+  The pin, binding checks, [raw client vectors](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tests/sdk/client_abi_growing.py)
+  and [four installed lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
+  passed on the SDK tree merged in [#6](https://github.com/spoke-sh/transit-sdks/pull/6).
 - [ ] **5. Repeat the full local acceptance matrix.** Run the [G.1a and G.1b checks](#validation-required-for-review-and-implementation)
   on the frozen Transit source, including the clean `formal`, `core`,
   `storage-query` and `interfaces-sql` lanes. Reproduce all five
@@ -1659,6 +1661,10 @@ explains how to recover after a lost reply.
   charges, row and WAL counts. Include all 11 outcomes on each of the three
   installed decision runs. Keep provider calls and latency separate.
   A changed candidate or SDK pin requires new evidence for the affected pair.
+  The [hosted jobs](../history/qualification/verification.md#installed-table-recovery-on-the-pr-test-merge--2026-12-20)
+  covered all 22 installed records on the PR test merge. On the exact pin,
+  [local formal and core](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
+  passed. The storage and SQL repeats and a passing console gate remain open.
 - [ ] **6. Publish the recovery guidance and decide closure.** Explain the
   difference between a split binding and a terminal Table receipt in
   [Tables](../handbook/reference/tables.md) and [caller recovery](../handbook/reference/callers.md).
