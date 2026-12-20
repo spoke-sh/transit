@@ -20,7 +20,7 @@ through two accepted cuts, owner loss and physical reclamation.
 ### Local pilot
 
 The driver and [staging helper](../../../tests/storage/local/installed_collection.zig)
-match `ced68b79177ca6db14c1f757107573c572d0ed5f`. The ReleaseSafe
+match `bebee7abb78c6050d7cf14569cabfd56eae69a1e` after the rebase. The ReleaseSafe
 executable identified itself as Transit 0.0.1 at
 `9fa997e600b5bda12c217dbd7f8eb43eba29e312-dirty`. This was a development
 run. The runtime sources and [shared definition](../../../contracts/transit-v1.schema.json)
@@ -89,7 +89,9 @@ The driver now permits the exact length and retries only the affected reads.
 A shared-disk attempt logged 30 maintenance timeouts and missed the marking
 boundary. Concurrently the growing authority write exceeded its 180-second
 limit in the clean storage lane. Both tests now use exclusive admission.
-Failed installations were retained privately. The logs and identities under
+The driver kept the failed installations for diagnosis. Those directories
+and two later clean checkouts disappeared during a subsequent run under
+`/var/tmp`. The workspace logs and identities under
 `.cache/milestone3/collection-Wj1CCO/` include `pilot.log`, `build.log`,
 `retry.log`, `third.log`, `storage-clean.log`, `installed-2.log`,
 `installed-2.sha` and `fence-observations.log`.
