@@ -56,7 +56,22 @@ contains source and executable hashes, the ordered events, suffix lengths,
 frontiers and recovery results. The initial build stopped at a shadowed
 Zig name before running any schedule. The corrected build ran all eight.
 
-The clean formal lane passed, including 41 finite write-lifecycle profiles,
+On [a repeat](https://github.com/spoke-sh/transit/commit/fe75b7157e3d97605c27cee150f436d380fb46ce),
+the automatic recovery watcher shut down the listener while the sync error
+response was in flight. The client observed `HttpConnectionClosing` and the
+test failed. At [`27f46c8e8`](https://github.com/spoke-sh/transit/commit/27f46c8e89613a3b0f8399a9a136cea214ce9f9a)
+the private executable held teardown after the watcher identified the
+poisoned main WAL. Both the watcher and request had to observe failure
+before the driver tested all three refusals. The ordinary node still
+reopens automatically and can close an in-flight connection. All eight
+cases and four contention orders passed. The live error case passed on
+three further fresh installations. The corrected local records were
+`.cache/append/27f46c8e89-append-interruption.log` (SHA-256
+`c8f732b74496bc30a8b10aab87783b85e92f0ba7bbe86c3f23cad5346e6bce02`) and
+`.cache/append/27f46c8e89-sync-repeats.log` (SHA-256
+`862383c9d876a7e8c239de22bfeac730174f9f739d372eb998d0b1f8a7e4c746`).
+
+At `54cc334b5` the clean formal lane passed, including 41 finite write-lifecycle profiles,
 27 negative controls and the [disk replay](../../../tests/verification/models/write_lifecycle_state.zig)
 with stale writer rejection. The first SQL run at that revision failed
 during gateway startup because the reply fault used a local name that
