@@ -13,6 +13,10 @@ const interruption = @import("append_interruption.zig");
 pub const token_contention = Probe;
 threadlocal var current: ?u64 = null;
 
+pub fn beforeReopen() void {
+    interruption.barrier(.fail_sync);
+}
+
 var io: std.Io = undefined;
 var dir: std.Io.Dir = undefined;
 var waiting = std.atomic.Value(bool).init(false);

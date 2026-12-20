@@ -27,8 +27,13 @@ def check_trace(point, rows):
     assert frame[:3] == ["frame", "2", "2"] and len(frame) == 8, frame
     trailing = rows[len(prefix) + 1:]
     if point == "fail_sync":
-        assert trailing[:2] == [["failed-sync"], ["poisoned"]], rows
-        assert not any(row[0] in ("append", "stop") for row in trailing)
+        # The watcher and request run independently once append releases the
+        # backend mutex. Both must observe the poisoned owner before probing it.
+        assert len(trailing) == 4 and trailing[0] == ["failed-sync"], rows
+        assert trailing.count(["stop", "fail_sync"]) == 1, rows
+        request = [row for row in trailing if row[0] != "stop"]
+        assert request[:2] == [["failed-sync"], ["poisoned"]], rows
+        assert len(request) == 3 and request[2][:2] == ["exit", "720001"], rows
     else:
         completed = max(0, POINTS.index(point) - POINTS.index("written"))
         assert trailing == [[step] for step in BARRIERS[:completed]] + [["stop", point]], rows
@@ -105,6 +110,8 @@ def interrupt(root, command, point, kill_node):
             kill_node()
         for child in children:
             assert child.wait(timeout=35) == 0, child.args[2]
+        if live:
+            wait_event(root, mark, "stop")
         race = events(root)[mark:]
         frame = check_trace(point, race)
         if live:

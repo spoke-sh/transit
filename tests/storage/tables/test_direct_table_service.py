@@ -25,6 +25,17 @@ class AppendInterruptionEvidence(unittest.TestCase):
             with self.subTest(broken=broken), self.assertRaises(AssertionError):
                 interruption.check_trace("replaced", broken)
 
+    def test_sync_failure_requires_both_watcher_and_request(self):
+        request = [line.split() for line in (
+            "acquired 720001", "slot 720001 0", "attempt 2 2 row_delta", "paused",
+            "frame 2 2 512 256 full 160 prefix", "failed-sync", "poisoned", "exit 720001 13 1")]
+        watcher = [["stop", "fail_sync"]]
+        for i in (6, 7, 8):
+            interruption.check_trace("fail_sync", request[:i] + watcher + request[i:])
+        for broken in (request, request[:6] + watcher + request[7:], request + watcher * 2):
+            with self.assertRaises(AssertionError):
+                interruption.check_trace("fail_sync", broken)
+
     def test_reconciliation_rejects_false_absence_and_missing_sync(self):
         synced = [["recovered-segment-sync"], ["wal-directory-sync"]]
         self.assertFalse(interruption.check_recovery("written", synced, b"AB", b"A", b"AB"))

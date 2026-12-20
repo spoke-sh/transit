@@ -2357,6 +2357,7 @@
         "apps/transit-node/LocalTableHost.zig",
         "apps/transit-node/LocalTableService.zig",
         "tests/storage/local/token_contention_node.zig",
+        "apps/transit-node/Local.zig",
         "tests/storage/local/append_interruption.zig",
         "tests/storage/tables/append_interruption.py",
         "packages/zig/transit-storage/src/DiskWal.zig",
