@@ -219,9 +219,12 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("token-contention", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
-    if mode == "token-contention":
+    if mode == "append-interruption":
+        from storage.tables import append_interruption
+        assert len(artifacts) == 1 and artifacts[0] in append_interruption.POINTS
+    elif mode == "token-contention":
         assert len(artifacts) == 1 and artifacts[0] in ("aq", "qa", "ab", "ba")
     elif mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
         assert len(artifacts) in (0, 1)
@@ -249,7 +252,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("token-contention", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
         if mode in ("resource-growth", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
             # Match the installed native cache. The 139 live resources still
@@ -264,8 +267,11 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         thread = None
         kv_caller = None
 
+        def launch():
+            return subprocess.Popen([node, str(config), "--bootstrap"], stdout=log, stderr=subprocess.STDOUT)
+
         def start():
-            child = subprocess.Popen([node, str(config), "--bootstrap"], stdout=log, stderr=subprocess.STDOUT)
+            child = launch()
             try:
                 wait_ready(http, child, url + "/health")
             except BaseException:
@@ -805,6 +811,22 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             settings["table"] = {"catalog": json.loads(profile.read_text())["catalog"], "registrar": {"principal": 0, "seed_file": str(seed)}}
             config.write_text(json.dumps(settings))
             authority = start()
+            if mode == "append-interruption":
+                def kill_node():
+                    nonlocal authority
+                    authority.kill()
+                    assert authority.wait(timeout=15) == -signal.SIGKILL
+                    authority = None
+
+                def open_node(point, *, ready=True):
+                    nonlocal authority
+                    assert authority is None
+                    (root / "interruption").write_text(point)
+                    authority = start() if ready else launch()
+                    return authority
+
+                append_interruption.exercise(node, caller, url, profile, root, artifacts[0], kill_node, open_node)
+                return
             if mode == "station-transaction":
                 from runtime.station.transactional import exercise
                 def actor_restart(maintenance=False, fresh=False):
@@ -1677,6 +1699,11 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
 def main_with_callers(peers=None):
     # Hold the same nine live boundaries in a fresh installation; completed
     # fault-schedule journals are unrelated to this reachability proof.
+    if sys.argv[3:] == ["append-interruption"]:
+        from storage.tables.append_interruption import POINTS
+        for point in POINTS:
+            run(sys.argv[1], sys.argv[2], "append-interruption", point)
+        return
     if sys.argv[3:] == ["token-contention"]:
         for order in ("aq", "qa", "ab", "ba"):
             run(sys.argv[1], sys.argv[2], "token-contention", order)

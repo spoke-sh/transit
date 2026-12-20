@@ -139,7 +139,14 @@ fn seed(self: Self, role: u64, first: u8, second: u8) !void {
     saved.rival = try self.prepare(second, account, 4, 720002);
     saved.alternate = try self.prepare(first, account, 4, 720003);
     try t.expect(try T.lookup(client, saved.winner.key) == null);
+    try self.write("prior.json", try self.prior());
     try self.write("inputs.json", saved);
+}
+
+fn prior(self: Self) ![3]T.Progress {
+    var states: [3]T.Progress = undefined;
+    for (&states, 1..) |*item, id| item.* = (try T.operation(self.client, @splat(account), id)) orelse return error.MissingEntry;
+    return states;
 }
 
 fn discover(self: Self, saved: *const Saved) !T.Receipt {
@@ -266,9 +273,27 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
     const saved = try self.read(Saved, "inputs.json");
     const first = saved.winner;
     if (std.mem.eql(u8, phase, "checkpoint")) {
+        try t.expectEqualDeep(try self.read([3]T.Progress, "prior.json"), try self.prior());
         try self.history(&saved.seeds, false);
         try t.expect(try T.lookup(client, first.key) == null);
         try self.effects(&saved, false, false);
+    } else if (std.mem.eql(u8, phase, "resume")) {
+        // Only after a successful checkpoint has established absence.
+        const receipt = try submit(client, first);
+        try t.expectEqualDeep(receipt, try self.discover(&saved));
+    } else if (std.mem.eql(u8, phase, "interrupted") or std.mem.eql(u8, phase, "blocked")) {
+        const binding = if (phase[0] == 'i') first else saved.rival;
+        if (submit(client, binding)) |_| return error.UnexpectedReply else |err| switch (err) {
+            error.HttpConnectionClosing, error.ReadFailed, error.ConnectionResetByPeer => {},
+            else => return err,
+        }
+        try t.expect(client.service.last_rejection == null);
+    } else if (std.mem.eql(u8, phase, "fail-sync")) {
+        try t.expectError(error.AuthorityUnavailable, submit(client, first));
+    } else if (std.mem.eql(u8, phase, "unavailable")) {
+        try t.expectError(error.AuthorityUnavailable, T.lookup(client, first.key));
+        try t.expectError(error.AuthorityUnavailable, T.list(client, first.key.account, null, false));
+        try t.expectError(error.AuthorityUnavailable, submit(client, saved.rival));
     } else if (std.mem.eql(u8, phase, "winner")) {
         // The proxy drops one successful response without delivering a receipt.
         try t.expectError(error.HttpConnectionClosing, submit(client, first));
@@ -279,6 +304,7 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
         _ = try self.discover(&saved);
     } else if (std.mem.eql(u8, phase, "live") or std.mem.eql(u8, phase, "recover") or std.mem.eql(u8, phase, "settled")) {
         const found = try self.discover(&saved);
+        try t.expectEqualDeep(try self.read([3]T.Progress, "prior.json"), try self.prior());
         const complete = std.mem.eql(u8, phase, "settled");
         try self.effects(&saved, true, complete);
         const inputs = saved.seeds ++ [1]T.Binding{first};

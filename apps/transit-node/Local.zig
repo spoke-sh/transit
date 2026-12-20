@@ -218,6 +218,9 @@ fn runServices(init: std.process.Init, local: *Runtime, config: Config, maintena
             while (true) {
                 if (try owner.recoverySource()) |source| {
                     runtime.event(.{ .name = "storage.owner.recovery_required", .level = .warn, .operation = @tagName(source), .error_type = "WalRecoveryRequired" });
+                    // Only the private fault driver can hold teardown to query the poisoned owner.
+                    const Probe = @import("LocalTableService.zig").TokenProbe;
+                    if (Probe != void and source == .main_wal) Probe.beforeReopen();
                     return error.LocalWalReopenRequired;
                 }
                 try io.sleep(.fromMilliseconds(100), .awake);

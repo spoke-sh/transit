@@ -9,7 +9,13 @@ const Log = c.storage.TransitLog;
 const Objects = c.storage.TransitObjectStore;
 const Action = c.DirectTableProtocol.Action;
 const Probe = @This();
+const interruption = @import("append_interruption.zig");
 pub const token_contention = Probe;
+threadlocal var current: ?u64 = null;
+
+pub fn beforeReopen() void {
+    interruption.barrier(.fail_sync);
+}
 
 var io: std.Io = undefined;
 var dir: std.Io.Dir = undefined;
@@ -57,7 +63,8 @@ pub fn contend(lock: *std.Io.RwLock, action: *const Action) !void {
 }
 
 pub fn acquired(action: *const Action) void {
-    if (operation(action)) |id| event("acquired {d}", .{id});
+    current = operation(action);
+    if (current) |id| event("acquired {d}", .{id});
 }
 
 pub fn published(action: *const Action, recovery: *const c.DirectCatalog.RecoveryState) void {
@@ -87,14 +94,33 @@ fn original(context: *anyopaque) *backend.DataStore {
 
 fn append(context: *anyopaque, id: u64, expected: ?u64, writer: u64, policy: u64, kind: Log.FrameKind, payload: []const u8) !Log.AppendReceipt {
     event("attempt {d} {d} {s}", .{ id, expected.?, @tagName(kind) });
-    if (try take("arm")) {
+    const armed = try take("arm");
+    if (armed) {
         waiting.store(true, .release);
         defer waiting.store(false, .release);
         try pause("paused");
+        try interruption.begin(current, id, expected);
     }
-    const receipt = try original(context).log().vtable.append(context, id, expected, writer, policy, kind, payload);
+    defer interruption.end();
+    const owner = original(context).log();
+    const receipt = owner.vtable.append(context, id, expected, writer, policy, kind, payload) catch |err| {
+        if (armed and err == error.InputOutput) {
+            try std.testing.expectError(error.WalRecoveryRequired, owner.tail(id));
+            event("poisoned", .{});
+        }
+        return err;
+    };
+    if (armed) interruption.barrier(.returned);
     event("append {d} {d} {s}", .{ id, receipt.next_lsn, @tagName(kind) });
     return receipt;
+}
+
+fn read(context: *anyopaque, allocator: std.mem.Allocator, id: u64, from: u64, count: usize) !Log.Log.OwnedBatch {
+    const frames = try original(context).log().read(allocator, id, from, count);
+    if (id == 2) for (frames.frames) |frame| {
+        if (frame.header.lsn == 2 and frame.header.kind == .row_delta) interruption.barrier(.rebuild);
+    };
+    return frames;
 }
 
 fn put(context: *anyopaque, key: []const u8, bytes: []const u8, hash: [32]u8) !Objects.ObjectMeta {
@@ -114,6 +140,7 @@ pub fn log(store: *backend.DataStore) Log.Log {
         var dummy: backend.DataStore = undefined;
         var vtable = dummy.log().vtable.*;
         vtable.append = append;
+        vtable.read = read;
         break :blk vtable;
     };
     return .{ .context = store, .vtable = &table };
@@ -131,7 +158,7 @@ pub fn objects(store: *backend.DataStore) Objects.ObjectStore {
 }
 
 fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
-    try io.vtable.fileSync(context, file);
+    try interruption.sync(io, context, file);
     _ = syncs.fetchAdd(1, .monotonic);
 }
 
@@ -141,6 +168,7 @@ pub fn main(init: std.process.Init) !void {
     dir = try std.Io.Dir.cwd().openDir(io, std.fs.path.dirname(args[1]).?, .{});
     defer dir.close(io);
     var vtable = io.vtable.*;
+    try interruption.install(io, dir, &vtable);
     vtable.fileSync = sync;
     var modified = init;
     modified.io.vtable = &vtable;

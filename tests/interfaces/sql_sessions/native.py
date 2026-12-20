@@ -267,16 +267,16 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     storage_statement = prepare_empty(first)
     insert_token = list(os.urandom(16))
     if faults is not None:
-        before_commit_losses = faults.commit_reply_losses
+        before_commit_losses = len(faults.commit_reply_losses)
         before_split = faults.split_table_writes
-        faults.fail_commit_once = True
+        faults.drop_commit = ('insert', tuple(insert_token))
     inserted = first.execute('INSERT INTO native_sessions VALUES (1, 170141183460469231731687303715884105727)', insert_token)['operation']
     submitted = inserted
     assert submitted['phase'] == 'terminal', submitted
     inserted = first.terminal(inserted)
     assert inserted['identity'] == submitted['identity'] and inserted['matched'] == inserted['changed'] == 1, inserted
     if faults is not None:
-        assert faults.commit_reply_losses == before_commit_losses + 1
+        assert faults.commit_reply_losses[before_commit_losses:] == [('insert', tuple(insert_token))]
         assert tuple(insert_token) in faults.table_receipts
         print(json.dumps(dict(profile='native_sql_lost_commit_reply', original_commit_reply_lost=True,
                               original_identity_retained=True, matched=1, changed=1)), flush=True)
@@ -293,8 +293,9 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     buffered_disclosure(first, authorize, faults)
     # A successful foreground DML response already contains the owner's exact
     # terminal counts. No status polling is needed to finish these statements.
-    def completed(sql, matched, changed):
-        token = list(os.urandom(16))
+    def completed(sql, matched, changed, token=None):
+        if token is None:
+            token = list(os.urandom(16))
         outcome = first.execute(sql, token)['operation']
         assert outcome['phase'] == 'terminal' and outcome['outcome'] == 'applied', outcome
         assert (outcome['matched'], outcome['changed']) == (matched, changed), outcome
@@ -307,9 +308,10 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     completed('INSERT INTO native_sessions VALUES (2, 20)', 1, 1)
     completed('UPDATE native_sessions SET value = 21 WHERE id = 2', 1, 1)
     completed('UPDATE native_sessions SET value = 21 WHERE id = 2', 1, 0)
+    deleted_token = list(os.urandom(16))
     if faults is not None:
-        faults.fail_commit_once = True
-    deleted_token, deleted = completed('DELETE FROM native_sessions WHERE id = 2', 1, 1)
+        faults.drop_commit = ('delete', tuple(deleted_token))
+    _, deleted = completed('DELETE FROM native_sessions WHERE id = 2', 1, 1, deleted_token)
     completed('DELETE FROM native_sessions WHERE id = 2', 0, 0)
     completed('INSERT INTO native_sessions VALUES (2, 22)', 1, 1)
     original = second.execute('DELETE FROM native_sessions WHERE id = 2', deleted_token)['operation']
@@ -317,7 +319,8 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     late = second.call(dict(cancel=dict(operation=deleted['identity'])))['operation']
     assert late == deleted, (late, deleted)
     if faults is not None:
-        assert faults.commit_reply_losses == before_commit_losses + 2
+        assert faults.commit_reply_losses[before_commit_losses:] == [
+            ('insert', tuple(insert_token)), ('delete', tuple(deleted_token))]
         assert faults.split_table_writes == before_split
         print(json.dumps(dict(profile='native_sql_lost_delete_reply', lost=True, counts_retained=True,
                               split_binds=0)), flush=True)

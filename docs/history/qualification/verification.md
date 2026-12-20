@@ -9,6 +9,82 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Interrupted Table WAL append — 2026-12-19
+
+What can a caller conclude if its Table insert loses the connection inside
+the append? At [`54cc334b5`](https://github.com/spoke-sh/transit/commit/54cc334b58b68b8b7bea46de32c641c37b784801),
+`nix develop --command just test::direct-table-service append-interruption`
+passed eight fresh local disk installations. The [signed caller](../../../tests/catalog/tables/direct_token_contention.zig)
+saved three previous operations and staged the insert and a competing Queue
+binding. In seven cases the [private node](../../../tests/storage/local/append_interruption.zig)
+observed the rival blocked at the directory lock before entering the
+[local WAL](../../../contracts/TRANSIT_STORAGE_V1.md#local-wal-persistence).
+The parent killed the process at a named I/O boundary and checked the old
+prefix, suffix and checksummed metadata before starting a replacement.
+
+| Stop or injected error | New bytes on disk | Exclusive frontier | First successful recovery |
+| --- | ---: | ---: | --- |
+| Before first byte | 0 | 2 | Verified absence |
+| Within the payload | 2,952 | 2 | Truncated and synced only the incomplete tail |
+| Complete write before sync, after segment sync, or after temporary metadata sync | 5,824 | 2 | Synced the complete frame before adopting the insert |
+| After metadata replacement or after append returned before index publication | 5,824 | 3 | Recovered the original insert |
+| Segment sync error with the node still running | 5,824 | 2 | Reopened and synced the complete frame |
+
+In the live error case the disk owner required recovery. Signed lookup,
+history and competing admission returned `AuthorityUnavailable`. On separate
+copies, a failed recovery sync, a damaged frame and a shortened acknowledged
+tail each prevented readiness. Killing a replacement during reconstruction
+still left the original receipt recoverable. Successful opens synced the WAL
+directory. These observations concern process death with the OS page cache
+intact. They establish neither power-loss survival nor multi-node exclusion.
+
+The [driver](../../../tests/storage/tables/append_interruption.py) confirmed
+absence before resuming the insert in the first two cases. The other six
+recovered the receipt by token before retry. All eight ended with account
+operation 4, one new row, an unchanged pinned cut
+and Queue offset, the original pending item and one new charge. The rival
+conflicted. An exact retry and a further cold restart preserved the receipt
+and both log tails. Each installation added one Table decision and zero
+Catalog binds or settlements for the insert. All four
+[contention orders](#installed-account-token-contention--2026-12-19) also passed.
+
+Both ReleaseSafe executables used definition
+`b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7`.
+The local record `.cache/append/interrupted1.log` (SHA-256
+`51cc80272a94b4370afcc429787a381bfbc7f3b2e66d2203d354dc03c7bc1810`)
+contains source and executable hashes, the ordered events, suffix lengths,
+frontiers and recovery results. The initial build stopped at a shadowed
+Zig name before running any schedule. The corrected build ran all eight.
+
+On [a repeat](https://github.com/spoke-sh/transit/commit/fe75b7157e3d97605c27cee150f436d380fb46ce),
+the automatic recovery watcher shut down the listener while the sync error
+response was in flight. The client observed `HttpConnectionClosing` and the
+test failed. At [`27f46c8e8`](https://github.com/spoke-sh/transit/commit/27f46c8e89613a3b0f8399a9a136cea214ce9f9a)
+the private executable held teardown after the watcher identified the
+poisoned main WAL. Both the watcher and request had to observe failure
+before the driver tested all three refusals. The ordinary node still
+reopens automatically and can close an in-flight connection. All eight
+cases and four contention orders passed. The live error case passed on
+three further fresh installations. The corrected local records were
+`.cache/append/27f46c8e89-append-interruption.log` (SHA-256
+`c8f732b74496bc30a8b10aab87783b85e92f0ba7bbe86c3f23cad5346e6bce02`) and
+`.cache/append/27f46c8e89-sync-repeats.log` (SHA-256
+`862383c9d876a7e8c239de22bfeac730174f9f739d372eb998d0b1f8a7e4c746`).
+
+At `54cc334b5` the clean formal lane passed, including 41 finite write-lifecycle profiles,
+27 negative controls and the [disk replay](../../../tests/verification/models/write_lifecycle_state.zig)
+with stale writer rejection. The first SQL run at that revision failed
+during gateway startup because the reply fault used a local name that
+shadowed the upstream address. After the [proxy fix](https://github.com/spoke-sh/transit/commit/a6347ec0c707714af53c5b1fb3f7a522cf4434f5),
+`just test sql-sessions` passed through the ordinary SQL gateway. The [proxy](../../../tests/interfaces/sql_sessions/faults.py)
+withheld successful `commit_table` responses for the selected INSERT and DELETE
+tokens. The [second session](../../../tests/interfaces/sql_sessions/native.py)
+retried the original DELETE after reinsertion, received the original counts
+and found the new row intact. This exercises reply loss at the SQL boundary.
+The process kills above used the signed direct service.
+The local SQL record `.cache/append/a6347ec0c7-sql-sessions.log` had SHA-256
+`0fecd45bfc4bdd6450646fea53312b3400dc57296014071a19e197819bc941e4`.
+
 ## Installed account token contention — 2026-12-19
 
 Can a second signed request take a token between the first caller's final

@@ -22,8 +22,8 @@ class Faults:
         self.observed_view_opens = set()
         self.fail_transaction_once = False
         self.transaction_reply_losses = 0
-        self.fail_commit_once = False
-        self.commit_reply_losses = 0
+        self.drop_commit = None
+        self.commit_reply_losses = []
         self.table_receipts = {}
         self.split_table_writes = 0
         self.fail_open = False
@@ -225,16 +225,20 @@ class Faults:
                     if split.get('binding', {}).get('action') in ('insert', 'update', 'delete'):
                         owner.split_table_writes += 1
                     combined = 'commit_table' in command and status == 200
+                    lose_commit = False
                     if combined:
                         receipt = json.loads(body)['result']['client_token']
                         assert receipt['table_result'] is not None
-                        key = tuple(command['commit_table']['key']['token'])
+                        binding = command['commit_table']
+                        assert receipt['binding']['key'] == binding['key']
+                        key = tuple(binding['key']['token'])
                         evidence = (receipt['operation_id'], receipt['position'], receipt['table_result'])
                         assert owner.table_receipts.setdefault(key, evidence) == evidence
-                    lose_commit = owner.fail_commit_once and combined
-                    if lose_commit:
-                        owner.fail_commit_once = False
-                        owner.commit_reply_losses += 1
+                        commit_key = (binding['intent']['table']['binding']['action'], key)
+                        if owner.drop_commit == commit_key:
+                            owner.drop_commit = None
+                            owner.commit_reply_losses.append(commit_key)
+                            lose_commit = True
                     lose_transaction = False
                     if owner.fail_transaction_once and 'call' in table.get('transaction', {}) and status == 200:
                         result = json.loads(body).get('result', {}).get('transaction', {}).get('call')

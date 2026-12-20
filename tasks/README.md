@@ -77,6 +77,16 @@ The driver checks lock contention, discards one successful reply and compares
 the recovered receipt with the original inputs, WAL frames and paged history.
 Each order runs on fresh local disk. The instrumented build reports successful
 file sync calls and immutable puts separately from WAL decisions.
+
+`just test::direct-table-service append-interruption` runs eight local disk
+cases on the same private node. Seven kill the process at a specific step
+of a signed Table insert. The eighth returns a segment sync error while
+the process is still alive. The driver verifies WAL bytes before reopening,
+requires recovery before retry, and checks the original token, history,
+charges and rows through another restart. It also interrupts reconstruction
+and checks that damaged or unsynced history prevents readiness. The full
+direct service task runs both focused modes.
+
 `just test::table-count-ranges` checks finite primary-key count intervals against
 full scans of the same retained source, including prepared bounds, request
 exhaustion, cancellation and current disclosure rights.

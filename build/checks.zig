@@ -1765,15 +1765,20 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
             .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") },
         },
     }) });
-    const contention = b.addSystemCommand(&.{ "python3", "-B" });
-    contention.addFileArg(b.path("tests/runner/launch.py"));
-    contention.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
-    contention.addArtifactArg(contention_node);
-    contention.addArtifactArg(direct_table_client);
-    contention.addArg("token-contention");
-    contention.has_side_effects = true;
-    contention.stdio = .inherit;
-    b.step("test-direct-token-contention", "Race installed Table and Queue decisions under one account token").dependOn(&contention.step);
+    inline for (.{
+        .{ "token-contention", "Race installed Table and Queue decisions under one account token" },
+        .{ "append-interruption", "Kill the installed node during a Table append and verify recovery" },
+    }) |proof| {
+        const command = b.addSystemCommand(&.{ "python3", "-B" });
+        command.addFileArg(b.path("tests/runner/launch.py"));
+        command.addFileArg(b.path("tests/storage/tables/direct_table_service.py"));
+        command.addArtifactArg(contention_node);
+        command.addArtifactArg(direct_table_client);
+        command.addArg(proof[0]);
+        command.has_side_effects = true;
+        command.stdio = .inherit;
+        b.step("test-direct-" ++ proof[0], proof[1]).dependOn(&command.step);
+    }
     direct_table_service.addArtifactArg(authority_fixture);
     direct_table_service.addArtifactArg(direct_table_client);
     direct_table_service.addPassthruArgs();

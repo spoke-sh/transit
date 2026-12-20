@@ -8,8 +8,55 @@ import sys
 import threading
 import unittest
 
+from storage.tables import append_interruption as interruption
 from storage.tables import token_contention as contention
 from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
+
+
+class AppendInterruptionEvidence(unittest.TestCase):
+    def test_exact_barrier_and_lost_caller(self):
+        trace = [line.split() for line in (
+            "acquired 720001", "slot 720001 0", "attempt 2 2 row_delta", "paused",
+            "blocked 720002", "frame 2 2 512 256 full 160 prefix", "segment-sync",
+            "meta-sync", "replaced", "stop replaced")]
+        self.assertEqual(interruption.check_trace("replaced", trace), trace[5])
+        for broken in (trace[:4] + trace[5:], trace[:-1], trace[:-1] + [["stop", "temporary"]],
+                       trace[:7] + trace[8:], trace + [["append", "2", "3", "row_delta"]]):
+            with self.subTest(broken=broken), self.assertRaises(AssertionError):
+                interruption.check_trace("replaced", broken)
+
+    def test_sync_failure_requires_both_watcher_and_request(self):
+        request = [line.split() for line in (
+            "acquired 720001", "slot 720001 0", "attempt 2 2 row_delta", "paused",
+            "frame 2 2 512 256 full 160 prefix", "failed-sync", "poisoned", "exit 720001 13 1")]
+        watcher = [["stop", "fail_sync"]]
+        for i in (6, 7, 8):
+            interruption.check_trace("fail_sync", request[:i] + watcher + request[i:])
+        for broken in (request, request[:6] + watcher + request[7:], request + watcher * 2):
+            with self.assertRaises(AssertionError):
+                interruption.check_trace("fail_sync", broken)
+
+    def test_reconciliation_rejects_false_absence_and_missing_sync(self):
+        synced = [["recovered-segment-sync"], ["wal-directory-sync"]]
+        self.assertFalse(interruption.check_recovery("written", synced, b"AB", b"A", b"AB"))
+        self.assertTrue(interruption.check_recovery("partial", synced, b"A", b"A", b"AB"))
+        for evidence, observed in ((synced, b"A"), (synced[::-1], b"AB"), (synced[1:], b"AB")):
+            with self.assertRaises(AssertionError):
+                interruption.check_recovery("written", evidence, observed, b"A", b"AB")
+
+    def test_one_decision_and_one_new_charge(self):
+        before = {(1, 0): (4, b"a")}
+        after = {**before, (2, 2): (3, b"b")}
+        position = dict(partition=2, next_lsn=3)
+        binding = dict(key=dict(account=[61]), budget=dict(bytes=10))
+        result = dict(position=position, matched=1, affected=1, live_rows=1)
+        receipt = dict(binding=binding, operation_id=4, position=position, table_result=dict(committed=result))
+        interruption.check_decision(before, after, receipt, binding)
+        for invalid in (before, {**after, (2, 3): (3, b"b")}, {**after, (1, 1): (4, b"c")}):
+            with self.assertRaises(AssertionError):
+                interruption.check_decision(before, invalid, receipt, binding)
+        with self.assertRaises(AssertionError):
+            contention.check_usage(["usage 61 4 30 1 0".split()], [binding] * 4, 1)
 
 
 class TokenContentionEvidence(unittest.TestCase):

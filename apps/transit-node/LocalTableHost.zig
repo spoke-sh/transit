@@ -73,7 +73,8 @@ pub fn init(allocator: std.mem.Allocator, io: std.Io, config: Config, engine: *b
     var control: backend.DataStore = .{ .backend = owner, .control = true };
     var data: backend.DataStore = .{ .backend = owner };
     const options: c.DirectCatalog.Options = .{ .client_token_quota = config.client_token_quota, .transaction_limits = config.transaction_limits, .transaction_account_limits = config.transaction_account_limits, .table = .{ .statement_scan_rows = config.statement_scan_rows, .statement_scan_bytes = config.statement_scan_bytes } };
-    var catalog = try c.DirectCatalog.init(allocator, config.catalog, control.log(), control.objects(), data.log(), data.objects(), options);
+    const data_log = if (Probe != void) Probe.log(&data) else data.log();
+    var catalog = try c.DirectCatalog.init(allocator, config.catalog, control.log(), control.objects(), data_log, data.objects(), options);
     defer catalog.deinit();
     // Validate retained configuration/history before listener readiness. This
     // does not initialize or execute an application's catalog declaration.

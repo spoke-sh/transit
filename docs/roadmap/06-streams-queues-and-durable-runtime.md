@@ -8,9 +8,10 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Complete the [G.1b process loss checks](#g1b-acceptance)
-for an interrupted WAL append. Require reconciliation before a caller can
-accept a rival or report absence. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
+**Next delivery:** Prove [G.1b coverage and retention](#g1b-acceptance)
+across checkpoint replacement, trim, collection and name reuse. Require
+the original receipt to remain discoverable and missing evidence to block
+admission. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
 behind the remaining receipt and retention checks.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
@@ -25,7 +26,7 @@ including the synchronous-durability latency targets and deployment proofs.
 
 The earlier December 11 target preceded E6. Assess the
 [remaining reviews](#execution-checkpoints) against available capacity,
-the [installed contention evidence](#installed-token-contention) and M7's integration
+the [interrupted append evidence](#interrupted-table-wal-append) and M7's integration
 forecast. A completion date depends on recovery feasibility, the Document
 handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
@@ -1174,7 +1175,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path merged](https://github.com/spoke-sh/transit/pull/501) | [Installed contention](#installed-token-contention), then the remaining [recovery, retention, capacity and WAL checks](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | Follow [interrupted append recovery](#interrupted-table-wal-append) with [retention, capacity and decision checks](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1398,9 +1399,9 @@ and quota accounting. Defer `TRUNCATE` to G.2 and latency qualification to G.3.
 The checkpoints below belong to one current-v1 cutover.
 
 The [disk recovery account](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
-covers competing owners and process interruption. Outstanding acceptance rows
-below require their own observations, including append interruption, collection
-and deployment budgets.
+covers competing owners and process interruption. The [installed schedules](#interrupted-table-wal-append)
+exercise append interruption. Collection and deployment budgets still need
+their own observations.
 
 ##### First checkpoint on local disk
 
@@ -1500,6 +1501,29 @@ with two signed, different requests competing for one account token.
   [local evidence](../history/qualification/verification.md#installed-account-token-contention--2026-12-19)
   covers a contested insert. Keep the other terminal outcomes and the
   remaining [G.1b checks](#g1b-acceptance) open.
+
+##### Interrupted Table WAL append
+
+The [reviewed plan](https://github.com/spoke-sh/transit/blob/410fead4219a6c0a62771d4bb9f311ce1c0049a7/docs/roadmap/06-streams-queues-and-durable-runtime.md#interrupted-table-wal-append)
+extends [installed contention](#installed-token-contention) into the write
+itself. The [local evidence](../history/qualification/verification.md#interrupted-table-wal-append--2026-12-19)
+covers eight fresh installations and a separate SQL reply-loss run.
+
+- [x] Interrupt an insert before and during the frame write, at the segment
+  and metadata barriers, and before index publication. Kill a replacement
+  during token reconstruction. Check the WAL before reopening and compare
+  recovered receipts, charges, rows, snapshots and history.
+- [x] Refuse lookup, history and competing admission on the uncertain owner.
+  Fail recovery sync and reject corrupt or truncated acknowledged history
+  before readiness. Verify recovery with the original files.
+- [x] Register the [disk driver](../../tests/storage/tables/append_interruption.py)
+  under [SQL-WRITE-02](../../tests/verification/invariants.json). Correlate
+  each lost SQL reply with the exact operation and token. Confirm the
+  original DELETE retry preserves a reinserted row.
+
+The process-loss result is limited to one local node. Retained coverage
+across collection, capacity under contention, and decision counts for
+other terminal outcomes remain open in [G.1b acceptance](#g1b-acceptance).
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2090,8 +2114,9 @@ and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
   content. Interleave distinct tokens across more than eight entries. Require
   strictly increasing operation IDs across pages within each account, exact
   pending lists and isolation between accounts.
-- [ ] **Process loss.** Kill the writer before append, after durable append
-  but before index publication, and during rebuild. Fence the old writer.
+- [x] **[Process loss](#interrupted-table-wal-append).** Kill the writer before
+  append, after durable append but before index publication, and during
+  rebuild. Fence the old writer.
   Require absence before append and the exact original outcome after durable
   append. Interrupt the append itself and require reconciliation before retry.
   Extend the [reply fault](../../tests/interfaces/sql_sessions/faults.py)
@@ -2466,7 +2491,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after installed contention, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after interrupted append recovery, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 
