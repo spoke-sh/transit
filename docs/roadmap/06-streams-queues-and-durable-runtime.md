@@ -8,9 +8,10 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Complete the [G.1b process loss checks](#g1b-acceptance)
-for an interrupted WAL append. Require reconciliation before a caller can
-accept a rival or report absence. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
+**Next delivery:** Prove [recovery during a Table WAL append](#interrupted-table-wal-append)
+after [installed contention](https://github.com/spoke-sh/transit/pull/503).
+Require reconciliation before the service can accept a rival or report
+absence. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
 behind the remaining receipt and retention checks.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
@@ -1174,7 +1175,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path merged](https://github.com/spoke-sh/transit/pull/501) | [Installed contention](#installed-token-contention), then the remaining [recovery, retention, capacity and WAL checks](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | [Interrupted append](#interrupted-table-wal-append), then the remaining [retention, capacity and decision checks](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1500,6 +1501,91 @@ with two signed, different requests competing for one account token.
   [local evidence](../history/qualification/verification.md#installed-account-token-contention--2026-12-19)
   covers a contested insert. Keep the other terminal outcomes and the
   remaining [G.1b checks](#g1b-acceptance) open.
+
+##### Interrupted Table WAL append
+
+**Proposed scope for review.** A caller loses its connection while inserting
+a row. Can it discover whether the insert took effect before anyone reuses
+its account token? The [disk replay](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
+stops on either side of the append. The [installed contention test](#installed-token-contention)
+lets the append finish. Start at [the merge of #503](https://github.com/spoke-sh/transit/commit/dc89c6a29e904b42557f45550df35ed97cacb317)
+and interrupt the write itself on one local node. Target the
+[process loss criterion](#g1b-acceptance) under the existing
+[token](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+and [local WAL](../../contracts/TRANSIT_STORAGE_V1.md#local-wal-persistence)
+contracts. Keep the other G.1b criteria open.
+
+Implement in four reviewable commits.
+
+1. [ ] **Target one staged insert.** Reuse the [signed callers](../../tests/catalog/tables/direct_token_contention.zig)
+   and a fresh installation per schedule. Save the three prior receipts,
+   account charges, pinned Table cut, Queue offset and both prepared inputs
+   before arming the fault. Run Table A against a Queue bind for the same
+   key with a different fingerprint. Use the [private node](../../tests/storage/local/token_contention_node.zig)
+   to witness the rival blocked at the directory lock **before** the
+   [local store](../../packages/zig/transit-backend-local/src/DataStore.zig)
+   takes its backend mutex. Then release the insert into the real append.
+   Use the [local I/O test pattern](../../tests/storage/local/local_storage_faults.zig)
+   to match the operation, partition, LSN and file offset. Require an
+   ordered event and a bounded wait at each pause. Keep the ordinary
+   executable and public interfaces unchanged.
+2. [ ] **Kill and inspect at each boundary below.** Drive the real
+   [disk append](../../packages/zig/transit-storage/src/DiskWal.zig) and
+   send `SIGKILL` from the parent. For the short write, forward only a
+   prefix of the actual frame and stop before the rest can be written.
+   Before reopening, independently verify the previous bytes, frame
+   length, identity, digest and padding where complete, and the published
+   `part-*.meta` checksum and exclusive frontier. Save the observed suffix.
+   A missed pause, unexpected reply or mismatched disk state fails the case.
+
+| Stop the writer | Expected evidence before reopen | Required result after successful recovery |
+| --- | --- | --- |
+| Before the first byte, then separately inside the frame payload | Old frontier with either no suffix or an incomplete final frame | Preserve the old prefix. Truncate and sync only the incomplete suffix. Prove absence and unchanged charges before resubmitting. |
+| After writing the complete frame, separately before and after segment sync | One valid frame beyond the old frontier | Sync the recovered segment before adopting that frame. Recover the insert even if the old process never observed sync success. |
+| After temporary metadata sync, then after replacement before directory sync | Complete frame with old, then new published frontier respectively | Recover the same insert. Require WAL directory sync before opening the owner. |
+| After append returns before index publication, then kill a replacement during token reconstruction | Published frame and frontier, with no usable acknowledgment | A fresh replacement reconstructs the identical receipt without another append. |
+
+3. [ ] **Prove recovery gates admission.** In a separate live error case,
+   fail a sync after writing the frame. Require `WalRecoveryRequired` from
+   that disk owner. Exercise lookup, history and the rival through the
+   service. No absence, partial history or rival acceptance may escape
+   while recovery is unresolved. Fail the replacement's recovery sync
+   separately and require no ready owner. On disposable copies, damage
+   a complete frame or truncate acknowledged bytes. Both must block open.
+   Restore the original bytes and verify recovery. Retain the
+   [stale writer replay](../../tests/verification/models/write_lifecycle_state.zig)
+   and check [Catalog reconstruction](../../packages/zig/transit-catalog/src/DirectCatalog.zig)
+   before serving a newly authorized read.
+
+   After verified absence, submit the saved insert once. For every recovered
+   winner, look up the token first, then account operation 4. Compare the
+   original intent, Table position and counts with the saved input and WAL.
+   Require one Table decision, zero Catalog binds or settlements, one new
+   row, an empty pinned snapshot, unchanged Queue offset, one new charge,
+   one pre-existing pending item and exact history. Resubmit the saved
+   Queue rival and require `Conflict`. An identical Table retry and another
+   cold reopen must preserve the receipt and both WAL tails. Fix any
+   violation at the owning boundary and repeat all schedules.
+4. [ ] **Register and qualify the proof.** Add a proposed `append-interruption`
+   mode alongside [token contention](../../tests/storage/tables/token_contention.py)
+   in the full `direct-table-service` task and `storage-query` lane. Add
+   checker controls for a wrong barrier, false absence, a duplicate decision
+   and a lost charge. Extend [SQL-WRITE-02](../../tests/verification/invariants.json).
+   Independently rerun the [existing SQL fault](../../tests/interfaces/sql_sessions/faults.py)
+   and [DELETE retry](../../tests/interfaces/sql_sessions/native.py). Correlate
+   the dropped successful `commit_table` reply with the exact DELETE token.
+   Verify the original counts and the surviving reinserted row.
+
+**Review exit.** Run `just test::direct-table-service append-interruption`,
+`just test::direct-table-service token-contention`, `just test sql-sessions`,
+`just test server-direct-faults` and the [G.1b matrix](#validation-required-for-review-and-implementation).
+Run the repository baselines and affected clean lanes on committed HEAD,
+including `formal`, `core` and `storage-query`. Record the revision, definition,
+binary hashes, barriers, byte counts and frontiers, recovery outcomes,
+counts and failed attempts in [qualification history](../history/qualification/verification.md).
+Keep credentials, payloads and installation files private. A process kill
+can leave unsynced bytes in the OS cache. Power loss, distributed writers,
+collection, quota pressure and latency require separate evidence.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2090,7 +2176,7 @@ and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
   content. Interleave distinct tokens across more than eight entries. Require
   strictly increasing operation IDs across pages within each account, exact
   pending lists and isolation between accounts.
-- [ ] **Process loss.** Kill the writer before append, after durable append
+- [ ] **[Process loss](#interrupted-table-wal-append).** Kill the writer before append, after durable append
   but before index publication, and during rebuild. Fence the old writer.
   Require absence before append and the exact original outcome after durable
   append. Interrupt the append itself and require reconciliation before retry.
