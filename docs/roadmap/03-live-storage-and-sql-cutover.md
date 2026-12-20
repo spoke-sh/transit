@@ -14,18 +14,21 @@ pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
 **Next delivery:** Finish the [P0 controls](#p0--freeze-the-contracts-and-baseline)
-and qualify [P4.2 retained history across restart](#retained-history-across-restart).
-An offline reader must recover both updates when a value changes from 10 to 11
-and back to 10, then see a later delete exactly once. The installed server must
-preserve that history through compaction, archival, checkpointing and WAL trim.
+for [P4.2 retained history across restart](#retained-history-across-restart).
+The [installed runs](../history/qualification/storage.md#installed-table-history-and-stream-expiry--2026-12-20)
+verified both updates, the no-op and the later delete after WAL cleanup. The
+local console control missed its budgets. Keep that comparison open. The next
+storage case is [P4.3](#p4--schedule-archival-checkpoints-compaction-and-collection).
+Use the verified retained roots to distinguish a reclaimable orphan from a
+live dependency during interrupted collection.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
-The first now has an executable two-row case. P1–P3 and P7 supply the owners
+The first two have executable two-row cases. P1–P3 and P7 supply the owners
 and regression cases. P0 still needs a usable comparison and compatibility
 inventory. P4–P6 need combined installed evidence and fixes for any measured
-gaps. P8 requires all four
-acceptance matrices on one candidate. The [source review](#starting-point-for-the-remaining-work)
-distinguishes prior results from these gates.
+gaps. P8 requires all four acceptance matrices on one candidate. The
+[source review](#starting-point-for-the-remaining-work) distinguishes prior
+results from these gates.
 
 **Planning review target:** 2026-12-23. Review P4.2 transition coverage, time to
 converge, baseline variance and missing counters. Check access to original
@@ -977,6 +980,13 @@ separately follows an INSERT through checkpoint replacement, trim and collection
 on a private node. P4.2 joins installed SQL writes to the signed Table history
 reader. Comparing only the initial and final value would miss both updates.
 
+The [installed qualification record](../history/qualification/storage.md#installed-table-history-and-stream-expiry--2026-12-20)
+covers [history replay](../../tests/interfaces/installation/server_direct_history.py)
+and [Stream expiry](../../tests/interfaces/installation/server_direct_expiry.py).
+The checks below distinguish observed behavior from the open comparison.
+P0.5 found no changes to v1 operations, signing inputs, stored fields, generated
+bindings or installation formats. The shared definition stays unchanged.
+
 - [ ] **P4.2a — Establish the control.** Complete review unit 1 on a clean,
   matching ReleaseSafe installation. Keep the [December control failures](../history/qualification/storage.md#installed-sql-row-placement-and-reply-recovery--2026-12-19)
   and [subsequent hosted and local runs](https://github.com/spoke-sh/transit/pull/506)
@@ -984,7 +994,7 @@ reader. Comparing only the initial and final value would miss both updates.
   for the repeated P0 runs. Record the runtime and driver separately. Expect
   a test-only change with unchanged v1 operations, storage, signing, bindings
   and configuration. Recheck P0.5 against the actual diff before sign-off.
-- [ ] **P4.2b — Freeze the reader and expected changes.** Add a fresh case to
+- [x] **P4.2b — Freeze the reader and expected changes.** Add a fresh case to
   [`server-direct-tables`](../../tests/interfaces/installation/server_direct_tables.py)
   using `LifecycleFixture` and the [independent row verifier](../../tests/interfaces/installation/server_direct_projection.py).
   Preserve the existing default-flush and schema case. Start with flush,
@@ -1010,7 +1020,7 @@ uncertainty by the saved token. Never submit a replacement write.
 | Set key 1 to 10 again | 1 / 0 | `(1,10), (2,20)` | One acceptance with unchanged `changed_lsn` |
 | Delete key 2 after fixing the first tail and archive target | 1 / 1 | `(1,10)` | Only the second tail includes the delete |
 
-- [ ] **P4.2c — Interrupt physical work.** Change only the named
+- [x] **P4.2c — Interrupt physical work.** Change only the named
   [maintenance settings](../handbook/reference/configuration.md#immutable-storage)
   on retained restart. Poll signed [storage observations](../../contracts/DIRECT_TABLE_V1.md#physical-storage-observations-and-fixed-flush-targets)
   under a fixed deadline per phase. Record the last observation on timeout.
@@ -1035,7 +1045,7 @@ Trim can progress independently as soon as the archive covers a prefix. A
 can remain. Use the [segmented disk faults](../../tests/storage/local/local_storage_faults.py)
 to prove actual whole-file removal and interruption within publication.
 
-- [ ] **P4.2d — Replay both intervals.** Resume the original lease after trim.
+- [x] **P4.2d — Replay both intervals.** Resume the original lease after trim.
   Read `history` one frame at a time from the original point up to the saved
   first bound, then from there to a second `pin_status` position frozen after
   cleanup. Require `next` to advance by
@@ -1049,7 +1059,7 @@ to prove actual whole-file removal and interruption within publication.
   SELECT, require denial even for an empty interval, then restore and reopen
   the same point. Release the lease, verify historical reads fail and both
   independent snapshots still read correctly, then release them.
-- [ ] **P4.2e — Verify expiry at each owner.** Rerun the [Table floor tests](../../packages/zig/transit-storage/src/table_partition_test.zig)
+- [x] **P4.2e — Verify expiry at each owner.** Rerun the [Table floor tests](../../packages/zig/transit-storage/src/table_partition_test.zig)
   for missing coverage, `TableHistoryPinned` beyond the oldest lease, advancement
   after release, lost reply and `TableHistoryExpired` below the floor even for
   an empty range. Keep [explicit Table expiry](../handbook/reference/retention.md#checkpoints-trimming-and-cleanup)

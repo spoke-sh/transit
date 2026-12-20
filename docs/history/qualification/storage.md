@@ -9,6 +9,136 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed Table history and Stream expiry — 2026-12-20
+
+Can an offline reader distinguish two updates that restore the original value
+after the live rows have moved and the local WAL has been trimmed? The
+[Table history contract](../../../contracts/DIRECT_TABLE_V1.md#retained-reads-and-binary-payloads)
+defines the lease and exclusive positions. [Retention](../../handbook/reference/retention.md)
+distinguishes a public floor from a retained read and from physical cleanup.
+
+### Installed observations
+
+The [history case](../../../tests/interfaces/installation/server_direct_history.py)
+and [Stream case](../../../tests/interfaces/installation/server_direct_expiry.py)
+in [the installed driver](../../../tests/interfaces/installation/server_direct_tables.py)
+at `69d9edd7f7068a491b30b1e6e35d151dc8079791` ran separately against the
+pre-change ReleaseSafe executable below. The original SQL and schema schedule
+also passed with the pre-change driver. Each case used a fresh installation.
+The new cases initially disabled flush, archive and compaction. They reopened
+the same directory after SIGKILL with only the selected class enabled and
+again with maintenance paused for inspection.
+
+On partition 2, the history lease began at position 4. The first tail ended
+at 22 and the second at 44. The [independent verifier](../../../tests/interfaces/installation/server_direct_projection.py)
+checked both initial WAL locations, two separate segments and one merged
+segment by content, row identity, primary key order and BIGINT values. The
+reader compared signed history to the original WAL commitments and receipts
+and recovered the SQL operations by tokens saved before dispatch.
+
+| SQL action | Exclusive position | Last change | Matched / changed | Rows at this point |
+| --- | --- | --- | --- | --- |
+| Insert | 2 | 2 | 2 / 2 | (1, 10), (2, 20) |
+| Update | 6 | 6 | 1 / 1 | (1, 11), (2, 20) |
+| Restore | 9 | 9 | 1 / 1 | (1, 10), (2, 20) |
+| Repeat | 12 | 9 | 1 / 0 | (1, 10), (2, 20) |
+| Delete | 26 | 26 | 1 / 1 | (1, 10) |
+
+The first archive target kept source and upper bound 22 while the delete was
+accepted. Publication required checkpoint coverage through 32. The accepted
+root selected a verified capsule at 33. The second pass selected a capsule
+at 41. With the owner stopped, the cleaned and trimmed frontiers both reached
+38 at WAL tail 43. The Table history floor stayed zero. One-frame traversal
+advanced through physical records and delivered three logical entries then
+one. The driver stopped after the first row of the first update and resumed
+from the last complete point. Missing, duplicated and substituted entries and a short
+row sequence failed their respective controls. Revoking SELECT denied even
+an empty interval. Restoring it reopened the same point. Lease release left
+the ordinary snapshots readable.
+
+The separate Stream installation used single partitions 3 and 4, no groups
+and matching two-row signed appends. The accepted expiry record bound the
+timed append and established at least 1,763 ms between its upper time bound
+and the expiry observation's lower bound. After restart a fresh read at
+offset zero returned `HistoryReclaimed` only for the one-second policy. The
+unlimited Stream still started at zero. Both original append receipts and
+both finite reads survived. The driver released all successful reads.
+
+Two development assertions initially failed. The released Table lease returns
+the wire error `QueryExpired` under HTTP 409. The Stream byte charge includes
+the 13-byte batch row header. The corrected checks passed on fresh installations.
+Failed private installations were retained, and the successful fixtures joined
+their children and removed their own directories.
+
+### Control and limits
+
+The clean control at `341ef5999d7603b55fde818e4ec02a760f7a9386` contains
+only the plan over `b7d720f57`. It used Transit 0.0.1, Zig
+`0.17.0-dev.2267+48abf1a34`, Linux x86_64, 48 available CPUs, 127324504 KiB
+host memory and ext4 on local NVMe under `/var/tmp`. The installed CLI,
+embedded node, query host and SQL gateway used one binary. The control kept
+synchronous disk durability, 512 resident pages, the 16 MiB Table segment
+cache, 64 MiB decode budget and default maintenance. The scheduler interval
+was one second with a two-second operation timeout.
+
+| Input | Identity or SHA-256 |
+| --- | --- |
+| Shared definition | `b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7` |
+| Flake lock | `f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3` |
+| Suite inventory | `af2e336c2833290e5b753936bf4a4b4ad182c02c86e00100b3ee8aa252da3117` |
+| ReleaseSafe executable | `c9ef5662f8b37ef60321bcc091360dc1decb728c78170ed4a40eb89e6e59f710` |
+| Mutation driver | `143ebd2db7bf3a5d34a3eb8b3979ae51989c3b49017c040626146c5033a892be` |
+| Console gate driver | `22f48c9add16815b11a469ee3520b753fa38d97bb16f58f56196cfbc9658d6df` |
+
+Private raw records under `.cache/milestone3/history-6RmRER/` include
+`control.log`, `prior-installed.log`, `table-eOGA0Y.log`, `stream-DfD1Yx.log`
+and the earlier failed logs. The first two mutation runs shared the host
+with other work. The two runs under `isolated/` held the runner's exclusive
+disk lock. Each used `just test::mutation-latency` with eight rows, three
+repetitions and three read repetitions. All four completed 21 mutations and
+15 reads each without unknown outcomes. The two exclusive runs measured
+median no-op updates of 299 and 298 ms. These samples do not establish tail
+latency or an improvement.
+
+The first console gate received SIGTERM while waiting for disk access.
+The pinned `ci-experience` rerun completed all five statement installations
+and failed 49 budget comparisons, including fresh readiness at 19,511 ms
+against a 6,661 ms limit. The private `gate-retry/report.json` retains
+the comparisons and transcript hashes. No budgets changed.
+
+The focused `table-archives`, `table-checkpoints` and `table-compaction`
+tasks passed, including the local storage driver with 193 process-death
+schedules. The Table history floor checks cover explicit expiry at the
+component boundary. The installed proof covers a finite local workload.
+It does not establish whole-file removal in that workload, power-loss safety,
+immutable-object collection, remote provider behavior or milestone-wide
+performance qualification.
+
+### Committed implementation
+
+The clean `installation-ui` checkout at `69d9edd7f` passed
+`server-sql-types` and `server-direct-tables`. The installed schedule took
+221.68 seconds. One archive frame had landed when the first target reopened.
+The original source and upper bound were still 22. The delete was accepted at
+27, the recovery capsules covered 34 and 43, and the stopped WAL reported
+cleaned and trimmed frontiers of 39 at tail 45. The second reader bound was
+46. Both intervals delivered the same logical sequence as the focused run.
+The Stream lower age bound was 2,238 ms. The lane later stopped at the
+900-second `managed-verify` deadline after preparation and recovery passed.
+The private `installation-ui.log` and failed checkout
+`/var/tmp/transit-ci-qwluh_0l` preserve that attempt.
+
+In the clean `storage-query` checkout at that revision, `direct-table-service`
+passed in 3,011 seconds. The signed reader replayed eight transactions. The
+separate receipt test verified two collection passes, name reuse and exact
+retries after growth to 70 operations. Later, `query-transactional` scenario
+4 exceeded its 180-second helper deadline. See the private `storage-query.log`
+and `/var/tmp/transit-ci-x05pt_aj`. Neither local clean lane completed. The
+component and installed results above cover only the checks that ran to
+completion. The [December 19 results](#installed-sql-row-placement-and-reply-recovery--2026-12-19)
+and [subsequent hosted run](https://github.com/spoke-sh/transit/pull/506)
+cover earlier revisions.
+
 ## Installed SQL row placement and reply recovery — 2026-12-19
 
 Can an installed SQL caller follow its accepted rows through schema changes,
