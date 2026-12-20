@@ -7,9 +7,9 @@ import subprocess
 
 from runner.capture import identity, provenance
 from runner.paths import ROOT
-from storage.tables.token_contention import events, frames, read_pair
+from storage.tables.token_contention import events, frames, read_pair, wait_event
 
-CASES = ("account",)
+CASES = ("account", "connect", "table")
 RESERVATIONS = ("resident_bytes", "workspace_bytes", "participants", "statements", "savepoints")
 
 
@@ -81,20 +81,71 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
         call("control")
         return samples(events(root)[mark:])
 
-    call("account")
+    call("account" if case == "account" else "seed-aq")
     original = (root / "inputs.json").read_bytes()
     inputs = json.loads(original)
     definition = inputs["winner"]["key"]["definition"]
-    transaction = json.loads((root / "transaction.json").read_bytes())
     restart()
     base = frames(root, definition)
-    before = residents()
-    call("combined")
-    after = residents()
-    check_residents(before, after, sum(part == 1 for part, _ in base), inputs, transaction)
-    assert frames(root, definition).keys() - base.keys() == {(2, 2)}
+    if case == "account":
+        transaction = json.loads((root / "transaction.json").read_bytes())
+        before = residents()
+        call("combined")
+        after = residents()
+        check_residents(before, after, sum(part == 1 for part, _ in base), inputs, transaction)
+        assert frames(root, definition).keys() - base.keys() == {(2, 2)}
+        evidence = dict(residents=[vars(r) for r in after])
+    else:
+        evidence = revoke(root, definition, inputs, case, base, command, call, restart)
     assert (root / "inputs.json").read_bytes() == original
     print(json.dumps(dict(profile="installed-token-capacity", case=case, definition=definition,
                           source=provenance(ROOT), binaries=[identity(Path(path)) for path in (node, caller)],
                           inputs_sha256=hashlib.sha256(original).hexdigest(),
-                          residents=[vars(r) for r in after], passed=True)), flush=True)
+                          **evidence, passed=True)), flush=True)
+
+
+def revoke(root, definition, inputs, right, base, command, call, restart):
+    deny, restore = "auth-deny-" + right, "auth-restore-" + right
+    call(deny)
+    call("auth-commit_table")
+    call(restore)
+    mark = len(events(root))
+    call("checkpoint")
+    for row in samples(events(root)[mark:]):
+        charges(row, 61, 3, inputs["seeds"], 1)
+    assert frames(root, definition) == base
+
+    actions = ("commit_table", "lookup", "operation", "list")
+    for action in actions:
+        mark = len(events(root))
+        (root / "revoke").touch()
+        child = subprocess.Popen(command("auth-" + action))
+        try:
+            wait_event(root, mark, "buffered", child)
+            call(deny)
+            (root / "release").touch()
+            assert child.wait(timeout=35) == 0
+        finally:
+            if child.poll() is None:
+                (root / "release").touch()
+                child.kill()
+                child.wait(timeout=15)
+        trace = events(root)[mark:]
+        assert [r[1] for r in trace if r[0] == "materialized"] == [action], trace
+        for check in (*actions, "inspect"):
+            call("auth-" + check)
+        call(restore)
+        if action == "commit_table":
+            call("live")
+            decided = frames(root, definition)
+            assert base.items() <= decided.items() and decided.keys() - base.keys() == {(2, 2)}
+        else:
+            call("recover")
+    restart()
+    mark = len(events(root))
+    call("recover")
+    call("retry")
+    assert frames(root, definition) == decided
+    for row in samples(events(root)[mark:]):
+        charges(row, 61, 4, inputs["seeds"] + [inputs["winner"]], 1)
+    return dict(revoked=right, buffered=actions, recovered=True)

@@ -71,6 +71,17 @@ pub fn published(action: *const Action, recovery: *const c.DirectCatalog.Recover
     if (operation(action)) |id| event("exit {d} {d} {d}", .{ id, recovery.root.next_lsn, if (recovery.table_tokens) |index| index.generation else 0 });
 }
 
+// Pause the real signed path without substituting a policy observation or
+// disabling its ordinary retry logic. The native admin uses another lane.
+pub fn buffered(action: *const Action) !void {
+    if (!capacity or (action.* != .client_token and action.* != .client_progress)) return;
+    if (try take("revoke")) {
+        const tag = if (action.* == .client_token) @tagName(action.client_token) else @tagName(action.client_progress);
+        event("materialized {s}", .{tag});
+        try pause("buffered");
+    }
+}
+
 pub fn resident(action: *const Action, index: usize) !void {
     if (action.* != .client_token) return;
     if (operation(action)) |id| event("slot {d} {d}", .{ id, index });

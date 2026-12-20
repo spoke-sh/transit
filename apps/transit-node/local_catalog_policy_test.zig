@@ -625,6 +625,42 @@ fn directDispatch(engine: *Engine, config: D.Configuration, owner_role: u64) !c.
     defer private_result.deinit();
     try t.expectEqual(@as(u64, 1), private_result.value.result.rows.committed.outcome.affected);
     try t.expectError(error.Forbidden, dispatch(&service, .{ .pin = .{ .object = binding.target, .owner = .{ .scope = config.scope, .principal = 101, .operation = 205 }, .expected = private_result.value.result.rows.committed.outcome.position } }));
+
+    // The predicate no longer matches. Its zero counts are protected just
+    // like the row-changing decision. Exercise both JSON and owned typed output.
+    statement.binding.identity.operation = 209001;
+    statement.binding.expected_data = private_result.value.result.rows.committed.outcome.position;
+    statement.binding.intent = try statement.digest(alloc);
+    const staged_again = try dispatch(&service, .{ .stage = .{ .namespace = 1, .intent = .{ .definition = g.current_definition, .connection = saved.parsed.value.connection, .work = .{ .statement = statement } } } });
+    defer staged_again.deinit();
+    const combined: c.DirectClientToken.Binding = .{
+        .key = .{ .definition = g.current_definition, .connection = saved.parsed.value.connection, .account = @splat(24), .token = @splat(25) },
+        .fingerprint = @splat(26),
+        .intent = .{ .table = staged_again.value.result.staged },
+    };
+    var database = config.authority.database;
+    const commit: w.Action = .{ .client_token = .{ .commit_table = combined } };
+    const lookup_token: w.Action = .{ .client_token = .{ .lookup = combined.key } };
+    for ([_]w.Action{
+        commit,                                                                                lookup_token,
+        .{ .client_progress = .{ .operation = .{ .scope = combined.key.scope(), .id = 1 } } }, .{ .client_progress = .{ .list = .{ .scope = combined.key.scope(), .after = null, .pending = false } } },
+    }) |action| {
+        service.before_reply = .{ .context = &database, .run = Revoke.run };
+        try t.expectError(error.Forbidden, dispatch(&service, action));
+        service.before_reply = null;
+        try t.expectError(error.Forbidden, dispatch(&service, lookup_token));
+        _ = try change(engine, .{ .transfer_object = .{ .object = c.TableAuthority.reference(database), .owner = owner_role } });
+    }
+    const original = try dispatch(&service, lookup_token);
+    defer original.deinit();
+    const accepted = original.value.result.client_token.?;
+    try t.expectEqualDeep(combined, accepted.binding);
+    try t.expectEqual(1, accepted.operation_id);
+    try t.expectEqual(0, accepted.table_result.?.committed.matched);
+    try t.expectEqual(0, accepted.table_result.?.committed.affected);
+    const retry = try dispatch(&service, commit);
+    defer retry.deinit();
+    try t.expectEqualDeep(accepted, retry.value.result.client_token.?);
     return recovered_token.value.result.client_token.?;
 }
 

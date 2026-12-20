@@ -181,6 +181,30 @@ fn openAccount(self: Self, role: u64) !void {
     try self.write("open.json", status);
 }
 
+fn authorization(self: Self, admin: anytype, profile: anytype, saved: *const Saved, phase: []const u8) !void {
+    const first = saved.winner;
+    const client = self.client;
+    if (std.mem.startsWith(u8, phase, "deny-") or std.mem.startsWith(u8, phase, "restore-")) {
+        const id = if (std.mem.endsWith(u8, phase, "-connect"))
+            profile.catalog.authority.database
+        else if (std.mem.endsWith(u8, phase, "-table"))
+            (try admin.query(.{ .binding = .{ .domain = profile.catalog.authority.table_domain, .key = try c.TableAuthority.binding(profile.catalog.scope, .table, first.intent.table.binding.target.object) } })).body.authorization.body.binding.?.reference.id
+        else
+            return error.UnknownRight;
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(id), .owner = if (phase[0] == 'd') 0 else profile.role } });
+    } else if (std.mem.eql(u8, phase, "commit_table")) {
+        try t.expectError(error.AccessDenied, submit(client, first));
+    } else if (std.mem.eql(u8, phase, "lookup")) {
+        try t.expectError(error.AccessDenied, T.lookup(client, first.key));
+    } else if (std.mem.eql(u8, phase, "operation")) {
+        try t.expectError(error.AccessDenied, T.operation(client, first.key.account, 4));
+    } else if (std.mem.eql(u8, phase, "list")) {
+        try t.expectError(error.AccessDenied, T.list(client, first.key.account, null, false));
+    } else if (std.mem.eql(u8, phase, "inspect")) {
+        try t.expectError(error.AccessDenied, T.inspect(client, first.key));
+    } else return error.UnknownAuthorizationPhase;
+}
+
 fn prior(self: Self) ![3]T.Progress {
     var states: [3]T.Progress = undefined;
     for (&states, 1..) |*item, id| item.* = (try T.operation(self.client, @splat(account), id)) orelse return error.MissingEntry;
@@ -463,6 +487,7 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
     if (std.mem.eql(u8, phase, "account")) return self.openAccount(profile.role);
     const saved = try self.read(Saved, "inputs.json");
     if (std.mem.startsWith(u8, phase, "retain-")) return self.retention(&saved, phase[7..]);
+    if (std.mem.startsWith(u8, phase, "auth-")) return self.authorization(admin, profile, &saved, phase[5..]);
     const first = saved.winner;
     if (std.mem.eql(u8, phase, "control")) {
         const tx: c.DirectTransactionClient = .{ .catalog = client };

@@ -226,6 +226,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         else
             try c.client.LocalEndpoint.clone(output_allocator, response);
         errdefer if (format == .json) output_allocator.free(output);
+        if (TokenProbe != void) try TokenProbe.buffered(&request.action);
         if (self.before_reply) |inject| try inject.run(inject.context, self.engine);
         var confirmed = try policy.observation();
         if (std.meta.eql(confirmed, observed)) return output;
