@@ -8,11 +8,12 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Prove [G.1b coverage and retention](#g1b-acceptance)
-across checkpoint replacement, trim, collection and name reuse. Require
-the original receipt to remain discoverable and missing evidence to block
-admission. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
-behind the remaining receipt and retention checks.
+**Next delivery:** Prove [G.1b authorization and capacity](#g1b-acceptance)
+after [Table receipt retention](#table-receipt-retention). Exercise revocation
+across resident changes, competing admissions at the last available slot,
+account limits and recovery under bounded memory. Preserve original retries
+and reserved control work. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
+behind these checks and the remaining terminal decision counts.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -26,7 +27,7 @@ including the synchronous-durability latency targets and deployment proofs.
 
 The earlier December 11 target preceded E6. Assess the
 [remaining reviews](#execution-checkpoints) against available capacity,
-the [interrupted append evidence](#interrupted-table-wal-append) and M7's integration
+the [retention evidence](#table-receipt-retention) and M7's integration
 forecast. A completion date depends on recovery feasibility, the Document
 handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
@@ -1175,7 +1176,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | Follow [interrupted append recovery](#interrupted-table-wal-append) with [retention, capacity and decision checks](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | Follow [Table receipt retention](#table-receipt-retention) with [authorization, capacity and decision checks](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1400,8 +1401,8 @@ The checkpoints below belong to one current-v1 cutover.
 
 The [disk recovery account](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
 covers competing owners and process interruption. The [installed schedules](#interrupted-table-wal-append)
-exercise append interruption. Collection and deployment budgets still need
-their own observations.
+exercise append interruption. The [retention checks](#table-receipt-retention)
+cover local collection and name reuse. Deployment budgets remain open.
 
 ##### First checkpoint on local disk
 
@@ -1521,9 +1522,34 @@ covers eight fresh installations and a separate SQL reply-loss run.
   each lost SQL reply with the exact operation and token. Confirm the
   original DELETE retry preserves a reinserted row.
 
-The process-loss result is limited to one local node. Retained coverage
-across collection, capacity under contention, and decision counts for
-other terminal outcomes remain open in [G.1b acceptance](#g1b-acceptance).
+The process-loss result is limited to one local node. The next
+[retention check](#table-receipt-retention) covers collection separately.
+
+##### Table receipt retention
+
+The [reviewed plan](https://github.com/spoke-sh/transit/blob/7e28e36b1f5e71437e0a909f9f7fdaecf6d9bd5c/docs/roadmap/06-streams-queues-and-durable-runtime.md#table-receipt-retention)
+extends [#504](https://github.com/spoke-sh/transit/pull/504) through
+physical collection and retirement. The [local evidence](../history/qualification/verification.md#table-receipt-retention--2026-12-19)
+distinguishes controlled-clock page checks from installed service recovery.
+
+- [x] Compare the [four client directories](../../packages/zig/transit-catalog/src/direct_storage_graph_test.zig)
+  required by the current Table, checkpoint and replay. Prove that
+  [physical collection](../../tests/storage/local/direct_collection.zig)
+  reclaims an orphan while preserving those pages until replacement.
+- [x] Recover the lost insert after a later Catalog bind, archive, checkpoint
+  replacement, trim, collection, rename, DROP and name reuse. In the
+  [signed schedule](../../tests/storage/tables/token_retention.py) verify
+  the retired owner, pinned reads, replacement row and original retry
+  before and after exceeding the host's recovery slots.
+- [x] Block readiness on independently damaged pages and an incomplete
+  acknowledged suffix. Check lookup, history and admission refusal in
+  the [Catalog fixture](../../packages/zig/transit-catalog/src/direct_catalog_test.zig).
+  Restore the original files and recover the same winner. Register the
+  schedule under [SQL-WRITE-02](../../tests/verification/invariants.json).
+
+This closes local coverage and retention for the contested insert.
+[Authorization, capacity and the remaining decision counts](#g1b-acceptance)
+still gate G.1b.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2123,7 +2149,7 @@ and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
   beyond `commit_saved` and assert it fired on the combined action. Retry a
   lost `DELETE` after reinserting the key. The new row must survive and the
   original matched and changed counts must remain unchanged.
-- [ ] **Coverage and retention.** Repeat after a later Catalog append,
+- [x] **[Coverage and retention](#table-receipt-retention).** Repeat after a later Catalog append,
   checkpoint replacement, trim, collection, rename, DROP and name reuse.
   Remove or corrupt one required owner page or WAL suffix. Require no ready
   signal, absence answer, partial history or rival admission. Restore the
@@ -2491,7 +2517,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after interrupted append recovery, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after Table receipt retention, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 

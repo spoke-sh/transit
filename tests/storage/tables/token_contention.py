@@ -49,7 +49,7 @@ def wait_event(root, mark, name, *children):
     raise AssertionError((name, events(root)[mark:]))
 
 
-def frames(root, definition):
+def frames(root, definition, visit=None):
     """Count frames on disk independently of the provider's returned receipts."""
     result = {}
     for path in (root / "native/wal").glob("part-*-*.twal"):
@@ -69,6 +69,8 @@ def frames(root, definition):
                 assert len(body) == size and hashlib.sha256(body).digest()[:8] == header[56:64]
                 assert stream.read(-size % 64) == bytes(-size % 64)
                 assert (partition, lsn) not in result
+                if visit is not None:
+                    visit(partition, lsn, body)
                 result[partition, lsn] = header[5], header[56:64]
                 lsn += 1
     assert result

@@ -9,6 +9,93 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table receipt retention — 2026-12-19
+
+Can a caller lose its original insert to a different owner after WAL trim,
+collection and name reuse? The [signed driver](../../../tests/storage/tables/token_retention.py)
+exercises the [direct token contract](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+on one local disk installation. Its caller saves the request before submission.
+The proxy keeps the successful response for comparison. It never hands the
+receipt to a replacement caller.
+
+### Recovery and collection components
+
+At [`9acd5a6a5`](https://github.com/spoke-sh/transit/commit/9acd5a6a5a9fd1938459f5ccc77546dde0949d9e),
+the following tests ran inside the pinned Nix shell with separate fresh
+Zig caches.
+
+- In `packages/zig/transit-catalog`, `zig build test -Dtest-filter="client token"`
+  passed 16 tests. Three real decisions contributed four directory roots
+  each. The current Table alone reached only the newest four. The
+  [complete walk](../../../packages/zig/transit-catalog/src/direct_storage_graph_test.zig)
+  also reached the checkpoint and intermediate replay pages until the
+  replacement covered all three. With a required receipt page missing,
+  Catalog recovery failed. Lookup, full and pending history and a competing
+  bind all returned `CatalogRecoveryRequired`. Both log tails stayed fixed.
+- `zig build test-local-data-collection -Dlocal-data-collection-filter="client pages"`
+  passed the [physical collection test](../../../tests/storage/local/direct_collection.zig).
+  This test used a controlled clock and separate one-page trees with synthetic
+  values to isolate each retention edge. The first pass reclaimed two
+  allocations, including a known unreachable page. After replacement and
+  trim the second reclaimed 971 allocations. All eight superseded directory
+  pages were gone. The four current pages, three original Table outcomes
+  and the zero logical history floor survived cold recovery. An initial
+  setup error (`NoStorageCandidate`) was corrected by staging the unreachable
+  page inside an explicit storage candidate.
+
+The local logs under `.cache/retention/` were `9acd5a6a5a-catalog-clean.log`
+(SHA-256 `8d33bfd10064ac0563f139f47a2b2fa16c12624bdbbf4c15bbbfa8ea15f6bda0`)
+and `9acd5a6a5a-collection-clean.log` (SHA-256
+`f4527189db5fdba5186a6e09709da974d55cebda997fb291f2018c5f3046f681`).
+
+### Signed service and real reader grace
+
+The `just test::direct-table-service token-retention` run began compiling
+during development. The installed run recorded clean `9acd5a6a5` and both
+binary hashes matched the subsequent contention and interruption runs built
+on that commit. The definition was
+`b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7`.
+The private node used one resident page and the ordinary archive, trim and
+direct collection owners.
+
+A later Catalog bind received account operation ID 5. The missing reply
+belonged to operation 4 at partition 2, exclusive position 7. Recovery
+first read it beyond the checkpoint at 4. The replacement checkpoint
+reached 11 and the persisted trim floor reached 8. Logical history
+remained unlimited. Each collection completed its authorized cuts and
+real reader grace before deletion.
+
+| Observation | Storage epoch | Retained objects | Reclaimed objects | Reclaimed bytes |
+| --- | ---: | ---: | ---: | ---: |
+| After checkpoint replacement and trim | 3 | 135 | 18 | 25,267 |
+| After rename, DROP and name reuse | 6 | 172 | 3,707 | 6,284,737 |
+
+The retired Table still supplied the highest client generation during the
+second sweep. The empty and populated snapshots remained readable. Retrying
+the insert preserved the replacement's different row. On separate stopped
+copies, removing the owners page from the directory, corrupting the token
+page and truncating the final acknowledged frame blocked readiness with
+`MissingDataIndexObject`, `ObjectDigestMismatch` and `WalHistoryMissing`
+respectively. The original files recovered the exact receipt.
+
+A further 65 Tables brought the total to 67 contributing partitions across
+64 recovery slots. After cold startup the caller traversed nine inventory
+pages and checked 70 account operations, including two pending bindings.
+The original insert still matched and affected one row. The competing
+Queue request conflicted and the Queue offset stayed fixed. Exact retries
+left the account charges, history and WAL tails unchanged.
+
+The private node SHA-256 was
+`1818e02c3b2e867498ed59785099ca7c30bda2fd7c08e1e5fce2dbbfd590efe1`.
+The signed caller SHA-256 was
+`65ffc5711d31f6e56ef9d8e20f04f4673ef4431a092452d1f25c58cbdb8c5855`.
+The local record `.cache/retention/installed1.log` had SHA-256
+`94685b6f48be63c705ad7e36d1e85807d3b81643ccee97d4fc683c44f49b7539`.
+All four `token-contention` and eight `append-interruption` cases passed
+and the clean `formal` lane passed. These checks cover local retention for
+a signed insert. They leave live revocation, quota contention, other
+terminal decisions, power loss, distributed ownership and latency unqualified.
+
 ## Interrupted Table WAL append — 2026-12-19
 
 What can a caller conclude if its Table insert loses the connection inside

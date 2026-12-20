@@ -355,6 +355,35 @@ test "direct graph retains Queue scheduling bitmaps and full FIFO keys after col
     }
 }
 
+/// Compare the full recovery walk with an isolated current root. A historical
+/// row or a snapshot cannot stand in for a retained client directory.
+pub fn expectClientRoots(table: *P, generations: []const s.TablePartitionRecord.ClientIndex, replaced: bool) !void {
+    for ([_]bool{ false, true }) |full| {
+        var workspace: Workspace = .{};
+        defer workspace.deinit();
+        if (full) {
+            var batch = try table.log.read(t.allocator, table.root.partition, table.root.next_lsn - 1, 1);
+            defer batch.deinit();
+            try workspace.enqueue(try Graph.fromFrame(t.allocator, batch.frames[0]));
+        } else {
+            try workspace.enqueue(.{ .table_root = .{ .root = table.root, .archive = table.root.archive, .role = .current } });
+        }
+        var at: usize = 0;
+        while (at < workspace.jobs.items.len) : (at += 1) {
+            var work = workspace.jobs.items[at];
+            while (!try Graph.step(t.allocator, &table.index, table.log, &work, &workspace)) {}
+        }
+        for (generations, 1..) |index, i| {
+            try t.expectEqual(i, index.generation);
+            for ([_]s.TreeStore.pages.Reference{ index.tokens, index.operations, index.accounts, index.owners }) |ref| {
+                var name: [96]u8 = undefined;
+                const marked = workspace.marks.contains(try s.TreeStore.key(ref.location, &name));
+                try t.expectEqual(i == generations.len or (full and !replaced), marked);
+            }
+        }
+    }
+}
+
 test "direct graph retains physical and ADD interpretations without receipt or history roots" {
     const Fixture = struct {
         fn acquire(_: *anyopaque) !P.Guard.Fence {
