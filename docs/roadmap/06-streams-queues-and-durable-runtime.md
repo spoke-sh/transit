@@ -8,7 +8,7 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Verify [G.1b decision counts](#g1b-acceptance) after
+**Next delivery:** Verify [G.1b decision counts](#table-decision-counts) after
 [Table token authorization and capacity](#table-token-authorization-and-capacity).
 For each eligible terminal outcome, measure one Table decision and no
 foreground Catalog bind or settlement. Check retries and background recovery
@@ -1176,7 +1176,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | Follow [authorization and capacity](#table-token-authorization-and-capacity) with [decision counts](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [installed contention](https://github.com/spoke-sh/transit/pull/503) and [authorization and capacity](#table-token-authorization-and-capacity) merged | Verify [decision counts](#table-decision-counts), then qualify one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1570,8 +1570,71 @@ covers one fenced Catalog and the signed [token contract](../../contracts/DIRECT
   ordinary pressure. Register the [installed schedules](../../tests/storage/tables/token_capacity.py)
   and negative controls under [SQL-WRITE-02](../../tests/verification/invariants.json).
 
-[Decision counts](#g1b-acceptance) and matching-definition qualification
+[Decision counts](#table-decision-counts) and matching-definition qualification
 still gate G.1b.
+
+##### Table decision counts
+
+**Plan for review after [#507](https://github.com/spoke-sh/transit/pull/507).**
+Can a caller lose the reply, change the same key and recover the original
+outcome without another durable decision? Exercise the
+[direct binding](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+and [SQL admission](../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery)
+on one fenced local Catalog. Keep the current definition, authorization checks,
+publication barriers and synchronous durability.
+
+Record the input, expected rows and expected outcome before each submission.
+For each fully staged, single-partition autocommit statement, count decisions
+by scoped token. Account separately for setup, later writes and recovery controls.
+
+| First submission | Expected evidence | Table decisions | Catalog binds or settlements |
+| --- | --- | ---: | ---: |
+| Insert a new key, update its value or delete an existing key | Each matches and changes one row | 1 each | 0 |
+| Update a row to its current value | One matched, zero changed | 1 | 0 |
+| Update two rows when only one value changes | Two matched, one changed | 1 | 0 |
+| Update or delete a missing key | Zero matched and changed for each | 1 each | 0 |
+| Insert a duplicate primary key | Saved `duplicate_key` rejection, rows intact | 1 | 0 |
+| Invalid input or denial before admission | No receipt, charge or row change | 0 | 0 |
+
+- [ ] **Count durable records.** Extend the [private node](../../tests/storage/local/token_contention_node.zig)
+  and [WAL reader](../../tests/storage/tables/token_contention.py). Reconcile
+  append attempts and returned positions with complete frames after shutdown.
+  Decode the [Table action](../../packages/zig/transit-catalog/src/DirectTableTokens.zig)
+  and [Catalog progress](../../packages/zig/transit-catalog/src/DirectCatalogRecords.zig)
+  using owner types. Distinguish a rejected operation from a checkpoint even
+  when both use `manifest_checkpoint`. Match the binding, account operation
+  ID, data operation and owner position. Fail on missing, duplicate or
+  unexplained records. Report file syncs and immutable puts separately by phase.
+- [ ] **Exercise disk and signed direct callers.** Extend the
+  [disk tests](../../packages/zig/transit-storage/src/table_statement_test.zig)
+  and [installed driver](../../tests/storage/tables/direct_table_service.py).
+  Compare the receipt, original snapshot, current rows, token and ID lookups,
+  every history page and account usage. Require one charge and no pending
+  entry per accepted outcome. Retry before and after restart. Change the
+  fingerprint under the same token and require conflict without another write.
+- [ ] **Verify ordinary and prepared SQL.** Extend the
+  [native sessions](../../tests/interfaces/sql_sessions/native.py) and
+  [reply faults](../../tests/interfaces/sql_sessions/faults.py). Correlate
+  each response with the durable records. Compare SQL `changed` with the
+  owner's `affected` count. Prove the proxy withheld the `commit_table`
+  reply before recovering by original token. Reinsert a deleted key, make a missed
+  predicate match and remove a duplicate before retry. Require the saved
+  identity, counts or rejection and preserve the intervening rows.
+- [ ] **Observe recovery to completion.** Restart the SQL service with a
+  known pending Catalog operation in the same account. Observe a complete
+  [pending scan](../../packages/zig/transit-sql/src/DatabaseRuntime.zig)
+  through its final page and verify the control's bind and settlement. Require zero new
+  Table or Catalog decisions for each terminal token during retry and
+  recovery. Reject missing scan evidence, an omitted fault, a duplicate
+  decision and a spurious settlement in independent negative controls.
+- [ ] **Record the result.** Register both installed schedules under
+  [SQL-WRITE-02](../../tests/verification/invariants.json), run the
+  [G.1b checks](#validation-required-for-review-and-implementation) and
+  retain per-case records, source and definition identities, artifact hashes
+  and failures in [qualification history](../history/qualification/verification.md).
+  If a second decision is necessary, revisit G.1 before G.2. A pass closes
+  only [decision count](#g1b-acceptance). Qualify one matching Transit and
+  SDK definition next, before `TRUNCATE`. Measure latency in G.3.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2184,7 +2247,7 @@ and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
   Check exact totals, original retries, late cancellation, preserved M5
   reservations, peak recovery memory against the configured budget and
   progress of reserved control work under contention.
-- [ ] **Decision count.** For each eligible terminal write observe one Table
+- [ ] **[Decision count](#table-decision-counts).** For each eligible terminal write observe one Table
   WAL decision, zero foreground Catalog bind or settlement appends and zero
   new decisions on retry. Check that background recovery adds no settlement.
   Report physical syncs and immutable publications separately. Repeat the
