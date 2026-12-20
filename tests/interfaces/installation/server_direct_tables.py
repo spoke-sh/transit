@@ -2,6 +2,7 @@
 import ctypes
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ from harness.sql_placement import call as placement
 from interfaces.cli.table_console import atom, records
 from interfaces.installation.server_application_faults import ExistingKey, native, post
 from interfaces.http.serving import compact
+from interfaces.installation.server_direct_history import retained_history
 from interfaces.installation.server_direct_projection import RetainedCut, check_original, segment_row
 from interfaces.sql_sessions.local import Client
 
@@ -35,6 +37,37 @@ class LifecycleFixture(Fixture):
         port, request = signed_direct(self, self.record(), action)
         response = post(port, '/table/v1', request, expected=expected)
         return response['result'] if expected == 200 else response
+
+    def submit(self, label, sql):
+        saved = self.root / f'{label}-token.json'
+        with saved.open('x') as output:
+            json.dump(list(os.urandom(16)), output)
+        token = json.loads(saved.read_text())
+
+        def settle(action):
+            client = Client(self.console_config(), self.record()['definition']).open()
+            try:
+                operation = client.terminal(client.call(action)['operation'])
+            except (ConnectionError, TimeoutError, HTTPException):
+                client.http.close()
+                raise
+            client.close()
+            return operation
+
+        try:
+            operation = settle(dict(execute=dict(sql=sql, token=token)))
+        except (ConnectionError, TimeoutError, HTTPException):
+            # Do not submit again, even if the admission response was lost.
+            operation = settle(dict(status=dict(token=token)))
+        assert operation['token'] == token
+        return saved, operation
+
+    def reopen(self, *, flush=False, compact=False, archive=False, work_frames=1):
+        self.config['storage'] = dict(maintenance=dict(flush=dict(enabled=flush), compact=compact,
+                                                      archive=dict(enabled=archive, work_frames=work_frames)))
+        self.path.write_text(json.dumps(self.config))
+        self.start()
+        self.ready(timeout=300)
 
 
 def signed_direct(fixture, record, action):
@@ -376,6 +409,26 @@ def run(cli, node, host, board, gateway):
             shutil.rmtree(fixture.root)
         else:
             print(f'Failed direct installed SQL evidence retained at {fixture.root}', flush=True)
+
+    installed_case(cli, node, host, retained_history)
+
+
+def installed_case(cli, node, host, case):
+    fixture = LifecycleFixture(cli, node, host)
+    fixture.config['sql'].update(command_ms=120000, request_timeout_ms=30000)
+    success = False
+    print(f'{case.__name__} installation: {fixture.root}', flush=True)
+    try:
+        fixture.reopen()
+        case(fixture)
+        fixture.stop()
+        success = True
+    finally:
+        fixture.cleanup()
+        if success:
+            shutil.rmtree(fixture.root)
+        else:
+            print(f'Failed {case.__name__} evidence retained at {fixture.root}', flush=True)
 
 
 if __name__ == '__main__':
