@@ -8,12 +8,12 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Prove [G.1b authorization and capacity](#table-token-authorization-and-capacity)
-after [Table receipt retention](#table-receipt-retention). Exercise revocation
-across resident changes, competing admissions at the last available slot,
-account limits and recovery under bounded memory. Preserve original retries
-and reserved control work. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
-behind these checks and the remaining terminal decision counts.
+**Next delivery:** Verify [G.1b decision counts](#g1b-acceptance) after
+[Table token authorization and capacity](#table-token-authorization-and-capacity).
+For each eligible terminal outcome, measure one Table decision and no
+foreground Catalog bind or settlement. Check retries and background recovery
+separately. Finish matching-definition qualification before
+[G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -27,7 +27,7 @@ including the synchronous-durability latency targets and deployment proofs.
 
 The earlier December 11 target preceded E6. Assess the
 [remaining reviews](#execution-checkpoints) against available capacity,
-the [retention evidence](#table-receipt-retention) and M7's integration
+the [capacity evidence](#table-token-authorization-and-capacity) and M7's integration
 forecast. A completion date depends on recovery feasibility, the Document
 handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
@@ -1176,7 +1176,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | Follow [Table receipt retention](#table-receipt-retention) with [authorization, capacity and decision checks](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) and [installed contention](https://github.com/spoke-sh/transit/pull/503) merged | Follow [authorization and capacity](#table-token-authorization-and-capacity) with [decision counts](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1402,7 +1402,8 @@ The checkpoints below belong to one current-v1 cutover.
 The [disk recovery account](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
 covers competing owners and process interruption. The [installed schedules](#interrupted-table-wal-append)
 exercise append interruption. The [retention checks](#table-receipt-retention)
-cover local collection and name reuse. Deployment budgets remain open.
+cover local collection and name reuse. The [capacity checks](#table-token-authorization-and-capacity)
+exercise local admission and recovery budgets. Decision counts remain open.
 
 ##### First checkpoint on local disk
 
@@ -1436,7 +1437,7 @@ cover local collection and name reuse. Deployment budgets remain open.
   [DirectStorageGraph](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig)
   until the replacement is durable. Traverse stable owner identities even
   after rename or DROP.
-- [ ] **Serialize admission across routes.** Reuse
+- [x] **[Serialize admission across routes](#table-token-authorization-and-capacity).** Reuse
   [LocalTableHost](../../apps/transit-node/LocalTableHost.zig)'s exclusive
   directory lock for the combined action and every competing Catalog bind.
   Acquire it after staging and before selecting a resident. Recheck the
@@ -1547,91 +1548,30 @@ distinguishes controlled-clock page checks from installed service recovery.
   Restore the original files and recover the same winner. Register the
   schedule under [SQL-WRITE-02](../../tests/verification/invariants.json).
 
-This closes local coverage and retention for the contested insert.
-[Authorization, capacity and the remaining decision counts](#g1b-acceptance)
-still gate G.1b.
-
 ##### Table token authorization and capacity
 
-An authorized caller must be able to recover the original write at capacity.
-Revocation must prevent disclosure without undoing accepted work. After
-[#505](https://github.com/spoke-sh/transit/pull/505), the remaining gap is
-proof on one local disk node. The [Catalog tests](../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
-exercise limits in memory. The [installed race](#installed-token-contention)
-uses one token and changes rights between calls.
-Keep the [current token contract](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
-and existing deployment limits.
+The [reviewed plan](https://github.com/spoke-sh/transit/blob/4717c5107c1d5e5769f91fae57bc126e2e6c67af/docs/roadmap/06-streams-queues-and-durable-runtime.md#table-token-authorization-and-capacity)
+extends [#505](https://github.com/spoke-sh/transit/pull/505). The
+[local evidence](../history/qualification/verification.md#table-token-authorization-and-capacity--2026-12-20)
+covers one fenced Catalog and the signed [token contract](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings).
 
-Implement in the following commit order. Pair any necessary owner fix with
-the failing case that demonstrates it.
+- [x] Compare the winner and charges in two ordinary residents and a warmed
+  control resident after the Table generation changes at a fixed Catalog
+  position. Revoke CONNECT and the original Table right separately before
+  execution and after buffering. Restore access and recover one original
+  write through the [signed caller](../../tests/catalog/tables/direct_token_contention.zig).
+- [x] Race distinct accounts for the last Catalog slot in both Table and
+  Queue orders. Verify exact retries, conflicts and isolated operations,
+  byte and pending limits. Preserve transaction reservations through
+  restart and terminal cancellation refusal. Release them once on settlement.
+- [x] Measure cold recovery and resident reconciliation with one and 67
+  contributing partitions. Refuse startup when recovery cannot allocate.
+  Recover the same files and finish reserved transaction inspection under
+  ordinary pressure. Register the [installed schedules](../../tests/storage/tables/token_capacity.py)
+  and negative controls under [SQL-WRITE-02](../../tests/verification/invariants.json).
 
-- [ ] **Observe admission across residents.** Extend the [signed caller](../../tests/catalog/tables/direct_token_contention.zig)
-  to save both accounts' staged requests, expected IDs, effects and charges
-  before submission. Extend the [test node](../../tests/storage/local/token_contention_node.zig)
-  to record the actual pool, slot, Catalog log position and token generation.
-  Warm ordinary and control residents, commit a Table insert, then force a
-  different ordinary slot and a warmed control slot to read the refreshed
-  directory. Require the same winner and usage at the new generation with
-  unchanged Catalog `root.next_lsn`. Use a transaction inspection for control
-  traffic and check its resident's directory in the probe. Token lookup uses
-  ordinary admission. Fail if a required switch or barrier never occurs.
-- [ ] **Revoke at both boundaries.** Exercise CONNECT and the original Table
-  right separately through native policy changes. Revoke after staging but
-  before execution. Expect denial. Restore access and verify token absence,
-  unchanged charges and rows, and no gap in account IDs. In a fresh case
-  revoke after materialization and before [final authorization](../../apps/transit-node/LocalTableService.zig).
-  Use the [policy fixture](../../apps/transit-node/local_catalog_policy_test.zig)
-  for JSON and typed outputs. On the signed path pause inside the test node
-  and change native policy independently of the held directory lock. Require
-  denial without exposing buffered receipts, rows or counts. Check retries,
-  token and ID lookups and history pages containing the protected operation.
-  Restore access and recover the original receipt with exactly one row
-  change, including after restart.
-- [ ] **Race the last Catalog slot.** Set `table.client_token_quota` to the
-  seeded total plus one. Stage distinct keys in different accounts and race
-  Table `commit_table` against Queue `bind` in both orders. Observe the rival
-  blocked on the admission fence and drop the winner's reply. Require one
-  acceptance, one charge and `StorageQuota` for the loser with no ID or
-  effect. A Queue winner stays pending until its original enqueue settles.
-  Verify the exact retry at capacity and `Conflict` for a changed fingerprint
-  before and after cold recovery.
-- [ ] **Isolate each account limit.** Fix limits on first acceptance. Fill
-  operations and reserved bytes to exact fit in separate runs with headroom
-  elsewhere. Refuse the next binding while original retries and writes from
-  another account still succeed.
-  At full pending capacity refuse a new split binding, accept a terminal
-  Table write and show that settling the split work frees only the pending
-  slot. Reject late cancellation without changing the terminal receipt,
-  revision or charges. Carry an open M5 transaction
-  through refusal and restart. Compare every [reservation counter](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
-  and release it exactly once through normal transaction settlement.
-- [ ] **Measure recovery and prove control progress.** Repeat cold startup
-  and reconciliation with one contributing partition and with the
-  [retention fixture's 67 partitions](../../tests/storage/tables/token_retention.py)
-  across 64 recovery slots. Record live and peak bytes against the same configured
-  [allocation limits](../handbook/internals/storage-runtime.md#local-direct-storage-allocation-ledger),
-  including startup admission, resident budgets and the shared total.
-  Force recovery allocation refusal, withhold readiness and absence answers,
-  then reopen the same files with the original budget and verify the winner.
-  Separately [hold ordinary responses](../../tests/storage/tables/direct_table_maintenance.py)
-  after dispatch releases the lock. Show an ordinary request is refused and
-  reserved transaction inspection finishes within its deadline before
-  releasing pressure. Verify request memory returns to baseline after cleanup.
-- [ ] **Register and qualify the schedules.** Compare the saved expectations
-  with Table rows, Queue offsets, token and ID lookups, all history and
-  pending pages, per-account usage and the Catalog total. Add negative
-  controls for stale generations, missing revocations, leaked charges,
-  unobserved pressure and stalled control work. Wire the proposed
-  `just test::direct-table-service token-capacity` into the [default suite](../../tasks/test.just)
-  and [SQL-WRITE-02](../../tests/verification/invariants.json). Rerun
-  `authorization`, `token-contention`, `append-interruption`, `token-retention`,
-  `just test direct-table-maintenance` and the [G.1b validation matrix](#validation-required-for-review-and-implementation).
-  Record component and installed results separately against the tested commit.
-
-Close [authorization and capacity](#g1b-acceptance) only with all schedules
-observed. Review the shared admission fence against that evidence. The
-remaining decision counts and matching-definition qualification still gate
-G.1b before [G.2 and G.3](#g2-and-g3-complete-table-commands-and-measure-latency).
+[Decision counts](#g1b-acceptance) and matching-definition qualification
+still gate G.1b.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2236,11 +2176,11 @@ and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
   Remove or corrupt one required owner page or WAL suffix. Require no ready
   signal, absence answer, partial history or rival admission. Restore the
   evidence and recover the same winner with more owners than resident slots.
-- [ ] **[Authorization and capacity](#table-token-authorization-and-capacity).**
+- [x] **[Authorization and capacity](#table-token-authorization-and-capacity).**
   Switch control and data residents without moving the Catalog log.
-  Revoke before execution and again after
-  buffering to test disclosure. Race the final Catalog slot across accounts
-  and exhaust account operations, bytes and pending capacity separately.
+  Revoke before execution and again after buffering to test disclosure.
+  Race the final Catalog slot across accounts and exhaust account
+  operations, bytes and pending capacity separately.
   Check exact totals, original retries, late cancellation, preserved M5
   reservations, peak recovery memory against the configured budget and
   progress of reserved control work under contention.
@@ -2600,7 +2540,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after Table receipt retention, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after authorization and capacity, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 
