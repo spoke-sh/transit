@@ -1,15 +1,18 @@
 """Fault selection and joined HTTP handler cleanup preserve real proof failures."""
 import base64
 from dataclasses import replace
+import hashlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import Mock, call, patch
 
 from storage.tables import append_interruption as interruption
 from storage.tables import token_capacity as capacity
@@ -83,6 +86,44 @@ class TokenCapacityEvidence(unittest.TestCase):
 
 
 class TokenRetentionEvidence(unittest.TestCase):
+    def test_trim_does_not_stop_an_unpublished_checkpoint(self):
+        definition = bytes(32)
+
+        def frame(lsn, complete):
+            current = dict(partition=2, next_lsn=lsn + 1, history_floor=0, archive=dict(through=2),
+                           recovery=dict(next_lsn=3) if complete else None,
+                           maintenance=dict(archive_target=None if complete else dict(through_lsn=2)))
+            data = json.dumps(dict(root=current)).encode()
+            body = b"TACCEPT1" + definition + struct.pack("<I", len(data)) + data
+            header = bytearray(128)
+            header[:5] = b"TWAL\x01"
+            struct.pack_into("<HQ", header, 6, 128, 2)
+            struct.pack_into("<Q", header, 32, lsn)
+            struct.pack_into("<I", header, 48, len(body))
+            header[56:64] = hashlib.sha256(body).digest()[:8]
+            return header + body + bytes(-len(body) % 64)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            wal = root / "native/wal"
+            wal.mkdir(parents=True)
+            segment = wal / "part-2-2.twal"
+            segment.write_bytes(frame(2, False) + frame(3, True))
+            with patch.object(retention, "wal", return_value=(2, 3, 2)):
+                with self.assertRaises(AssertionError):
+                    retention.table_roots(root, definition.hex())
+
+            # The physical completion frame is already visible, but the first
+            # metadata poll still names the earlier, unfinished root.
+            reopen = Mock()
+            reopen.return_value.poll.return_value = None
+            metadata = [(0, 2, 0), (2, 3, 2)] + [(2, 4, 2)] * 3
+            with patch.object(retention, "wal", side_effect=metadata), patch.object(retention.time, "sleep") as wait:
+                current = retention.archive(root, definition.hex(), reopen)
+                self.assertEqual(current["next_lsn"], 4)
+                self.assertEqual(reopen.call_args_list, [call("archive"), call()])
+                wait.assert_called_once()
+
     def test_replacement_requires_trim_and_a_completed_sweep(self):
         current = dict(history_floor=0, next_lsn=12, archive=dict(through=9),
                        recovery=dict(next_lsn=10), maintenance=dict(archive_target=None))

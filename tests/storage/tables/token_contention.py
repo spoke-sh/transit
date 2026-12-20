@@ -54,7 +54,7 @@ def wait_event(root, mark, name, *children):
     raise AssertionError((name, events(root)[mark:]))
 
 
-def frames(root, definition, visit=None):
+def frames(root, definition, visit=None, *, published=None):
     """Count frames on disk independently of the provider's returned receipts."""
     result = {}
     for path in (root / "native/wal").glob("part-*-*.twal"):
@@ -62,8 +62,12 @@ def frames(root, definition, visit=None):
         partition, lsn = int(partition), int(first)
         if partition == 0:  # Native grants and bootstrap have their own WAL.
             continue
+        # A live archive reader supplies one (partition, exclusive tail)
+        # from published metadata. Never read a concurrently appended suffix.
+        if published is not None and (partition != published[0] or lsn >= published[1]):
+            continue
         with path.open("rb") as stream:
-            while header := stream.read(128):
+            while (published is None or lsn < published[1]) and (header := stream.read(128)):
                 assert len(header) == 128 and header[:5] == b"TWAL\x01"
                 assert header[64:96].hex() == definition
                 assert struct.unpack_from("<HQ", header, 6) == (128, partition)
