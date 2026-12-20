@@ -54,21 +54,31 @@ const Authority = struct {
         return true;
     }
 };
+const Token = g.catalog.DirectClientToken;
+
+// Autocommit INSERT admits the token and decides the write in the same call.
+// Both fault schedules must intercept that call, leaving lookup available.
+fn insertBinding(invocation: *g.wire.LocalEndpoint.Invocation) !?*const Token.Binding {
+    if (!invocation.isRequest(w.Request)) return null;
+    const request = try invocation.requestPtr(w.Request);
+    if (request.action != .client_token or request.action.client_token != .commit_table) return null;
+    const binding = &request.action.client_token.commit_table;
+    if (binding.intent != .table or binding.intent.table.binding.action != .insert) return null;
+    return binding;
+}
+
 const LostReply = struct {
     endpoint: g.wire.LocalEndpoint,
-    lost: bool = false,
+    lost: ?Token.Binding = null,
     commits: usize = 0,
     fn invoke(raw: *anyopaque, invocation: *g.wire.LocalEndpoint.Invocation) !void {
         const self: *@This() = @ptrCast(@alignCast(raw));
-        const committing = if (invocation.isRequest(w.Request)) blk: {
-            const request = try invocation.requestPtr(w.Request);
-            break :blk request.action == .commit_saved and request.action.commit_saved.binding.action == .insert;
-        } else false;
+        const binding = try insertBinding(invocation);
         try self.endpoint.invoke(self.endpoint.context, invocation);
-        if (committing) {
+        if (binding) |original| {
             self.commits += 1;
-            if (!self.lost) {
-                self.lost = true;
+            if (self.lost == null) {
+                self.lost = original.*;
                 return error.TestLostReply;
             }
         }
@@ -80,9 +90,14 @@ const LostReply = struct {
         session.wire.local = .{ .context = &proxy, .invoke = invoke };
         defer session.wire.local = context.endpoint;
         if (write(session, "INSERT INTO items VALUES (7)")) |_| return error.LostReplyDidNotFail else |err| try require(err == error.TestLostReply);
-        const original = session.operation orelse return error.MissingOriginalOperation;
-        try require(proxy.lost and proxy.commits == 1);
+        const lost = proxy.lost orelse return error.MissingOriginalOperation;
+        try require(proxy.commits == 1 and session.operation == null);
         session.wire.local = context.endpoint;
+        // Losing the admission reply also loses the operation ID. Recover it
+        // from the request's original token before inspecting SQL status.
+        const receipt = try Token.lookup(session.table, lost.key) orelse return error.MissingOriginalOperation;
+        try require(std.meta.eql(receipt.binding, lost));
+        const original = receipt.operation_id;
         const result = try context.runtime.status(session.allocator, &session.observer, &session.table, session.namespace, original);
         try require(result.phase == .terminal and result.outcome == .applied and result.matched == 1 and result.changed == 1 and result.identity.id == original);
         // Resolve bookkeeping with the ordinary owner using its frozen original
@@ -179,12 +194,9 @@ const Fault = struct {
     injected: bool = false,
     fn invoke(raw: *anyopaque, invocation: *g.wire.LocalEndpoint.Invocation) !void {
         const self: *@This() = @ptrCast(@alignCast(raw));
-        if (self.mode == .timeout and invocation.isRequest(w.Request)) {
-            const request = try invocation.requestPtr(w.Request);
-            if (request.action == .commit_saved) {
-                self.injected = true;
-                return error.AuthorityTimeout;
-            }
+        if (self.mode == .timeout and try insertBinding(invocation) != null) {
+            self.injected = true;
+            return error.AuthorityTimeout;
         }
         try self.endpoint.invoke(self.endpoint.context, invocation);
         if (!invocation.isRequest(w.Request) or self.injected) return;
