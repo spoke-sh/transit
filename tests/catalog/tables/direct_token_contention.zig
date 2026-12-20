@@ -49,6 +49,7 @@ fn tableName(owner: u8) []const u8 {
 }
 
 fn prepare(self: Self, owner: u8, namespace: u8, ordinal: u8, id: u64) !T.Binding {
+    if (owner != 'q') return self.prepareTable(tableName(owner), namespace, ordinal, id, owner);
     const a = self.init.gpa;
     const identity: p.DataLifecycle.Operation = .{ .scope = self.client.connection.scope, .principal = self.client.connection.principal, .operation = id };
     const token = self.key(namespace, ordinal);
@@ -56,14 +57,6 @@ fn prepare(self: Self, owner: u8, namespace: u8, ordinal: u8, id: u64) !T.Bindin
     // data-operation identity and the selected basis.
     var fingerprint: [32]u8 = @splat(ordinal);
     fingerprint[0] = owner;
-    if (owner != 'q') {
-        var sql: [128]u8 = undefined;
-        var prepared = try c.DirectTablePreparedDml.prepare(a, self.client, 1, try std.fmt.bufPrint(&sql, "INSERT INTO {s} (k) VALUES ($1)", .{tableName(owner)}), .transit, null);
-        defer prepared.deinit();
-        var intent = try prepared.bind(a, self.client, id, &.{.{ .signed = ordinal }}, .point, null);
-        defer intent.deinit();
-        return .{ .key = token, .fingerprint = fingerprint, .intent = .{ .table = try intent.stage(self.client, 1) } };
-    }
     const lookup = try self.client.call(.{ .log_lookup = .{ .namespace = 1, .name = "token_work" } });
     defer lookup.deinit();
     const source = lookup.value.result.log_lookup.?;
@@ -85,6 +78,19 @@ fn prepare(self: Self, owner: u8, namespace: u8, ordinal: u8, id: u64) !T.Bindin
     defer work.deinit();
     const frozen = try work.stage(self.client, token.account);
     return .{ .key = token, .fingerprint = fingerprint, .intent = .{ .workload = frozen }, .budget = .{ .bytes = try frozen.reservationBytes() } };
+}
+
+fn prepareTable(self: Self, target: []const u8, namespace: u8, ordinal: u8, id: u64, owner: u8) !T.Binding {
+    const a = self.init.gpa;
+    const token = self.key(namespace, ordinal);
+    var fingerprint: [32]u8 = @splat(ordinal);
+    fingerprint[0] = owner;
+    var sql: [128]u8 = undefined;
+    var prepared = try c.DirectTablePreparedDml.prepare(a, self.client, 1, try std.fmt.bufPrint(&sql, "INSERT INTO {s} (k) VALUES ($1)", .{target}), .transit, null);
+    defer prepared.deinit();
+    var intent = try prepared.bind(a, self.client, id, &.{.{ .signed = ordinal }}, .point, null);
+    defer intent.deinit();
+    return .{ .key = token, .fingerprint = fingerprint, .intent = .{ .table = try intent.stage(self.client, 1) } };
 }
 
 fn submit(client: Client, binding: T.Binding) !T.Receipt {
@@ -189,6 +195,10 @@ fn effects(self: Self, saved: *const Saved, accepted: bool, settled: bool) !void
             try t.expectEqual(720001, row.row().identity.operation);
         }
     }
+    try self.queueEffects(saved, settled);
+}
+
+fn queueEffects(self: Self, saved: *const Saved, settled: bool) !void {
     const target = saved.seeds[0].intent.workload.binding.target();
     const observed = try self.client.call(.{ .queue = .{ .observe = target } });
     defer observed.deinit();
@@ -267,10 +277,159 @@ fn isPending(binding: T.Binding, settled: bool) bool {
     return binding.intent == .workload and ordinal != 2 and !(ordinal == 4 and settled);
 }
 
+// Each additional Table contributes a decision. Sequential object IDs force
+// a collision in the host's 64 recovery slots even with the seed Tables absent.
+const additional = 65;
+const Growth = struct { bindings: [additional]T.Binding, positions: [additional]p.DataLifecycle.Position };
+
+fn growOwners(self: Self, tables: *Prepared) !void {
+    const extra = try self.init.arena.allocator().create(Growth);
+    for (0..additional) |i| {
+        var sql: [128]u8 = undefined;
+        var name: [48]u8 = undefined;
+        const target = try std.fmt.bufPrint(&name, "retained_{d}", .{i});
+        try tables.ddl(try std.fmt.bufPrint(&sql, "CREATE TABLE {s} (k BIGINT PRIMARY KEY)", .{target}), 760000 + i, 10000 + i);
+        const binding = try self.prepareTable(target, account, @intCast(6 + i), 770000 + i, 'r');
+        const receipt = try submit(self.client, binding);
+        try t.expectEqual(6 + i, receipt.operation_id);
+        try t.expectEqualDeep(binding, receipt.binding);
+        try t.expectEqual(1, receipt.table_result.?.committed.affected);
+        extra.bindings[i] = binding;
+        extra.positions[i] = receipt.position;
+    }
+    try self.write("owners.json", extra.*);
+}
+
+fn checkOwners(self: Self, extra: *const Growth) !void {
+    var after: ?u64 = null;
+    var seen: usize = 0;
+    var pages: usize = 0;
+    while (true) {
+        const response = try self.client.call(.{ .list = .{ .namespace = 1, .after = after } });
+        defer response.deinit();
+        const page = response.value.result.list;
+        pages += 1;
+        for (page.entries) |slot| {
+            const entry = slot orelse break;
+            const id = entry.interpretation.object.object;
+            if (id < 10000) continue;
+            try t.expectEqual(10000 + seen, id);
+            try t.expect(seen < additional);
+            const state = (try T.lookup(self.client, extra.bindings[seen].key)).?;
+            try t.expectEqualDeep(extra.positions[seen], state.position);
+            try t.expectEqualDeep(state.position, state.table_result.?.committed.position);
+            try t.expectEqual(1, state.table_result.?.committed.live_rows);
+            try t.expectEqualDeep(entry.interpretation.object, state.binding.intent.table.binding.target);
+            seen += 1;
+        }
+        after = page.next orelse break;
+        try t.expect(pages <= additional);
+    }
+    try t.expectEqual(additional, seen);
+    try t.expect(pages > 1);
+    try self.write("inventory.json", .{ .pages = pages, .seen = seen });
+}
+
+fn checkPin(self: Self, snapshot: Snapshot, populated: bool) !void {
+    var reader = try c.DirectTableReader.open(self.init.gpa, self.client, snapshot);
+    defer reader.deinit();
+    var seen: usize = 0;
+    while (try reader.next(self.client, .{})) |value| {
+        var page = value;
+        defer page.deinit();
+        for (page.rows[0..page.count]) |slot| {
+            const row = slot.?.row();
+            try t.expectEqual(@as(i128, 4), row.cells[0].value.atom.signed);
+            try t.expectEqual(720001, row.identity.operation);
+            seen += 1;
+        }
+    }
+    try t.expectEqual(@as(usize, @intFromBool(populated)), seen);
+}
+
+fn checkName(self: Self, name: []const u8, object: ?u64) !void {
+    const lookup = try self.client.call(.{ .lookup = .{ .namespace = 1, .name = name } });
+    defer lookup.deinit();
+    const current = lookup.value.result.lookup orelse return t.expect(object == null);
+    try t.expect(object != null);
+    try t.expectEqual(object.?, current.interpretation.interpretation.object.object);
+    const response = try self.client.call(.{ .observe = .{ .namespace = 1, .interpretation = current.interpretation.interpretation, .rows = .{} } });
+    defer response.deinit();
+    const page = response.value.result.observation.page.?;
+    try t.expect(!page.more and page.rows.len == 1);
+    const a = self.init.arena.allocator();
+    var schema = try c.fuze.TableSchema.decode(a, try current.schema.decode(a, c.fuze.TableSchema.max_bytes));
+    defer schema.deinit();
+    var row = try c.fuze.TableRow.decode(a, schema.schema, try page.rows[0].decode(a, c.fuze.TableRow.max_bytes));
+    defer row.deinit();
+    const replacement = object.? == 903;
+    try t.expectEqual(@as(i128, if (replacement) 99 else 4), row.row().cells[0].value.atom.signed);
+    try t.expectEqual(@as(u64, if (replacement) 750005 else 720001), row.row().identity.operation);
+}
+
+fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
+    const client = self.client;
+    var tables: Prepared = .{ .allocator = self.init.gpa, .client = client };
+    if (std.mem.eql(u8, action, "later")) {
+        const later = try self.prepare('q', account, 5, 750001);
+        try self.write("later.json", later);
+        const receipt = try submit(client, later);
+        try t.expectEqualDeep(later, receipt.binding);
+        try t.expectEqual(5, receipt.operation_id);
+        try t.expect(receipt.table_result == null);
+    } else if (std.mem.eql(u8, action, "pin")) {
+        const lookup = try client.call(.{ .lookup = .{ .namespace = 1, .name = "race_a" } });
+        defer lookup.deinit();
+        const object = saved.snapshots[0].object;
+        const pin = try client.call(.{ .pin = .{ .object = object, .owner = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 750002 }, .expected = lookup.value.result.lookup.?.position } });
+        defer pin.deinit();
+        try self.write("populated.json", Snapshot{ .object = object, .handle = pin.value.result.pin });
+    } else if (std.mem.eql(u8, action, "rename")) {
+        try tables.ddl("ALTER TABLE race_a RENAME TO retired_a", 750003, null);
+    } else if (std.mem.eql(u8, action, "drop")) {
+        try tables.ddl("DROP TABLE retired_a", 750004, null);
+    } else if (std.mem.eql(u8, action, "reuse")) {
+        try tables.ddl("CREATE TABLE race_a (k BIGINT PRIMARY KEY)", 750006, 903);
+        const work = try self.prepare('a', account, 99, 750005);
+        const response = try client.call(.{ .commit_saved = work.intent.table });
+        defer response.deinit();
+        try t.expect(response.value.result.rows == .committed);
+        try t.expect(try T.lookup(client, work.key) == null);
+    } else if (std.mem.eql(u8, action, "owners")) {
+        try self.growOwners(&tables);
+    } else if (std.mem.eql(u8, action, "retry")) {
+        const receipt = try self.discover(saved);
+        try t.expectError(error.Conflict, submit(client, saved.rival));
+        try t.expectEqualDeep(receipt, try submit(client, saved.winner));
+    } else if (std.mem.startsWith(u8, action, "check-")) {
+        const stage = std.meta.stringToEnum(enum { suffix, maintained, renamed, dropped, reused, grown }, action[6..]) orelse return error.UnknownRetentionStage;
+        const receipt = try self.discover(saved);
+        try self.write("observed.json", receipt);
+        try t.expectEqualDeep(try self.read([3]T.Progress, "prior.json"), try self.prior());
+        const inputs = saved.seeds ++ [2]T.Binding{ saved.winner, try self.read(T.Binding, "later.json") };
+        if (stage == .grown) {
+            const extra = try self.read(Growth, "owners.json");
+            try self.checkOwners(&extra);
+            const all = inputs ++ extra.bindings;
+            try self.history(&all, false);
+        } else try self.history(&inputs, false);
+        try self.checkPin(saved.snapshots[0], false);
+        if (stage != .suffix) try self.checkPin(try self.read(Snapshot, "populated.json"), true);
+        try self.checkName("race_a", switch (stage) {
+            .suffix, .maintained => 900,
+            .renamed, .dropped => null,
+            .reused, .grown => 903,
+        });
+        try self.checkName("retired_a", if (stage == .renamed) 900 else null);
+        try self.queueEffects(saved, false);
+    } else return error.UnknownRetentionPhase;
+}
+
 pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anytype, dir: std.Io.Dir, phase: []const u8) !void {
     const self: Self = .{ .init = init, .client = client, .dir = dir };
     if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6]);
     const saved = try self.read(Saved, "inputs.json");
+    if (std.mem.startsWith(u8, phase, "retain-")) return self.retention(&saved, phase[7..]);
     const first = saved.winner;
     if (std.mem.eql(u8, phase, "checkpoint")) {
         try t.expectEqualDeep(try self.read([3]T.Progress, "prior.json"), try self.prior());
