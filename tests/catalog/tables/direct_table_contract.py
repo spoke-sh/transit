@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 import jsonschema
+from catalog.tables import table_schema
 from interfaces.http.serving import Key
 
 root = ROOT
@@ -744,6 +745,63 @@ token_digest = hashlib.sha256(b"transit.catalog.client-token.v1\0" +
     struct.pack("<4Q", 42, 3, 2**64 - 1, 4) + bytes([11] * 32) + bytes([12] * 16)).digest()
 persist(root / "packages/zig/transit-catalog/src/fixtures/direct-client-token-v1.json",
         (json.dumps({"request": token_request, "public_key": public_key, "key_digest": list(token_digest)}, ensure_ascii=False, indent=2) + "\n").encode())
+
+# The split DROP above cannot supply the row bytes for a combined INSERT.
+# Build its declaration and complete saved intent from the independent oracle.
+def combined_insert():
+    connection = request_input["connection"]
+    sample = table_schema.fixtures(row_origin=connection["principal"] + 1)
+    schema_bytes = bytes.fromhex(sample["schema_hex"])
+    props = canonical(dict(namespace=1, authorization=11, name=dict(len=6, bytes=list(b"events" + bytes(57)))))
+    declaration = (b"TDECL001" + bytes.fromhex(definition) +
+                   struct.pack("<7QII", 42, 3, 2**64 - 1, 1, 7, 2, 0, len(props), len(schema_bytes)) +
+                   props + schema_bytes)
+
+    def content(data):
+        return dict(bytes=len(data), sha256=list(hashlib.sha256(data).digest()))
+
+    def binary(data):
+        return dict(base64=base64.b64encode(data).decode())
+
+    expected = dict(object=target, revision=2, digest=content(declaration)["sha256"])
+    stored = dict(kind="table", interpretation=expected, content=content(declaration),
+                  schema_fingerprint=list(bytes.fromhex(sample["fingerprint"])), retired=False)
+    payload = dict(interpretation=stored, schema=binary(schema_bytes),
+                   changes=[dict(insert=binary(bytes.fromhex(sample["row_hex"])))], ingestion="point")
+    operation = dict(scope=target["scope"], principal=connection["principal"], operation=12)
+    intent = hashlib.sha256(b"transit.table.direct.rows.v1\0" + canonical(payload)).digest()
+    data = dict(definition=definition, identity=operation, target=target, action="insert",
+                expected_definition=expected, expected_data=None, intent=list(intent), prerequisite=None)
+    saved = dict(definition=definition, connection=connection, work=dict(rows=dict(binding=data, **payload)))
+    saved_validator.validate(saved)
+    encoded = b"TDI1" + bytes.fromhex(definition) + canonical(saved)
+    reference = dict(definition=definition, connection=connection, namespace=1, binding=data, content=content(encoded))
+    proposed = dict(key=token_key, fingerprint=content(encoded)["sha256"], intent=dict(table=reference),
+                    budget=token_binding["budget"])
+    envelope = dict(request_input, nonce=[23] * 16, action=dict(client_token=dict(commit_table=proposed)))
+    context = hashlib.sha256(b"transit.table.direct.request.v1\0" + canonical(envelope)).digest()
+    subject = dict(claim, context=list(context))
+    with tempfile.TemporaryDirectory(prefix="transit-combined-insert-") as directory:
+        key = Key(Path(directory), "public-test-key", 9)
+        signature = key.sign(hashlib.sha256(b"transit.authorization.subject.v1\0" + canonical(subject)).digest())
+    signed = dict(envelope, proof=dict(claim=subject, signature=signature))
+    validator.validate(signed)
+    for path in ((), ("key",), ("intent", "table"), ("intent", "table", "binding")):
+        for foreign in (None, "00" * 32):
+            invalid = copy.deepcopy(signed)
+            obj = invalid["action"]["client_token"]["commit_table"] if path else invalid
+            for field in path:
+                obj = obj[field]
+            if foreign is None:
+                del obj["definition"]
+            else:
+                obj["definition"] = foreign
+            assert not validator.is_valid(invalid), path
+    return dict(request=signed, public_key=public_key, key_digest=list(token_digest), saved=binary(encoded))
+
+
+persist(root / "packages/zig/transit-catalog/src/fixtures/direct-commit-table-v1.json",
+        (json.dumps(combined_insert(), indent=2) + "\n").encode())
 
 # Service and invocation progress are independent signed request conditions.
 fence = dict(key=token_key, revision=dict(partition=1, next_lsn=3))
