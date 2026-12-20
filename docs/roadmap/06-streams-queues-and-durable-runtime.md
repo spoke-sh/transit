@@ -8,10 +8,10 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Finish [G.1b qualification](#g1b-acceptance) for the
-[single-decision Table path](#g1b-commit-eligible-table-work-in-one-wal-decision).
-Keep mixed-owner recovery, contention and installed evidence distinct before
-extending the receipt to [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
+**Next delivery:** Complete the [G.1b process loss checks](#g1b-acceptance)
+for an interrupted WAL append. Require reconciliation before a caller can
+accept a rival or report absence. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
+behind the remaining receipt and retention checks.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -25,7 +25,7 @@ including the synchronous-durability latency targets and deployment proofs.
 
 The earlier December 11 target preceded E6. Assess the
 [remaining reviews](#execution-checkpoints) against available capacity,
-the [G.1b disk checkpoint](#first-checkpoint-on-local-disk) and M7's integration
+the [installed contention evidence](#installed-token-contention) and M7's integration
 forecast. A completion date depends on recovery feasibility, the Document
 handoff and measurement capacity.
 If these remain unresolved, record the blockers and next review date.
@@ -1174,7 +1174,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | Exclusive Catalog fence and terminal receipt | [Disk checkpoint](#first-checkpoint-on-local-disk) followed by [installed recovery and WAL counts](#g1b-acceptance) on one current-v1 definition |
+| G.1b — Table commit | [Single-decision path merged](https://github.com/spoke-sh/transit/pull/501) | [Installed contention](#installed-token-contention), then the remaining [recovery, retention, capacity and WAL checks](#g1b-acceptance) on one current-v1 definition |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1376,13 +1376,12 @@ ordering, duplicate charges and missing evidence before publishing the rebuilt
 index. If coverage is uncertain, withhold admission, history and absence claims.
 Foreground success must require no second synchronous Catalog decision.
 
-**Gate for implementation.** The finite model assumes complete, durable owner
-records and checks an empty starting checkpoint. Before activating the format,
-G.1b must prove a nonempty checkpoint, retention through DROP and trim,
-ambiguous append recovery, bounded restart and actual lock ordering under
-process loss. If a required owner cannot participate in the fence or a second
-synchronous decision is necessary, retain the split path and revisit G.1.
-No durability barrier is removed by the model.
+**Gate for extending the receipt.** The finite model assumes complete, durable
+owner records and checks an empty starting checkpoint. G.1b must prove a
+nonempty checkpoint, retention through DROP and trim, ambiguous append recovery,
+bounded restart and actual lock ordering under process loss. If a required
+owner can bypass the fence or the Table path needs a second synchronous
+decision, stop G.2 and revisit G.1. Preserve all durability barriers.
 
 #### G.1b Commit eligible Table work in one WAL decision
 
@@ -1400,7 +1399,7 @@ The checkpoints below belong to one current-v1 cutover.
 
 The [disk recovery account](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
 covers competing owners and process interruption. Outstanding acceptance rows
-below require their own observations, including installed contention, collection
+below require their own observations, including append interruption, collection
 and deployment budgets.
 
 ##### First checkpoint on local disk
@@ -1451,13 +1450,10 @@ and deployment budgets.
   so a terminal receipt retains its operation and byte charges without a
   pending entry. Preserve reservations, cancellation and settlement for
   existing split work. Reject ID exhaustion before append.
-- [ ] **Decide whether to proceed.** Seed a disk checkpoint with pending and
-  settled Catalog work. Race the `INSERT` against a Queue bind for the same
-  token in both orders. Lose the winner's reply, restart from the checkpoint
-  and compare live and recovered lookups with the original inputs and effects.
-  Require one winner, one charge and no extra synchronous Catalog decision for
-  a Table winner. Keep the installed path unchanged if this requires an
-  additional decision or any route can bypass the fence.
+- [x] **Verify the fence on the installed path.** Run the
+  [competing admissions](#installed-token-contention) from a nonempty disk
+  checkpoint. Require one winner, one charge and no extra synchronous Catalog
+  decision for a Table winner.
 
 ##### Complete the shared path and cut over
 
@@ -1476,13 +1472,34 @@ and deployment budgets.
   uncertainty by the original token and fingerprint even when no ID reached
   the caller. Never retry via a different route, recompile accepted work or
   let a background scan repeat a terminal decision.
-- [ ] **Qualify one definition.** Replace
-  `Growth.current_definition`, regenerate schemas, bindings and signing
-  fixtures and migrate affected consumers together. Reject missing or foreign
-  definitions before execution. Run [G.1b acceptance](#g1b-acceptance) against
-  that build and affected SDK checks separately in `transit-sdks`. Document
-  matching-build recovery for accepted work, update the public write and
-  recovery guides and record executed evidence before release.
+- [ ] **Qualify one definition.** Verify the definition, generated schemas,
+  bindings and signing fixtures from [Transit #501](https://github.com/spoke-sh/transit/pull/501)
+  and [transit-sdks #5](https://github.com/spoke-sh/transit-sdks/pull/5).
+  Reject missing or foreign definitions before execution. Run
+  [G.1b acceptance](#g1b-acceptance) against that build and affected SDK checks
+  separately in `transit-sdks`. Document matching-build recovery for accepted
+  work, update the public write and recovery guides and record executed
+  evidence before release.
+
+##### Installed token contention
+
+The [reviewed plan](https://github.com/spoke-sh/transit/blob/f9e7d72639fbae81c00a78843417a0fc0e7897a8/docs/roadmap/06-streams-queues-and-durable-runtime.md#installed-token-contention)
+extends the [disk replay](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
+and [installed SQL reply fault](../../tests/interfaces/installation/server_direct_faults.py)
+with two signed, different requests competing for one account token.
+
+- [x] Stage both requests, observe the rival at the held directory lock and
+  withhold the first successful reply in both Table/Queue orders and both
+  orders of two Tables at equal positions.
+- [x] Recover the original receipt by token and ID after process loss.
+  Compare the rows, old snapshots, Queue offsets, pending work, account
+  charges and every page of history with the saved inputs.
+- [x] Register the [installed schedules](../../tests/storage/tables/token_contention.py)
+  under [SQL-WRITE-02](../../tests/verification/invariants.json). Check the
+  observed events and on-disk WAL separately. The
+  [local evidence](../history/qualification/verification.md#installed-account-token-contention--2026-12-19)
+  covers a contested insert. Keep the other terminal outcomes and the
+  remaining [G.1b checks](#g1b-acceptance) open.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2066,12 +2083,13 @@ every page of history. Run the [disk tests](../../packages/zig/transit-storage/s
 and the [installed direct](../../tests/storage/tables/direct_table_service.py)
 and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
 
-- [ ] **Competing owners.** Pause after the last absence check and submit the
-  same token through the other route. Exercise both Table/Queue orders and two
-  Tables at equal local log positions. Require one winner, an identical retry
-  result and a conflict for changed content. Interleave distinct tokens across
-  more than eight entries. Require strictly increasing operation IDs across
-  pages within each account, exact pending lists and isolation between accounts.
+- [x] **[Competing owners](#installed-token-contention).** Pause after the last
+  absence check and submit the same token through the other route. Exercise
+  both Table/Queue orders and two Tables at equal local log positions.
+  Require one winner, an identical retry result and a conflict for changed
+  content. Interleave distinct tokens across more than eight entries. Require
+  strictly increasing operation IDs across pages within each account, exact
+  pending lists and isolation between accounts.
 - [ ] **Process loss.** Kill the writer before append, after durable append
   but before index publication, and during rebuild. Fence the old writer.
   Require absence before append and the exact original outcome after durable
@@ -2448,7 +2466,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | [G.1b disk checkpoint](#first-checkpoint-on-local-disk) and installed cutover, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) after installed contention, then G.2 and G.3 in coordination with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 
