@@ -36,9 +36,13 @@ const Fault = struct {
         }
     }
     fn rename(context: ?*anyopaque, old: std.Io.Dir, from: []const u8, new: std.Io.Dir, to: []const u8) std.Io.Dir.RenameError!void {
+        const state = std.mem.eql(u8, to, ".native-collection") or std.mem.eql(u8, to, ".data-collection");
+        // The consumed FIFO record is durable. The old checkpoint still
+        // names the deletion and must not consume a second allocation.
+        if (state and std.mem.eql(u8, point, "consumed")) stop();
         try real.vtable.dirRename(context, old, from, new, to);
         if (std.mem.eql(u8, point, "publish")) stop();
-        if (std.mem.eql(u8, point, "state") and (std.mem.eql(u8, to, ".native-collection") or std.mem.eql(u8, to, ".data-collection"))) stop();
+        if (state and std.mem.eql(u8, point, "state")) stop();
     }
 };
 fn key() !core.Ed25519.KeyPair {
@@ -123,7 +127,15 @@ fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) 
             if ((try collector.current()).?.phase == .wait) break;
             if (!try collector.step(&engine, .{ .unix_ms = now })) return error.UnexpectedWait;
         } else return error.FixtureBudget;
-        now = (try collector.current()).?.grace_until_ms + 1;
+        const waiting = (try collector.current()).?;
+        now = waiting.grace_until_ms + 1;
+        // A sample whose lower bound only equals the deadline cannot
+        // authorize sweep. Crossing it still needs a persisted time fence.
+        if (try collector.step(&engine, .{ .unix_ms = now, .error_ms = 1 })) return error.EarlySweep;
+        if (collector.step(&engine, .{ .unix_ms = now })) |_| {
+            return error.MissingTimeFence;
+        } else |err| if (err != error.CollectionTimeFenceRequired) return err;
+        if (!std.meta.eql(waiting, (try collector.current()).?)) return error.PrematureProgress;
         _ = try submit(&engine, .{ .storage_fence = {} });
         for (0..2000) |_| {
             const state = (try collector.current()).?;
@@ -144,6 +156,7 @@ fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) 
     }
     if (std.mem.eql(u8, args[2], "delete")) {
         if ((try collector.current()).?.phase != .deleting) return error.MissingIntent;
+        if (std.mem.eql(u8, args[3], "intent")) Fault.stop();
         Fault.point = args[3];
         Fault.syncs.store(0, .monotonic);
         Fault.deletes = 0;

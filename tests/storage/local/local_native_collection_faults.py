@@ -1,6 +1,7 @@
 """Kill the exclusive native collector; verify exact physical reclamation."""
 from runner.paths import ROOT
-from storage.local.collection import Allocation, checkpoint
+from storage.local.collection import Allocation, checkpoint, inventory
+from storage.local.wal import metadata
 import json
 from pathlib import Path
 import selectors
@@ -9,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from unittest import TestCase
 
 
 def run(binary, profile="native"):
@@ -45,8 +47,23 @@ def run(binary, profile="native"):
             shutil.copytree(original, probe)
             counts = call(probe, "delete")
             assert counts["deletes"] == (4 if large else 3) and 5 <= counts["syncs"] <= 12, counts
+            # A deletion count alone cannot establish the expected identity.
+            # Damage only the expendable probe, never the crash/recovery copies.
+            check = TestCase()
+            with check.assertRaises(AssertionError):
+                candidate.verify(original, removed=True)
+            with check.assertRaises(FileNotFoundError):
+                candidate.verify(probe)
+            with check.assertRaises(AssertionError):
+                Allocation(definition, 1, candidate.key, body + b"!").verify(original)
+            with check.assertRaises(FileNotFoundError):
+                Allocation(definition, 1, "table-segments/other.tseg", body).verify(original)
+            state = probe / f".{candidate.owner}-collection"
+            state.write_bytes(state.read_bytes()[:-1])
+            with check.assertRaisesRegex(AssertionError, "Invalid checkpoint"):
+                checkpoint(probe, candidate.owner, definition)
             points = ([f"sync-{i}" for i in range(1, counts["syncs"] + 1)] +
-                      [f"delete-{i}" for i in range(1, 5 if large else 4)] + ["publish", "state", "ack"])
+                      [f"delete-{i}" for i in range(1, 5 if large else 4)] + ["intent", "publish", "consumed", "state", "ack"])
             for point in points:
                 directory = root / f"{large}-{point}"
                 shutil.copytree(original, directory)
@@ -66,6 +83,16 @@ def run(binary, profile="native"):
                         if child.poll() is None:
                             child.kill()
                             child.wait(timeout=10)
+                queue = directory / f"{candidate.owner}-allocations/queue"
+                if point in ("intent", "consumed"):
+                    assert checkpoint(directory, candidate.owner, definition) == intent
+                    consumed = point == "consumed"
+                    candidate.verify(directory, removed=consumed)
+                    _, tail, _ = metadata(queue, definition, 0)
+                    cursor, _, marker = inventory(queue, candidate.owner, definition, tail - 1)
+                    assert cursor == intent["pending"]["cursor"] + int(consumed)
+                    if consumed:
+                        assert marker is None
                 recovered = call(directory, "recover")
                 assert recovered["position"] == expected["position"], (point, recovered)
                 assert recovered["source_activity"] == expected["source_activity"], (point, recovered)
@@ -77,7 +104,10 @@ def run(binary, profile="native"):
                 candidate.verify(directory, removed=True)
                 final = checkpoint(directory, candidate.owner, definition)
                 assert final["phase"] == "complete" and final["cut"] == intent["cut"], point
+                floor, tail, cleaned = metadata(queue, definition, 0)
+                assert floor == cleaned == intent["inventory_end"]
                 assert call(directory, "recover") == recovered, point
+                assert metadata(queue, definition, 0) == (floor, tail, cleaned)
             schedules += len(points)
     print(f"Local {profile} collection: {schedules} SIGKILL schedules preserve accepted "
           "roots and unrelated objects, resume exact deletion/FIFO progress, and "
