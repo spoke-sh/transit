@@ -552,6 +552,88 @@ test "direct Stream collection retains pending compaction and pinned visibility 
     try t.expectEqualDeep(receipt, (try stream.operation(op, fixture.guard())).?.outcome.append);
 }
 
+// Catalog tests verify real receipt encodings. Give each directory here a
+// distinct one-page tree so no other live entry can mask a missed graph edge.
+const ClientPages = struct {
+    const pages = s.TreeStore.pages;
+    const Index = s.TablePartitionRecord.ClientIndex;
+    tree: pages.Tree(s.TreeStore),
+
+    fn directory(self: *ClientPages, generation: u8, slot: u8) !pages.Reference {
+        return self.tree.put(null, try pages.Key.init(&.{ generation, slot }), try pages.Value.init("retained"));
+    }
+    fn prepare(raw: *anyopaque, record: *const s.TablePartitionRecord.Record) !Index {
+        const self: *ClientPages = @ptrCast(@alignCast(raw));
+        const n: u8 = if (record.root.client_index) |old| @intCast(old.generation + 1) else 1;
+        const result: Index = .{
+            .generation = n,
+            .local_count = n,
+            .next_lsn = record.root.next_lsn,
+            .tokens = try self.directory(n, 1),
+            .operations = try self.directory(n, 2),
+            .accounts = try self.directory(n, 3),
+            .owners = try self.directory(n, 4),
+        };
+        try self.tree.store.flush();
+        return result;
+    }
+    fn expectPages(fixture: *Fixture, index: Index, present: bool) !void {
+        for ([_]pages.Reference{ index.tokens, index.operations, index.accounts, index.owners }) |ref| {
+            var name: [96]u8 = undefined;
+            const meta = try fixture.data.objects().head(try s.TreeStore.key(ref.location, &name));
+            try t.expectEqual(present, meta != null);
+            if (meta) |object_meta| try t.expectEqualDeep(ref.location, object_meta.sha256);
+        }
+    }
+};
+
+test "direct Table collection protects client pages needed only by checkpoint and replay" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var fixture: Fixture = .{};
+    try fixture.open(tmp.dir, true);
+    defer fixture.close();
+    const table = &fixture.table;
+    const zero: f.Types.Values.Cell = .{ .value = .{ .atom = .{ .signed = 0 } } };
+    _ = try table.apply(binding(table, 1), &.{change(&zero, 1)}, .point, fixture.guard());
+    var publication: ClientPages = .{ .tree = .{ .store = &table.index } };
+    const orphan = blk: {
+        try table.index.begin(1024 * 1024);
+        defer table.index.end();
+        break :blk try publication.directory(1, 5);
+    };
+    var generations: [3]ClientPages.Index = undefined;
+    var receipts: [3]s.TablePartitionRecord.Outcome = undefined;
+    for (&generations, &receipts, 2..) |*index, *receipt, id| {
+        const cell: f.Types.Values.Cell = .{ .value = .{ .atom = .{ .signed = id } } };
+        const request = binding(table, id);
+        var row = change(&cell, id);
+        row.put.row.identity = try s.TableDmlIntent.insertIdentity(request.identity, 0);
+        const result = try table.commitClient(.{ .binding = request, .interpretation = table.root.declared(), .changes = &.{row}, .ingestion = .point }, fixture.guard(), .{ .context = &publication, .prepare = ClientPages.prepare });
+        receipt.* = result.committed.outcome;
+        index.* = table.root.client_index.?;
+        if (id == 2) _ = try table.checkpoint(receipt.position, fixture.guard());
+    }
+    var name: [96]u8 = undefined;
+    const key_name = try s.TreeStore.key(orphan.location, &name);
+    try t.expect(try fixture.data.objects().head(key_name) != null);
+    _ = try fixture.collect();
+    try t.expect(try fixture.data.objects().head(key_name) == null);
+    for (generations) |index| try ClientPages.expectPages(&fixture, index, true);
+    const cut = receipts[2].position;
+    while (!(try table.archive(cut, .{}, fixture.guard())).complete) {}
+    _ = try table.checkpoint(.{ .partition = 17, .next_lsn = table.root.next_lsn }, fixture.guard());
+    try t.expectEqual(cut.next_lsn, try table.trimArchived(fixture.guard()));
+    try t.expectError(error.WalHistoryTrimmed, fixture.data.log().read(t.allocator, 17, cut.next_lsn - 1, 1));
+    _ = try fixture.collect();
+    for (generations, 0..) |index, i| try ClientPages.expectPages(&fixture, index, i == 2);
+    fixture.close();
+    try fixture.open(tmp.dir, false);
+    try t.expectEqual(0, table.root.history_floor);
+    try t.expectEqualDeep(generations[2], table.root.client_index.?);
+    for (receipts, 2..) |receipt, id| try t.expectEqualDeep(receipt, (try table.observe(binding(table, id), fixture.guard())).?);
+}
+
 test "direct Table collection expires old graph while preserving pins, pending work and original receipts" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
