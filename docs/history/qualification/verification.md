@@ -9,6 +9,47 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed Table recovery on the PR test merge — 2026-12-20
+
+[Transit #510](https://github.com/spoke-sh/transit/pull/510) ran all five
+[Table recovery groups](../../roadmap/06-streams-queues-and-durable-runtime.md#g1b-acceptance)
+on GitHub's test merge `a4c78cead23bfe8d56cc7860c706e227cd39f242`.
+Its tree matched merge `d009ea725`. Only the roadmap and this history
+differed from the [SDK pin](#installed-sdk-checks-for-table-recovery--2026-12-20).
+The later [collection changes](https://github.com/spoke-sh/transit/pull/511)
+to the retention and WAL test helpers were outside these runs.
+
+The four hosted jobs matched the full [task lists](https://github.com/spoke-sh/transit/blob/cc8817bccb5831254f79da4b1a797e35dbb060d0/tests/runner/suite.json).
+The downloaded archives matched GitHub's SHA-256 digests. The
+[runner verifier](../../../tests/runner/capture.py) checked the completed
+task sequences, exit codes and individual artifact hashes. These are
+hosted results. The [gRPC provisioning failure](runtime.md#transactional-grpc-provisioning-repeat--2026-12-20)
+kept the overall workflow red.
+
+| Job | Tasks passed | Archive SHA-256 |
+| --- | ---: | --- |
+| [Formal](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530562) | 15 | `20bf788fa1950ec0a6472638de40e96083fc2f67698662e6ef70e77aab6e69be` |
+| [Core](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530538) | 30 | `1ea9f202a62fc4a0419d238eacdd34f0a091c13616059f588561029f57d8f8d4` |
+| [Storage and query](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530487) | 34 | `e266b52b17f02a353c3c4a64b02cc09f9bd8296b0770b23e3755826ee8f21e6a` |
+| [SQL interfaces](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530556) | 8 | `5326e2eced42685e8d9649f28934002480790c833c649cd684df981729a4a642` |
+
+The untruncated `test::direct-table-service` and `test::sql-sessions`
+logs contained 20 direct and two SQL records. Matching the order, fault
+point, capacity case and SQL mode individually found no missing or
+duplicate cases.
+
+| Group | Observed result |
+| --- | --- |
+| Competing owners | `aq`, `ab` and `ba` each recorded one Table decision. `qa` recorded one Catalog decision. Each lost one reply, restarted four times and added no decision on retry. Account 61 retained 17 operations and 10 pending entries. Account 62 kept its own history. |
+| Process loss | `before` and `partial` found no decision before retry. `written`, `synced`, `temporary`, `replaced`, `returned` and `fail_sync` recovered the original decision. The `returned` case also killed rebuild and rejected corrupt and missing history. |
+| Retention | Two sweeps reclaimed 29 and 3,438 objects. The original receipt survived checkpoints, trim, rename, DROP and name reuse. The inventory returned 65 entries in nine pages. Missing index data, altered object bytes and missing WAL history each prevented startup. |
+| Authorization and capacity | Separate CONNECT and Table revocations blocked buffered commit, token, ID and history responses. The account case exercised operation, byte and pending limits. Both final-slot orders passed. Startup accounting peaked at 1,993,745 bytes for one partition and 1,989,961 for 67 under an 872,415,232-byte budget. |
+| Decision counts | Signed, ordinary SQL and parameterized SQL each matched [all 11 outcomes](#table-decision-counts--2026-12-20). Each recorded 11 submission appends, no foreground Catalog append and no retry append. The SQL control settled one separate pending CREATE per run. |
+
+The three decision records reproduced the [definition refusals and provider observations](#table-recovery-with-a-matching-definition--2026-12-20).
+These are single-installation observations. The startup figures measure
+accounted memory, and file sync counts measure provider calls.
+
 ## Installed SDK checks for Table recovery — 2026-12-20
 
 The [pinned SDK workflow](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775)
