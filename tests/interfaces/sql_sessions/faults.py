@@ -234,10 +234,10 @@ class Faults:
                         key = tuple(binding['key']['token'])
                         evidence = (receipt['operation_id'], receipt['position'], receipt['table_result'])
                         assert owner.table_receipts.setdefault(key, evidence) == evidence
-                        target = (binding['intent']['table']['binding']['action'], key)
-                        if owner.drop_commit == target:
+                        commit_key = (binding['intent']['table']['binding']['action'], key)
+                        if owner.drop_commit == commit_key:
                             owner.drop_commit = None
-                            owner.commit_reply_losses.append(target)
+                            owner.commit_reply_losses.append(commit_key)
                             lose_commit = True
                     lose_transaction = False
                     if owner.fail_transaction_once and 'call' in table.get('transaction', {}) and status == 200:
