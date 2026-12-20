@@ -8,11 +8,12 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Prove [G.1b coverage and retention](#g1b-acceptance)
-across checkpoint replacement, trim, collection and name reuse. Require
-the original receipt to remain discoverable and missing evidence to block
-admission. Keep [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
-behind the remaining receipt and retention checks.
+**Next delivery:** Prove [Table receipt retention](#table-receipt-retention)
+through the signed local service. After collection and reuse of a dropped
+Table's name, an authorized caller must still recover the original decision.
+Missing coverage must block admission. Keep
+[G.2](#g2-and-g3-complete-table-commands-and-measure-latency) behind
+the remaining [G.1b checks](#g1b-acceptance).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -1525,6 +1526,95 @@ The process-loss result is limited to one local node. Retained coverage
 across collection, capacity under contention, and decision counts for
 other terminal outcomes remain open in [G.1b acceptance](#g1b-acceptance).
 
+##### Table receipt retention
+
+**Proposed review after [#504](https://github.com/spoke-sh/transit/pull/504).**
+An application loses its `client_token.commit_table` reply. Maintenance
+replaces the Table checkpoint and trims the WAL. Another Table later takes
+the old name. Can the caller retrieve the exact original receipt without
+writing to the replacement or letting a Queue claim the token?
+
+The [Catalog disk test](../history/qualification/verification.md#table-decision-recovery--2026-12-19)
+already exercises retirement, name reuse and a missing receipt page. Extend
+that evidence through real collection, signed requests and cold node startup.
+Keep the [token contract](../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+and [stored index](../../contracts/TRANSIT_STORAGE_V1.md#table-acceptance-records-and-indexes)
+unchanged. Use the existing local disk profile and current authorization.
+
+1. [ ] **Freeze the expected history.** Extend the
+   [signed caller](../../tests/catalog/tables/direct_token_contention.zig)
+   and [reply fault](../../tests/storage/tables/token_contention.py).
+   Keep one pending and one settled Catalog operation, a prior Table receipt
+   and a pinned pre-insert cut. Establish a nonempty recovery checkpoint on
+   the target Table. Record the original object, definition, binding, input
+   row, expected account operation ID 4 and competing Queue request before
+   submission.
+   Drop exactly the successful reply for that insert. Keep the intercepted
+   receipt private to the checker. Bind unrelated work in the same account
+   through the Catalog. Require ID 5 and an advanced Catalog frontier
+   without charging the insert again.
+2. [ ] **Prove what survives collection.** Extend the
+   [graph tests](../../packages/zig/transit-catalog/src/direct_storage_graph_test.zig)
+   and [local collector](../../tests/storage/local/direct_collection.zig)
+   fixtures. Trace the `client_index` token, operation, account and owner
+   trees from the current root, the selected recovery root and required
+   replay frames. Checkpoint one decision and commit another on the same
+   partition. Identify an older index page reachable only through recovery
+   so a walk of the current root alone fails the test. Exercise a cut before
+   checkpoint replacement and another after it. Verify that a known unreachable
+   allocation is reclaimed and the required pages, receipts and pins survive.
+   Preserve unlimited logical history. Only accepted archive coverage
+   authorizes [WAL trim](../../contracts/TRANSIT_STORAGE_V1.md#table-history-archives).
+3. [ ] **Exercise the installed lifecycle.** Run the first three stages
+   in order, then repeat with more owners. Reopen a fresh node with
+   maintenance paused for each comparison. Require evidence of each transition.
+
+| Stage | Required observation |
+| --- | --- |
+| Later Catalog append | The insert is still in the Table suffix beyond the first checkpoint. Recover it before any retry, with its original Table position and the later Catalog operation in account order. |
+| Replacement, trim and sweep | Use [Table maintenance](../../apps/transit-node/LocalTableMaintenance.zig) to publish a different recovery checkpoint covering the insert. Check the archive frontier and the persisted WAL floor past the decision. Follow one authorized [direct collection](../../apps/transit-node/LocalCollection.zig) through reader grace and sweep. Verify the checkpoint checksum, completed cuts, no abort and positive reclamation before another pass can replace the evidence. |
+| Rename, DROP and name reuse | Pin the inserted row. Check recovery after rename and again after DROP. Recreate the original name with a distinct object ID. Insert a distinguishable row via `commit_saved` so the retired Table still owns the highest client generation. Collect and reopen. Read the empty and populated pins by original identity and check the replacement independently. |
+| More owners than resident slots | Commit through more distinct Tables than the [host's recovery slots](../../apps/transit-node/LocalTableHost.zig) (currently 64), including a stripe collision. Keep the configured cache bounds. Put the newest generation on another Table, then reopen and verify every contributing owner, including the retired one, across multiple inventory and history pages. |
+
+   At each reopen compare token and ID lookups, all history pages, pending
+   entries, operation and byte charges and Queue offsets with the saved
+   requests. Compare the full recovered receipt with the dropped reply.
+   Require one matched, affected and live row. The Queue rival must return
+   `Conflict`. An identical retry must leave the rows, charges and Catalog
+   and Table WAL tails unchanged. Count maintenance and DDL records separately.
+4. [ ] **Withhold readiness on incomplete coverage.** On independent stopped
+   copies, remove a required owner directory page, corrupt a receipt page
+   and truncate an acknowledged frame in the retained suffix above the
+   trim floor. Identify each dependency from its accepted root or frontier.
+   Require an attributable recovery failure before readiness. A timeout
+   alone fails the test. In the [Catalog fixture](../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
+   also exercise lookup, history and rival admission after failed recovery.
+   Require refusal without an absence answer, partial history or new decision.
+   Restore the exact bytes, reopen and repeat the successful comparisons.
+   Fix any gap in [owner reconstruction](../../packages/zig/transit-catalog/src/DirectCatalog.zig),
+   [receipt verification](../../packages/zig/transit-catalog/src/DirectTableTokens.zig)
+   or [graph traversal](../../packages/zig/transit-catalog/src/DirectStorageGraph.zig)
+   and rerun the failing schedule. A required format change or a second
+   foreground Catalog decision reopens the G.1 design review.
+5. [ ] **Register the proof.** Add a proposed `token-retention` mode to
+   [direct-table-service](../../tests/storage/tables/direct_table_service.py)
+   and its default `storage-query` run. Add negative controls for a skipped
+   trim, an aborted or empty sweep, an omitted owner, a substituted receipt
+   and a duplicate charge. Extend [SQL-WRITE-02](../../tests/verification/invariants.json).
+
+**Review exit.** Run the proposed `just test::direct-table-service token-retention`,
+the contention and append-interruption modes, `just test catalog`,
+`just test local-data-collection`, `just test direct-table-maintenance` and
+the [G.1b matrix](#validation-required-for-review-and-implementation).
+Run the repository baselines and affected clean lanes on committed HEAD,
+including `formal`, `core` and `storage-query`. Record the revision, definition,
+binary hashes, owner and page counts, checkpoint and trim positions, collection
+results, recovery errors and retry comparisons in
+[qualification history](../history/qualification/verification.md).
+Close only the coverage and retention item after both component and installed
+checks pass. Authorization and capacity, the remaining terminal outcomes,
+latency and final qualification stay open.
+
 #### G.2 and G.3 Complete Table commands and measure latency
 
 - [ ] **Executable `TRUNCATE TABLE` (`G.2`):**
@@ -2123,7 +2213,7 @@ and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
   beyond `commit_saved` and assert it fired on the combined action. Retry a
   lost `DELETE` after reinserting the key. The new row must survive and the
   original matched and changed counts must remain unchanged.
-- [ ] **Coverage and retention.** Repeat after a later Catalog append,
+- [ ] **[Coverage and retention](#table-receipt-retention).** Repeat after a later Catalog append,
   checkpoint replacement, trim, collection, rename, DROP and name reuse.
   Remove or corrupt one required owner page or WAL suffix. Require no ready
   signal, absence answer, partial history or rival admission. Restore the
