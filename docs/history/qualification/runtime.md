@@ -9,6 +9,29 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Transactional gRPC provisioning repeat — 2026-12-20
+
+The [connector job for #510](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156373772892)
+failed on the PR test merge `a4c78cead`. After restarting the server
+with the Table configuration for `shapes-status`, the
+[driver](../../../tests/runtime/effects/grpc_transactional.py) observed
+readiness and a successful health check. Its `provision-objects` helper
+then returned `AuthorityUnavailable`. Readiness alone did not establish
+that provisioning would complete.
+
+On clean [`cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+the same driver passed with exclusive local disk admission and unchanged
+deadlines using `nix develop --command just test grpc-transactional`.
+Only the roadmap and qualification history differed from the PR test tree.
+With the courier disabled, the test completed all four RPC shapes and
+seven journeys, including rollback, non-OK status, closure with an unknown
+outcome, explicit retry and cancellation. It recovered one dropped reply
+at each of effect admission, observation and completion settlement.
+
+The repeat did not reproduce the failure or establish its cause. It covers
+one installed test. The hosted connector lane remains a failed attempt,
+separate from the Table recovery checks.
+
 ## Server-hosted transactional worker activation, QueueWait and saturation — 2026-12-16
 
 At unchanged shared definition

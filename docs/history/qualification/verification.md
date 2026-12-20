@@ -9,6 +9,134 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Local Table recovery qualification — 2026-12-20
+
+[Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+is the source selected by the [installed SDK checks](#installed-sdk-checks-for-table-recovery--2026-12-20).
+The [hosted recovery matrix](#installed-table-recovery-on-the-pr-test-merge--2026-12-20)
+ran on a different commit. The local runs below used the exact pin.
+
+For each successful `nix develop --command just ci clean --lane NAME`
+run, the [capture verifier](../../../tests/runner/capture.py) checked the
+saved task outcomes and log digests. The preparation and lane records
+identified clean source, the expected flake lock and every task in the
+pinned lane. Neither run omitted diagnostic bytes.
+
+| Lane | Tasks passed | SHA-256 of the run's `results.json` |
+| --- | ---: | --- |
+| `formal` | 15 | `3c0559d8b7869e372deee9bd3c78c102263fe38c931e6b7a431bdf57a1d38182` |
+| `core` | 30 | `9ceae8e6e8d572ecb8b08fe2d39aaac126bb87fdbaebe713b2342db0e2e265aa` |
+
+**Storage and SQL attempts.** Two clean storage runs exceeded the
+240-second Growing Station write deadline. The isolated repeat with the
+first run's binaries finished the write in 217.905 seconds and passed
+recovery and resume. The first SQL run was interrupted. Subsequent runs
+stopped on interactive SET completion and an uncertain MySQL transaction
+start. The failed installation was retained for inspection. Additional
+attempts interrupted before disk admission executed no SQL checks.
+The separate `just test server-sql-types` repeat passed 30 checks,
+including console, PostgreSQL and MySQL restart, after an interruption
+and the loss of a temporary checkout. The [three focused recovery runs](#table-recovery-with-a-matching-definition--2026-12-20)
+each recorded the same 11 outcomes and zero retry appends.
+
+**Console latency.** The first local run lost its temporary checkout and
+could not complete. A fresh
+`nix develop .#ci-experience --command just test console-latency-gate`
+completed under exclusive local proof disk admission and failed 49 of 70
+comparisons. Four startup, nine statement class, 35 individual statement
+and one resource comparison exceeded their limits. Fresh readiness took
+23,664.656 ms against 6,660.726 ms. The cycle PSS growth ratio reached
+1.1732 against 1.15.
+
+The [hosted console gate](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530150)
+passed all 70 comparisons with the same budget digest. Startup and all five
+statement transcript hashes matched each report. The local report SHA-256
+was `6ed9fcc36a88b13009b6c55bf763d50625737ffee7b6b37ae7bba84de6dad689`.
+The different environments and revisions preclude attributing the timing
+difference to a particular change. G.3 requires its own matched measurements.
+
+## Installed Table recovery on the PR test merge — 2026-12-20
+
+[Transit #510](https://github.com/spoke-sh/transit/pull/510) ran all five
+[Table recovery groups](../../roadmap/06-streams-queues-and-durable-runtime.md#g1b-acceptance)
+on GitHub's test merge `a4c78cead23bfe8d56cc7860c706e227cd39f242`.
+Its tree matched merge `d009ea725`. Only the roadmap and this history
+differed from the [SDK pin](#installed-sdk-checks-for-table-recovery--2026-12-20).
+The later [collection changes](https://github.com/spoke-sh/transit/pull/511)
+to the retention and WAL test helpers were outside these runs.
+
+The four hosted jobs matched the full [task lists](https://github.com/spoke-sh/transit/blob/cc8817bccb5831254f79da4b1a797e35dbb060d0/tests/runner/suite.json).
+The downloaded archives matched GitHub's SHA-256 digests. The
+[runner verifier](../../../tests/runner/capture.py) checked the completed
+task sequences, exit codes and individual artifact hashes. These are
+hosted results. The [gRPC provisioning failure](runtime.md#transactional-grpc-provisioning-repeat--2026-12-20)
+kept the overall workflow red.
+
+| Job | Tasks passed | Archive SHA-256 |
+| --- | ---: | --- |
+| [Formal](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530562) | 15 | `20bf788fa1950ec0a6472638de40e96083fc2f67698662e6ef70e77aab6e69be` |
+| [Core](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530538) | 30 | `1ea9f202a62fc4a0419d238eacdd34f0a091c13616059f588561029f57d8f8d4` |
+| [Storage and query](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530487) | 34 | `e266b52b17f02a353c3c4a64b02cc09f9bd8296b0770b23e3755826ee8f21e6a` |
+| [SQL interfaces](https://github.com/spoke-sh/transit/actions/runs/50674985984/job/156367530556) | 8 | `5326e2eced42685e8d9649f28934002480790c833c649cd684df981729a4a642` |
+
+The untruncated `test::direct-table-service` and `test::sql-sessions`
+logs contained 20 direct and two SQL records. Matching the order, fault
+point, capacity case and SQL mode individually found no missing or
+duplicate cases.
+
+| Group | Observed result |
+| --- | --- |
+| Competing owners | `aq`, `ab` and `ba` each recorded one Table decision. `qa` recorded one Catalog decision. Each lost one reply, restarted four times and added no decision on retry. Account 61 retained 17 operations and 10 pending entries. Account 62 kept its own history. |
+| Process loss | `before` and `partial` found no decision before retry. `written`, `synced`, `temporary`, `replaced`, `returned` and `fail_sync` recovered the original decision. The `returned` case also killed rebuild and rejected corrupt and missing history. |
+| Retention | Two sweeps reclaimed 29 and 3,438 objects. The original receipt survived checkpoints, trim, rename, DROP and name reuse. The inventory returned 65 entries in nine pages. Missing index data, altered object bytes and missing WAL history each prevented startup. |
+| Authorization and capacity | Separate CONNECT and Table revocations blocked buffered commit, token, ID and history responses. The account case exercised operation, byte and pending limits. Both final-slot orders passed. Startup accounting peaked at 1,993,745 bytes for one partition and 1,989,961 for 67 under an 872,415,232-byte budget. |
+| Decision counts | Signed, ordinary SQL and parameterized SQL each matched [all 11 outcomes](#table-decision-counts--2026-12-20). Each recorded 11 submission appends, no foreground Catalog append and no retry append. The SQL control settled one separate pending CREATE per run. |
+
+The three decision records reproduced the [definition refusals and provider observations](#table-recovery-with-a-matching-definition--2026-12-20).
+These are single-installation observations. The startup figures measure
+accounted memory, and file sync counts measure provider calls.
+
+## Installed SDK checks for Table recovery — 2026-12-20
+
+The [pinned SDK workflow](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775)
+passed all nine jobs. Its test merge `be7cbe348`, [SDK candidate
+`0df844c0`](https://github.com/spoke-sh/transit-sdks/commit/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d)
+and [merged SDK #6](https://github.com/spoke-sh/transit-sdks/pull/6) shared Git tree
+`a31f3887c2eb36b8e8ba2e1ecc672eb59bf26af7`. Every recorded native import
+used clean [Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+and the [same definition and lock](#table-recovery-with-a-matching-definition--2026-12-20).
+A fresh checkout also ran `nix develop --command just prepare` directly
+against GitHub with `SDK_TRANSIT_REVISION` unset. The prepared revision,
+version, source archive hash and signed fixtures matched.
+
+The [SDK workflow](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/.github/workflows/ci.yml)
+built client and authority fixtures in Debug and ReleaseSafe. The
+[checks job](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076452)
+passed `just ci::checks`. Each installed job used the verified bundles and
+ran its own [SDK recipe](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tasks/ci.just).
+
+| Installed job | Scope | Completed phases | Native imports |
+| --- | --- | ---: | ---: |
+| [Conformance](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076499) | Native ABI, logical types, interop, connectors and Zig | 116 | 16 |
+| [Scripting](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076447) | Python, Node and Ruby | 146 | 22 |
+| [Systems](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076479) | Rust, Go and C | 146 | 16 |
+| [Managed](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076609) | Java, .NET and BEAM | 171 | 18 |
+
+The four evidence archives matched GitHub's SHA-256 digests. All 579
+recorded phases completed successfully. The 72 import records shared
+source digest `4529b6cb4fa3e01ced8a61361de795b1c09b5971ca7b3cc767187fd9578f34b3`.
+File sizes and digests agreed across repeated imports of each fixture
+family and build profile.
+
+A separate local scripting run passed. Local conformance reached the
+Station query timeout again after both signing vectors passed. The
+[isolated native repeat](#table-recovery-with-a-matching-definition--2026-12-20)
+passed. The installed results above come from the completed hosted jobs.
+Duplicate local jobs cancelled before disk admission contributed no passes.
+These checks establish consumer compatibility for the exercised surfaces.
+Transit separately tests decision recovery via the signed Table caller
+and native SQL.
+
 ## Table recovery with a matching definition — 2026-12-20
 
 [Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
