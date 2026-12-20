@@ -9,6 +9,47 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed SDK checks for Table recovery — 2026-12-20
+
+The [pinned SDK workflow](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775)
+passed all nine jobs. Its test merge `be7cbe348`, [SDK candidate
+`0df844c0`](https://github.com/spoke-sh/transit-sdks/commit/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d)
+and [merged SDK #6](https://github.com/spoke-sh/transit-sdks/pull/6) shared Git tree
+`a31f3887c2eb36b8e8ba2e1ecc672eb59bf26af7`. Every recorded native import
+used clean [Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+and the [same definition and lock](#table-recovery-with-a-matching-definition--2026-12-20).
+A fresh checkout also ran `nix develop --command just prepare` directly
+against GitHub with `SDK_TRANSIT_REVISION` unset. The prepared revision,
+version, source archive hash and signed fixtures matched.
+
+The [SDK workflow](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/.github/workflows/ci.yml)
+built client and authority fixtures in Debug and ReleaseSafe. The
+[checks job](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076452)
+passed `just ci::checks`. Each installed job used the verified bundles and
+ran its own [SDK recipe](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tasks/ci.just).
+
+| Installed job | Scope | Completed phases | Native imports |
+| --- | --- | ---: | ---: |
+| [Conformance](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076499) | Native ABI, logical types, interop, connectors and Zig | 116 | 16 |
+| [Scripting](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076447) | Python, Node and Ruby | 146 | 22 |
+| [Systems](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076479) | Rust, Go and C | 146 | 16 |
+| [Managed](https://github.com/spoke-sh/transit-sdks/actions/runs/50675002775/job/156375076609) | Java, .NET and BEAM | 171 | 18 |
+
+The four evidence archives matched GitHub's SHA-256 digests. All 579
+recorded phases completed successfully. The 72 import records shared
+source digest `4529b6cb4fa3e01ced8a61361de795b1c09b5971ca7b3cc767187fd9578f34b3`.
+File sizes and digests agreed across repeated imports of each fixture
+family and build profile.
+
+A separate local scripting run passed. Local conformance reached the
+Station query timeout again after both signing vectors passed. The
+[isolated native repeat](#table-recovery-with-a-matching-definition--2026-12-20)
+passed. The installed results above come from the completed hosted jobs.
+Duplicate local jobs cancelled before disk admission contributed no passes.
+These checks establish consumer compatibility for the exercised surfaces.
+Transit separately tests decision recovery via the signed Table caller
+and native SQL.
+
 ## Table recovery with a matching definition — 2026-12-20
 
 [Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
