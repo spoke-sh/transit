@@ -141,6 +141,7 @@ def reject_open(root, segment, point, expected_error, open_node):
     damaged = segment.read_bytes()
     log = root / "node.log"
     offset = log.stat().st_size
+    mark = len(events(root))
     try:
         open_node(point)
     except RuntimeError as failure:
@@ -150,7 +151,7 @@ def reject_open(root, segment, point, expected_error, open_node):
     message = log.read_bytes()[offset:]
     assert b"service.failed" in message and expected_error.encode() in message, message[-500:]
     if point == "fail_recovery":
-        assert b"TOKEN failed-recovery-sync" in message
+        assert events(root)[mark:].count(["failed-recovery-sync"]) == 1
     assert segment.read_bytes() == damaged
     shutil.rmtree(native)
     original.rename(native)

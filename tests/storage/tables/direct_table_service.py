@@ -1724,6 +1724,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             log.flush()
             log.seek(0)
             sys.stderr.write(log.read()[-48000:])
+            trace = root / "token.events"
+            if trace.is_file():
+                sys.stderr.write(trace.read_text()[-48000:])
             raise
         finally:
             if kv_caller is not None and kv_caller.poll() is None:

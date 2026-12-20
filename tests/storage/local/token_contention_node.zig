@@ -23,8 +23,20 @@ var waiting = std.atomic.Value(bool).init(false);
 var syncs = std.atomic.Value(u64).init(0);
 var puts = std.atomic.Value(u64).init(0);
 
-fn event(comptime fmt: []const u8, args: anytype) void {
-    std.debug.print("TOKEN " ++ fmt ++ "\n", args);
+// A formatted stderr line can interleave with the node's structured logs.
+// Keep probe records together across workers and reopen at the previous end.
+// Use the original I/O so a probe write cannot trigger a WAL interruption.
+var trace: std.Io.File = undefined;
+var trace_offset: u64 = undefined;
+var trace_lock: std.Io.Mutex = .init;
+
+pub fn event(comptime fmt: []const u8, args: anytype) void {
+    var buffer: [512]u8 = undefined;
+    const line = std.fmt.bufPrint(&buffer, "TOKEN " ++ fmt ++ "\n", args) catch @panic("token event too large");
+    trace_lock.lockUncancelable(io);
+    defer trace_lock.unlock(io);
+    trace.writePositionalAll(io, line, trace_offset) catch @panic("token event write failed");
+    trace_offset += line.len;
 }
 
 fn take(name: []const u8) !bool {
@@ -240,6 +252,9 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     dir = try std.Io.Dir.cwd().openDir(io, std.fs.path.dirname(args[1]).?, .{});
     defer dir.close(io);
+    trace = try dir.createFile(io, "token.events", .{ .truncate = false, .permissions = .fromMode(0o600) });
+    defer trace.close(io);
+    trace_offset = try trace.length(io);
     capacity = try take("capacity");
     var vtable = io.vtable.*;
     try interruption.install(io, dir, &vtable);

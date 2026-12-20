@@ -4,8 +4,10 @@ from dataclasses import replace
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler
 import json
+from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -17,6 +19,24 @@ from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
 
 
 class TokenCapacityEvidence(unittest.TestCase):
+    def test_probe_records_are_independent_of_interleaved_node_logs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            line = b"TOKEN account 64 74 0 0 15 4 0 0 7 1 4608 0 0 0 0 0 0 0 272384 14780568 268435456\n"
+            mixed = line.replace(b"14780568 ", b"147805682026-12-20T10:58:39Z WARN StorageQuota\n ")
+            (root / "node.log").write_bytes(mixed + b"TOKEN stop before\n")
+            trace = root / "token.events"
+            trace.write_bytes(line)
+            sample, = capacity.samples(contention.events(root))
+            self.assertEqual((sample.account, sample.peak), (64, 14780568))
+            with trace.open("ab") as stream:
+                stream.write(b"TOKEN failed-recovery-sync\n")
+            self.assertEqual(contention.events(root)[1:], [["failed-recovery-sync"]])
+            for invalid in (line.rstrip(), mixed, b"TOKEN \n"):
+                with self.subTest(invalid=invalid), self.assertRaises(AssertionError):
+                    trace.write_bytes(invalid)
+                    contention.events(root)
+
     def test_residents_must_refresh_at_a_fixed_catalog_position(self):
         binding = dict(budget=dict(bytes=512))
         inputs = dict(seeds=[binding] * 3, winner=binding)

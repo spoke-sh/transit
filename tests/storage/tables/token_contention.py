@@ -34,8 +34,13 @@ class ReplyFault:
 
 
 def events(root):
-    return [line.split()[1:] for line in (root / "node.log").read_text().splitlines()
-            if line.startswith("TOKEN ")]
+    data = (root / "token.events").read_bytes()
+    assert not data or data.endswith(b"\n"), "Truncated token event"
+    records = []
+    for line in data.decode("ascii").splitlines():
+        assert line.startswith("TOKEN ") and line[6:].strip(), line
+        records.append(line.split()[1:])
+    return records
 
 
 def wait_event(root, mark, name, *children):
