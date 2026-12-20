@@ -1289,6 +1289,23 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     direct_server_test.has_side_effects = true;
     direct_server_test.stdio = .inherit;
     b.step("test-server-direct-tables", "Prove installed SQL uses the direct Table owner and exact bootstrap recovery").dependOn(&direct_server_test.step);
+    const collection_seed = b.addExecutable(.{ .name = "transit-installed-collection-seed", .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/storage/local/installed_collection.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
+            .{ .name = "transit_core", .module = b.dependency("transit_core", .{ .target = target, .optimize = optimize }).module("transit_core") },
+        },
+    }) });
+    const collection_server_test = b.addSystemCommand(&.{ "python3", "-B" });
+    collection_server_test.addFileArg(b.path("tests/runner/launch.py"));
+    collection_server_test.addFileArg(b.path("tests/interfaces/installation/server_direct_collection.py"));
+    collection_server_test.addArtifactArg(transit_cli);
+    collection_server_test.addArtifactArg(collection_seed);
+    collection_server_test.has_side_effects = true;
+    collection_server_test.stdio = .inherit;
+    b.step("test-server-direct-collection", "Verify installed native and direct collection across restart").dependOn(&collection_server_test.step);
     const managed_server_test = b.addSystemCommand(&.{ "python3", "-B" });
     managed_server_test.addFileArg(b.path("tests/runner/launch.py"));
     managed_server_test.addFileArg(b.path("tests/interfaces/installation/server_managed_tables.py"));

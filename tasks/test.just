@@ -929,6 +929,10 @@ server-scenarios *args:
 server-direct-tables:
     zig build test-server-direct-tables -Doptimize=ReleaseSafe
 
+# Automatic local collection with installed SQL reads and real reader grace.
+server-direct-collection:
+    zig build test-server-direct-collection -Doptimize=ReleaseSafe
+
 server-direct-faults:
     zig build test-server-direct-faults -Doptimize=ReleaseSafe
 
