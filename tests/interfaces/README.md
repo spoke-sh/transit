@@ -56,7 +56,8 @@ It raises the collection threshold to keep new passes ineligible and spaces
 bounded steps by 5 ms during marking and 40 ms during sweep. The installed
 manager runs during reader grace with the ordinary one-second cadence.
 The trusted clock, six-minute grace, two-second operation timeout and synchronous
-durability stay in effect. Readiness and disk admission have separate budgets.
+durability stay in effect. The [exclusive disk wait](../runner/README.md#concurrent-local-disk-proofs)
+precedes fixture creation and the readiness deadline.
 
 The [disk checks](../storage/README.md#collection-recovery) match each pending
 deletion to its allocation, check absence and verify FIFO cleanup. Reopen the

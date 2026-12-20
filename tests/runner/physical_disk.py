@@ -57,6 +57,7 @@ def driver_mode(driver, args):
     if driver in ('performance/load/scenarios.py',
                   'interfaces/installation/server_logging.py',
                   'interfaces/installation/server_board_package.py',
+                  'interfaces/installation/server_direct_collection.py',
                   'interfaces/installation/server_managed_tables.py'):
         return 'exclusive'
     if driver == 'storage/tables/direct_table_service.py':

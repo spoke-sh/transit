@@ -19,6 +19,7 @@ class Launch(unittest.TestCase):
         for path in ('performance/console/gate.py', 'performance/load/scenarios.py',
                      'interfaces/installation/server_logging.py',
                      'interfaces/installation/server_board_package.py',
+                     'interfaces/installation/server_direct_collection.py',
                      'interfaces/installation/server_managed_tables.py'):
             self.assertTrue((ROOT / 'tests' / path).is_file())
             self.assertEqual(driver_mode(path, []), 'exclusive')
@@ -30,7 +31,6 @@ class Launch(unittest.TestCase):
             if 'tests/runner/launch.py' in command:
                 index = command.index('tests/runner/launch.py') + 1
                 self.assertIsNone(driver_mode(command[index].removeprefix('tests/'), command[index + 1:]))
-        self.assertEqual(driver_mode('interfaces/installation/server_direct_collection.py', []), 'shared')
         direct = 'storage/tables/direct_table_service.py'
         for mode in ('managed', 'maintenance'):
             self.assertEqual(driver_mode(direct, ['node', 'client', mode]), 'exclusive')
