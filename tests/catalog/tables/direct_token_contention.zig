@@ -484,6 +484,7 @@ fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
 pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anytype, dir: std.Io.Dir, phase: []const u8) !void {
     const self: Self = .{ .init = init, .client = client, .dir = dir };
     if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6], .{}, false);
+    if (std.mem.startsWith(u8, phase, "last-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6], .{}, true);
     if (std.mem.eql(u8, phase, "account")) return self.openAccount(profile.role);
     const saved = try self.read(Saved, "inputs.json");
     if (std.mem.startsWith(u8, phase, "retain-")) return self.retention(&saved, phase[7..]);
@@ -530,6 +531,21 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
         // The proxy drops one successful response without delivering a receipt.
         try t.expectError(error.HttpConnectionClosing, submit(client, first));
         try t.expect(client.service.last_rejection == null);
+    } else if (std.mem.eql(u8, phase, "capacity-rival")) {
+        try t.expectError(error.StorageQuota, submit(client, saved.rival));
+    } else if (std.mem.eql(u8, phase, "at-limit")) {
+        const found = try self.discover(&saved);
+        try t.expectEqualDeep(found, try submit(client, first));
+        try t.expectEqualDeep(found, try submit(client, saved.alternate));
+        var changed = first;
+        changed.fingerprint[1] ^= 1;
+        try t.expectError(error.Conflict, submit(client, changed));
+        try t.expectError(error.StorageQuota, submit(client, saved.rival));
+        try t.expect(try T.lookup(client, saved.rival.key) == null);
+        try t.expect(try T.operation(client, @splat(other), 1) == null);
+        for ([_]bool{ false, true }) |pending| {
+            try t.expectEqualDeep(T.Page{}, try T.list(client, @splat(other), null, pending));
+        }
     } else if (std.mem.eql(u8, phase, "rival")) {
         try t.expectError(error.Conflict, submit(client, saved.rival));
     } else if (std.mem.eql(u8, phase, "lookup")) {

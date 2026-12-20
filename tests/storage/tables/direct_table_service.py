@@ -814,6 +814,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             stop(authority)
             authority = None
             settings["table"] = {"catalog": json.loads(profile.read_text())["catalog"], "registrar": {"principal": 0, "seed_file": str(seed)}}
+            if mode == "token-capacity" and artifacts[0] in ("aq", "qa"):
+                settings["table"]["client_token_quota"] = 4  # Three seeds plus one winner.
             config.write_text(json.dumps(settings))
             authority = start()
             if mode == "append-interruption":

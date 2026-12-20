@@ -7,9 +7,9 @@ import subprocess
 
 from runner.capture import identity, provenance
 from runner.paths import ROOT
-from storage.tables.token_contention import events, frames, read_pair, wait_event
+from storage.tables.token_contention import check_race, events, frames, overlap, read_pair, wait_event
 
-CASES = ("account", "connect", "table")
+CASES = ("account", "connect", "table", "aq", "qa")
 RESERVATIONS = ("resident_bytes", "workspace_bytes", "participants", "statements", "savepoints")
 
 
@@ -81,7 +81,7 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
         call("control")
         return samples(events(root)[mark:])
 
-    call("account" if case == "account" else "seed-aq")
+    call("last-" + case if case in ("aq", "qa") else "account" if case == "account" else "seed-aq")
     original = (root / "inputs.json").read_bytes()
     inputs = json.loads(original)
     definition = inputs["winner"]["key"]["definition"]
@@ -95,6 +95,8 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
         check_residents(before, after, sum(part == 1 for part, _ in base), inputs, transaction)
         assert frames(root, definition).keys() - base.keys() == {(2, 2)}
         evidence = dict(residents=[vars(r) for r in after])
+    elif case in ("aq", "qa"):
+        evidence = final_slot(root, definition, inputs, case, base, command, call, fault, restart)
     else:
         evidence = revoke(root, definition, inputs, case, base, command, call, restart)
     assert (root / "inputs.json").read_bytes() == original
@@ -149,3 +151,38 @@ def revoke(root, definition, inputs, right, base, command, call, restart):
     for row in samples(events(root)[mark:]):
         charges(row, 61, 4, inputs["seeds"] + [inputs["winner"]], 1)
     return dict(revoked=right, buffered=actions, recovered=True)
+
+
+def final_slot(root, definition, inputs, order, base, command, call, fault, restart):
+    assert inputs["winner"]["key"]["account"] == [61] * 32
+    assert inputs["rival"]["key"]["account"] == [62] * 32
+    assert len(inputs["seeds"]) == 3
+    call("checkpoint")
+    race = overlap(root, command, "capacity-rival")
+    partition, lsn = check_race(order, race, base, fault.dropped)
+    decided = frames(root, definition)
+    assert base.items() <= decided.items() and decided.keys() - base.keys() == {(partition, lsn)}
+    assert fault.dropped[0]["binding"] == inputs["winner"]
+    queue = order == "qa"
+    for step in ("live", "recover", "settled"):
+        if step == "settled" and queue:
+            call("settle")
+        if step != "live":
+            restart()
+        mark = len(events(root))
+        call(step)
+        assert json.loads((root / "observed.json").read_bytes()) == fault.dropped[0]
+        call("at-limit")
+        observations = samples(events(root)[mark:])
+        assert {row.account for row in observations} == {61, 62}
+        settled = step == "settled" and queue
+        for row in observations:
+            if row.account == 61:
+                charges(row, 61, 4, inputs["seeds"] + [inputs["winner"]], 1 + int(queue and not settled))
+            else:
+                charges(row, 62, 4, [], 0)
+                assert row.operation_id == row.operation == 0
+        current = frames(root, definition)
+        assert decided.items() <= current.items()
+        assert sorted(part for part, _ in current.keys() - decided.keys()) == ([1, 5] if settled else [])
+    return dict(race=race, catalog_limit=4, lost_replies=len(fault.dropped), winner=order[0])

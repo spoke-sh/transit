@@ -136,33 +136,34 @@ def read_pair(root, command):
             reader.wait(timeout=15)
 
 
+def overlap(root, command, rival="rival"):
+    mark = len(events(root))
+    children = []
+    try:
+        (root / "arm").touch()
+        children.append(subprocess.Popen(command("winner", True)))
+        wait_event(root, mark, "paused", *children)
+        children.append(subprocess.Popen(command(rival)))
+        wait_event(root, mark, "blocked", *children)
+        (root / "release").touch()
+        for child in children:
+            assert child.wait(timeout=35) == 0, child.args[2]
+    finally:
+        if any(child.poll() is None for child in children):
+            (root / "release").touch()
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=15)
+    return events(root)[mark:]
+
+
 def exercise(node, caller, url, proxy, profile, root, schedule, fault, restart):
     def command(phase, via_proxy=False):
         return [caller, proxy if via_proxy else url, "token-contention-" + phase, str(profile)]
 
     def call(phase, via_proxy=False):
         subprocess.run(command(phase, via_proxy), check=True, timeout=90)
-
-    def overlap():
-        mark = len(events(root))
-        children = []
-        try:
-            (root / "arm").touch()
-            children.append(subprocess.Popen(command("winner", True)))
-            wait_event(root, mark, "paused", *children)
-            children.append(subprocess.Popen(command("rival")))
-            wait_event(root, mark, "blocked", *children)
-            (root / "release").touch()
-            for child in children:
-                assert child.wait(timeout=35) == 0, child.args[2]
-        finally:
-            if any(child.poll() is None for child in children):
-                (root / "release").touch()
-            for child in children:
-                if child.poll() is None:
-                    child.kill()
-                child.wait(timeout=15)
-        return events(root)[mark:]
 
     call("seed-" + schedule)
     original = (root / "inputs.json").read_bytes()
@@ -184,7 +185,7 @@ def exercise(node, caller, url, proxy, profile, root, schedule, fault, restart):
     baseline = usage(events(root)[mark:])
     check_usage(baseline, saved["seeds"], 1)
     assert frames(root, definition) == before
-    race = overlap()
+    race = overlap(root, command)
     partition, lsn = check_race(schedule, race, before, fault.dropped)
     decided = frames(root, definition)
     assert before.items() <= decided.items()
