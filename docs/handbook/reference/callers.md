@@ -114,6 +114,32 @@ native operation or its accepted work. Close must join active native ownership
 according to the binding contract; freeing buffers while native I/O still uses
 them is invalid.
 
+### Recovering a Table write
+
+**Before sending**, retain the matching build and definition, the original
+connection and account, and the token. For a signed direct write, also keep
+the request fingerprint, the exact proposal and its staged intent. For
+[native SQL](../../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery),
+save the instance, database and source, exact SQL text, typed parameters and
+execution mode. A prepared handle expires with its session.
+
+**After a lost reply**, reconnect with current rights. Use direct
+`client_token.lookup` with the original key or SQL `status` with the token.
+Save the account operation ID when available and check that lookup by ID
+agrees. A denial leaves the outcome unknown. Restore access before inspecting
+again. Absence can race acceptance, so any retry must use the original
+request and token. Changing the token can apply a second write.
+
+**On recovery**, distinguish [acceptance from a terminal Table result](tables.md).
+For example, a repeated delete may report one changed row after another writer
+has reinserted the key. The count belongs to the first delete. The new row
+survives. SQL status observes work without advancing it.
+
+**If definitions differ**, preserve the installation and original saved work.
+Use the [matching build](versioning.md#durable-data-and-pending-operations)
+to reconcile outstanding operations. Editing a definition, signing new work
+or resetting storage destroys the basis for that reconciliation.
+
 ## Calls, pages and results
 
 Station calls have durable correlation and recorded reply destinations. A timeout
