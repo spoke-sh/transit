@@ -238,6 +238,48 @@ test "single partition autocommit uses one WAL record and recovers exact INSERT 
     }
 }
 
+test "single partition autocommit counts mixed, empty and rejected decisions on disk" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var table = try owner(&wal, &objects);
+    defer table.deinit();
+    var access: Access = .{};
+    _ = try table.apply(binding(&table, 1, .create), &.{}, .point, access.guard());
+    try fill(&table, &access, 1, 2, 2);
+    const Case = struct { sql: []const u8, counts: ?[2]u64 };
+    const cases = [_]Case{
+        .{ .sql = "UPDATE events SET value = 9 WHERE id = 1", .counts = .{ 1, 1 } },
+        .{ .sql = "UPDATE events SET value = 9 WHERE id <= 2", .counts = .{ 2, 1 } },
+        .{ .sql = "UPDATE events SET value = 7 WHERE id = 3", .counts = .{ 0, 0 } },
+        .{ .sql = "DELETE FROM events WHERE id = 3", .counts = .{ 0, 0 } },
+        .{ .sql = "UPDATE events SET id = 2 WHERE id = 1", .counts = null },
+    };
+    for (cases, 0..) |case, i| {
+        var compiled = try f.TableDml.compile(t.allocator, case.sql, "events", schema, null);
+        defer compiled.deinit();
+        var exact = binding(&table, 3 + i, if (compiled.plan.action == .update) .update else .delete);
+        exact.intent = try compiled.plan.fingerprint(t.allocator);
+        const request: s.TableDmlIntent.Request = .{ .binding = exact, .interpretation = table.root.declared(), .changes = &.{}, .ingestion = .bulk, .statement = compiled.plan };
+        const before = table.root.next_lsn;
+        const outcome = try table.commit(request, access.guard());
+        if (case.counts) |counts| {
+            try t.expectEqual(counts[0], outcome.committed.outcome.matched);
+            try t.expectEqual(counts[1], outcome.committed.outcome.affected);
+        } else try t.expectEqual(.duplicate_key, outcome.rejected.reason);
+        try t.expectEqual(before + 1, table.root.next_lsn);
+        try table.recover();
+        try t.expectEqualDeep(outcome, try table.operationState(exact, access.guard()));
+        try t.expectEqualDeep(outcome, try table.commit(request, access.guard()));
+        try t.expectEqual(before + 1, table.root.next_lsn);
+        try t.expect(table.root.pending == null);
+    }
+    try inspectRows(&table, 9, 2);
+}
+
 test "original DML retry after a later INSERT preserves rows counts and retained readers across disk reopen" {
     for ([_]d.Action{ .insert, .update, .delete }) |action| {
         var tmp = t.tmpDir(.{});
