@@ -134,6 +134,7 @@ pub fn resident(action: *const Action, index: usize) !void {
 // path and a reserved transaction control. Only the test binary reads this
 // directory alongside the signed operation. These observations never go on wire.
 var capacity = false;
+var decisions = false;
 pub fn observed(action: *const Action, catalog: *c.DirectCatalog, control: bool, index: usize, residents: anytype) void {
     if (capacity) {
         const selected = switch (action.*) {
@@ -211,12 +212,14 @@ fn read(context: *anyopaque, allocator: std.mem.Allocator, id: u64, from: u64, c
 fn put(context: *anyopaque, key: []const u8, bytes: []const u8, hash: [32]u8) !Objects.ObjectMeta {
     const meta = try original(context).objects().vtable.putImmutable(context, key, bytes, hash);
     _ = puts.fetchAdd(1, .monotonic);
+    if (decisions) event("puts {d}", .{1});
     return meta;
 }
 
 fn batch(context: *anyopaque, items: []const Objects.ImmutablePut, output: []Objects.ObjectMeta) !void {
     try original(context).objects().vtable.putImmutableBatch.?(context, items, output);
     _ = puts.fetchAdd(items.len, .monotonic);
+    if (decisions) event("puts {d}", .{items.len});
 }
 
 // Keep the provider context and every unobserved call unchanged.
@@ -245,17 +248,21 @@ pub fn objects(store: *backend.DataStore) Objects.ObjectStore {
 fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
     try interruption.sync(io, context, file);
     _ = syncs.fetchAdd(1, .monotonic);
+    if (decisions) event("sync", .{});
 }
 
 pub fn main(init: std.process.Init) !void {
     io = init.io;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (args.len == 3 and std.mem.eql(u8, args[1], "--inspect-decisions"))
+        return @import("table_decisions.zig").inspect(init, args[2]);
     dir = try std.Io.Dir.cwd().openDir(io, std.fs.path.dirname(args[1]).?, .{});
     defer dir.close(io);
     trace = try dir.createFile(io, "token.events", .{ .truncate = false, .permissions = .fromMode(0o600) });
     defer trace.close(io);
     trace_offset = try trace.length(io);
     capacity = try take("capacity");
+    decisions = try take("decisions");
     var vtable = io.vtable.*;
     try interruption.install(io, dir, &vtable);
     vtable.fileSync = sync;
