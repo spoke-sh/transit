@@ -8,10 +8,11 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Qualify one Transit and SDK source pair](#matching-definition-qualification)
-for [G.1b](#g1b-acceptance). Verify the signed Table decision, refusal of
-incompatible inputs and recovery of the original outcome before
-[G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
+**Next delivery:** Complete the [G.1b acceptance matrix](#g1b-acceptance)
+on the [pinned Transit and SDK pair](#matching-definition-qualification).
+The signed Table, native SQL and raw client checks have
+[focused evidence](../history/qualification/verification.md#table-recovery-with-a-matching-definition--2026-12-20).
+The remaining checks gate [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -1598,22 +1599,20 @@ Matching-definition qualification still gates G.1b.
 
 ##### Matching definition qualification
 
-**Plan for review after [#509](https://github.com/spoke-sh/transit/pull/509).**
-Can a caller recover an accepted Table write with the matching build while
-incompatible requests, saved work and storage fail before execution?
+The [reviewed plan](https://github.com/spoke-sh/transit/blob/8e8ef530fb75af59a1ce556a5588739b71410e1f/docs/roadmap/06-streams-queues-and-durable-runtime.md#matching-definition-qualification)
+followed [#509](https://github.com/spoke-sh/transit/pull/509).
+[Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+and the [SDK lock at `0df844c0`](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/flake.lock)
+select one Transit source and the existing v1 definition.
+The [recorded runs](../history/qualification/verification.md#table-recovery-with-a-matching-definition--2026-12-20)
+include the signed [combined INSERT](../../packages/zig/transit-catalog/src/fixtures/direct-commit-table-v1.json),
+the [split binding](../../packages/zig/transit-catalog/src/fixtures/direct-client-token-v1.json),
+incompatible inputs, refusal to open damaged copies and recovery with the
+matching build. All three installed callers recovered the same 11 outcomes
+per installation. The [caller guide](../handbook/reference/callers.md#recovering-a-table-write)
+explains how to recover after a lost reply.
 
-At [Transit `fc2adc892`](https://github.com/spoke-sh/transit/commit/fc2adc89253e1d469c4b9d9683ee33577efeff26),
-the [SDK lock at `bc0a03aa`](https://github.com/spoke-sh/transit-sdks/blob/bc0a03aafa07a3646dd16d9f0a48b11f9302a798/flake.lock)
-still selects [`e6d559bb`](https://github.com/spoke-sh/transit/commit/e6d559bbde956d913c524d243505d8988c774826).
-Both Transit revisions declare the same [definition](../../contracts/transit-v1.schema.json).
-The [Transit signing vectors](../../tests/fixtures/native/sdk-operations-v1.json)
-and [SDK copy](https://github.com/spoke-sh/transit-sdks/blob/bc0a03aafa07a3646dd16d9f0a48b11f9302a798/tests/sdk/sdk-operations-v1.json)
-are byte-identical. The lock predates the installed recovery checks.
-The [direct fixture](../../packages/zig/transit-catalog/src/fixtures/direct-client-token-v1.json)
-signs a Catalog `bind` for `DROP`. The combined write needs an independent
-signed example and one reproducible qualification run.
-
-- [ ] **1. Verify the signed decision.** Extend the [independent generator](../../tests/catalog/tables/direct_table_contract.py)
+- [x] **1. Verify the signed decision.** Extend the [independent generator](../../tests/catalog/tables/direct_table_contract.py)
   with a fully staged single-partition `INSERT` and its `client_token.commit_table`
   request. Keep the split binding as a control. In the [Catalog tests](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
   verify the signature, key, fingerprint and saved intent. Exercise committed
@@ -1621,7 +1620,7 @@ signed example and one reproducible qualification run.
   operation and owner position. Reject omitted required fields, altered
   signed content and inconsistent receipt positions. Check generated output
   with `just contract::direct-table-check` and `just check contracts`.
-- [ ] **2. Prove refusal and recovery together.** Extend the [signed schedule](../../tests/storage/tables/token_decisions.py)
+- [x] **2. Prove refusal and recovery together.** Extend the [signed schedule](../../tests/storage/tables/token_decisions.py)
   and [native SQL cases](../../tests/interfaces/sql_sessions/decisions.py).
   Independently omit the definition and supply the retired definition at
   the request, saved binding and token key boundaries where each is required.
@@ -1635,7 +1634,7 @@ signed example and one reproducible qualification run.
   to isolated copies of accepted Table history. Check directory, partition and
   frame mismatches independently. Withhold readiness and preserve history,
   then recover the untouched installation with its matching build.
-- [ ] **3. Freeze the Transit candidate.** Commit the tests and any required
+- [x] **3. Freeze the Transit candidate.** Commit the tests and any required
   fixes. Record the clean full revision, base version, [current definition](../../packages/zig/transit-protocol/src/Growth.zig),
   schema and fixture digests, build profiles and binary hashes. Keep the
   current v1 definition for compatible changes. If an incompatible change
@@ -1651,6 +1650,8 @@ signed example and one reproducible qualification run.
   with their normal native artifacts. Report the actual SDK surfaces tested.
   Transit owns the signed direct and SQL proofs. Each repository keeps its
   own CI, nightly and release inputs.
+  The pin, binding checks and [raw client vectors](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tests/sdk/client_abi_growing.py)
+  passed. The four installed lanes remain a separate requirement.
 - [ ] **5. Repeat the full local acceptance matrix.** Run the [G.1a and G.1b checks](#validation-required-for-review-and-implementation)
   on the frozen Transit source, including the clean `formal`, `core`,
   `storage-query` and `interfaces-sql` lanes. Reproduce all five
