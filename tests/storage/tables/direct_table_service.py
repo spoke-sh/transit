@@ -219,11 +219,14 @@ class ApplicationFaults:
 
 
 def run(node, caller, mode="tables", *artifacts, peers=None):
-    if mode not in ("token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
+    if mode not in ("token-capacity", "token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "log-baseline", "tables", "managed", "managed-board", "managed-board-browser", "queues", "kv", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result", "maintenance", "stream-maintenance", "growth", "resource-growth", "dependency-growth", "prepared", "count-ranges", "collations", "projection", "authorization", "dependencies", "resources", "callers", "abi", "sdk-python", "sdk-node", "sdk-ruby", "sdk-java", "sdk-dotnet", "sdk-rust", "sdk-beam", "sdk-c", "board", "board-browser", "relational", "relational-python", "relational-node"):
         raise ValueError("Unknown direct service proof mode")
     if mode == "append-interruption":
         from storage.tables import append_interruption
         assert len(artifacts) == 1 and artifacts[0] in append_interruption.POINTS
+    elif mode == "token-capacity":
+        from storage.tables import token_capacity
+        assert len(artifacts) == 1 and artifacts[0] in token_capacity.CASES
     elif mode == "token-contention":
         assert len(artifacts) == 1 and artifacts[0] in ("aq", "qa", "ab", "ba")
     elif mode in ("state-transaction", "mixed-transaction", "station-transaction", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
@@ -252,7 +255,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         request_memory = direct_table_maintenance.RequestMemory() if mode == "maintenance" else None
         if request_memory is not None or mode in ("tables", "state-transaction", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "log-token", "workload-token", "workload-result"):
             settings["request_metrics"] = True
-        if mode in ("token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
+        if mode in ("token-capacity", "token-retention", "token-contention", "append-interruption", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc", "station-transaction", "managed", "managed-board", "managed-board-browser", "log-baseline", "resources", "resource-growth", "queues", "mixed-transaction", "queue-transfer", "automatic-queue-transfer", "workload-token", "workload-result"):
             settings["genesis"]["max_clock_error_ms"] = 10000
         if mode in ("resource-growth", "exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
             # Match the installed native cache. The 139 live resources still
@@ -268,6 +271,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         kv_caller = None
 
         def launch():
+            if mode == "token-capacity":
+                (root / "capacity").touch()
             return subprocess.Popen([node, str(config), "--bootstrap"], stdout=log, stderr=subprocess.STDOUT)
 
         def start():
@@ -336,7 +341,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         managed_fault = {"pages_before_failure": None, "failed": False, "staging_reply_lost": False, "attachments_withheld": 0}
         application_faults = ApplicationFaults() if mode in ("managed", "managed-board", "managed-board-browser") else None
         from storage.tables import token_contention
-        contention = token_contention.ReplyFault() if mode in ("token-contention", "token-retention") else None
+        contention = token_contention.ReplyFault() if mode in ("token-contention", "token-retention", "token-capacity") else None
         from storage import exchange_capture
         exchange_faults = (exchange_capture.Faults(root) if mode == "exchange-storage"
                            else exchange_capture.LifecycleFaults(root) if mode == "exchange-lifecycle"
@@ -809,6 +814,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             stop(authority)
             authority = None
             settings["table"] = {"catalog": json.loads(profile.read_text())["catalog"], "registrar": {"principal": 0, "seed_file": str(seed)}}
+            if mode == "token-capacity" and artifacts[0] in ("aq", "qa"):
+                settings["table"]["client_token_quota"] = 4  # Three seeds plus one winner.
             config.write_text(json.dumps(settings))
             authority = start()
             if mode == "append-interruption":
@@ -917,12 +924,22 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 token_retention.exercise(node, caller, url, endpoint, profile, root, contention, reopen)
                 return
             if contention is not None:
-                def replace_node():
+                def replace_node(storage=None):
                     nonlocal authority
-                    authority.kill()
-                    assert authority.wait(timeout=15) == -signal.SIGKILL
-                    authority = None
+                    if authority is not None:
+                        authority.kill()
+                        assert authority.wait(timeout=15) == -signal.SIGKILL
+                        authority = None
+                    if mode == "token-capacity":
+                        if storage is None:
+                            settings.pop("storage", None)
+                        else:
+                            settings["storage"] = storage
+                        config.write_text(json.dumps(settings))
                     authority = start()
+                if mode == "token-capacity":
+                    token_capacity.exercise(node, caller, url, endpoint, profile, root, artifacts[0], contention, replace_node)
+                    return
                 token_contention.exercise(node, caller, url, endpoint, profile, root, artifacts[0], contention, replace_node)
                 return
             if mode in ("exchange-storage", "exchange-retention", "exchange-lifecycle", "exchange-lifecycle-gc"):
@@ -1707,6 +1724,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             log.flush()
             log.seek(0)
             sys.stderr.write(log.read()[-48000:])
+            trace = root / "token.events"
+            if trace.is_file():
+                sys.stderr.write(trace.read_text()[-48000:])
             raise
         finally:
             if kv_caller is not None and kv_caller.poll() is None:
@@ -1729,6 +1749,11 @@ def main_with_callers(peers=None):
         from storage.tables.append_interruption import POINTS
         for point in POINTS:
             run(sys.argv[1], sys.argv[2], "append-interruption", point)
+        return
+    if sys.argv[3:] == ["token-capacity"]:
+        from storage.tables import token_capacity
+        for case in token_capacity.CASES:
+            run(sys.argv[1], sys.argv[2], "token-capacity", case)
         return
     if sys.argv[3:] == ["token-contention"]:
         for order in ("aq", "qa", "ab", "ba"):

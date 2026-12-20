@@ -56,8 +56,11 @@ Clean clones have different build outputs but can share the same physical
 `/var/tmp` journal. Concurrent synchronous writes can consume the SQL and
 installation deadlines. The launcher takes an exclusive advisory lock before
 running the console gate, installed performance scenarios, server logging,
-single-executable startup and both Managed Tables drivers. The console gate holds it through all five fresh
-installations. Rechecking saved transcripts takes no lock.
+single-executable startup, both Managed Tables drivers and the direct Table
+maintenance proof. The latter keeps its writer, readers and compactor
+concurrent under the same two-second maintenance deadline. The console gate
+holds the lock through all five fresh installations. Rechecking saved
+transcripts takes no lock.
 
 Other installation, local storage, direct Table and growing-service drivers
 participate in shared mode. They can run together. The lane runner also takes

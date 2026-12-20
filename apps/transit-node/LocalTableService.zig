@@ -181,6 +181,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         resident.catalog.options.stream_recoveries = self.options.stream_recoveries;
         resident.catalog.options.queue_recovery = self.options.queue_recovery;
         resident.catalog.options.queue_recoveries = self.options.queue_recoveries;
+        if (TokenProbe != void) try TokenProbe.beforeRefresh(&request.action, &resident.catalog);
         if (resident.catalog.store.recovery_required or (self.recovery_state != null and self.recovery_state.?.reconcile))
             try resident.catalog.recover()
         else
@@ -226,6 +227,7 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         else
             try c.client.LocalEndpoint.clone(output_allocator, response);
         errdefer if (format == .json) output_allocator.free(output);
+        if (TokenProbe != void) try TokenProbe.buffered(&request.action);
         if (self.before_reply) |inject| try inject.run(inject.context, self.engine);
         var confirmed = try policy.observation();
         if (std.meta.eql(confirmed, observed)) return output;

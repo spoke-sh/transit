@@ -22,7 +22,7 @@ def wal(root, definition):
     return floor, tail, cleaned
 
 
-def table_roots(root, definition):
+def table_roots(root, definition, *, live_tail=None):
     roots = {}
 
     def visit(partition, lsn, body):
@@ -36,8 +36,9 @@ def table_roots(root, definition):
         if partition not in roots or roots[partition]["next_lsn"] <= lsn:
             roots[partition] = current
 
-    frames(root, definition, visit)
-    assert roots[2]["next_lsn"] == wal(root, definition)[1]
+    frames(root, definition, visit, published=None if live_tail is None else (2, live_tail))
+    expected = wal(root, definition)[1] if live_tail is None else live_tail
+    assert roots[2]["next_lsn"] == expected
     return roots
 
 
@@ -100,16 +101,19 @@ def archive(root, definition, reopen):
     deadline = time.monotonic() + 180
     while True:
         assert child.poll() is None and time.monotonic() < deadline, ("archive", through)
-        floor, _, cleaned = wal(root, definition)
+        floor, tail, cleaned = wal(root, definition)
         if cleaned >= through and floor == cleaned:
-            # Trim and checkpoint have independent progress. Inspect committed
-            # frames only with maintenance stopped.
-            reopen()
-            current = table_roots(root, definition)[2]
-            if current["recovery"] and current["recovery"]["next_lsn"] >= through and current["maintenance"]["archive_target"] is None:
+            # Trim can finish before the checkpoint and archive completion
+            # frames publish. Stopping here could interrupt either append.
+            published = table_roots(root, definition, live_tail=tail)[2]
+            recovery = published["recovery"]
+            if recovery and recovery["next_lsn"] >= through and published["maintenance"]["archive_target"] is None:
+                reopen()
+                # With maintenance stopped, require the full physical suffix
+                # and published metadata to agree just as in every later check.
+                current = table_roots(root, definition)[2]
                 check_trim(current, wal(root, definition), through)
                 return current
-            child = reopen("archive")
         time.sleep(.1)
 
 

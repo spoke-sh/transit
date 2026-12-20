@@ -34,8 +34,13 @@ class ReplyFault:
 
 
 def events(root):
-    return [line.split()[1:] for line in (root / "node.log").read_text().splitlines()
-            if line.startswith("TOKEN ")]
+    data = (root / "token.events").read_bytes()
+    assert not data or data.endswith(b"\n"), "Truncated token event"
+    records = []
+    for line in data.decode("ascii").splitlines():
+        assert line.startswith("TOKEN ") and line[6:].strip(), line
+        records.append(line.split()[1:])
+    return records
 
 
 def wait_event(root, mark, name, *children):
@@ -49,7 +54,7 @@ def wait_event(root, mark, name, *children):
     raise AssertionError((name, events(root)[mark:]))
 
 
-def frames(root, definition, visit=None):
+def frames(root, definition, visit=None, *, published=None):
     """Count frames on disk independently of the provider's returned receipts."""
     result = {}
     for path in (root / "native/wal").glob("part-*-*.twal"):
@@ -57,8 +62,12 @@ def frames(root, definition, visit=None):
         partition, lsn = int(partition), int(first)
         if partition == 0:  # Native grants and bootstrap have their own WAL.
             continue
+        # A live archive reader supplies one (partition, exclusive tail)
+        # from published metadata. Never read a concurrently appended suffix.
+        if published is not None and (partition != published[0] or lsn >= published[1]):
+            continue
         with path.open("rb") as stream:
-            while header := stream.read(128):
+            while (published is None or lsn < published[1]) and (header := stream.read(128)):
                 assert len(header) == 128 and header[:5] == b"TWAL\x01"
                 assert header[64:96].hex() == definition
                 assert struct.unpack_from("<HQ", header, 6) == (128, partition)
@@ -120,33 +129,50 @@ def usage(rows):
     return [row for row in rows if row[0] == "usage"]
 
 
+def read_pair(root, command):
+    mark = len(events(root))
+    (root / "hold").touch()
+    reader = subprocess.Popen(command)
+    try:
+        wait_event(root, mark, "reading", reader)
+        subprocess.run(command, check=True, timeout=90)
+        (root / "release").touch()
+        assert reader.wait(timeout=35) == 0
+    finally:
+        if reader.poll() is None:
+            (root / "release").touch()
+            reader.kill()
+            reader.wait(timeout=15)
+
+
+def overlap(root, command, rival="rival"):
+    mark = len(events(root))
+    children = []
+    try:
+        (root / "arm").touch()
+        children.append(subprocess.Popen(command("winner", True)))
+        wait_event(root, mark, "paused", *children)
+        children.append(subprocess.Popen(command(rival)))
+        wait_event(root, mark, "blocked", *children)
+        (root / "release").touch()
+        for child in children:
+            assert child.wait(timeout=35) == 0, child.args[2]
+    finally:
+        if any(child.poll() is None for child in children):
+            (root / "release").touch()
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=15)
+    return events(root)[mark:]
+
+
 def exercise(node, caller, url, proxy, profile, root, schedule, fault, restart):
     def command(phase, via_proxy=False):
         return [caller, proxy if via_proxy else url, "token-contention-" + phase, str(profile)]
 
     def call(phase, via_proxy=False):
         subprocess.run(command(phase, via_proxy), check=True, timeout=90)
-
-    def overlap():
-        mark = len(events(root))
-        children = []
-        try:
-            (root / "arm").touch()
-            children.append(subprocess.Popen(command("winner", True)))
-            wait_event(root, mark, "paused", *children)
-            children.append(subprocess.Popen(command("rival")))
-            wait_event(root, mark, "blocked", *children)
-            (root / "release").touch()
-            for child in children:
-                assert child.wait(timeout=35) == 0, child.args[2]
-        finally:
-            if any(child.poll() is None for child in children):
-                (root / "release").touch()
-            for child in children:
-                if child.poll() is None:
-                    child.kill()
-                child.wait(timeout=15)
-        return events(root)[mark:]
 
     call("seed-" + schedule)
     original = (root / "inputs.json").read_bytes()
@@ -168,7 +194,7 @@ def exercise(node, caller, url, proxy, profile, root, schedule, fault, restart):
     baseline = usage(events(root)[mark:])
     check_usage(baseline, saved["seeds"], 1)
     assert frames(root, definition) == before
-    race = overlap()
+    race = overlap(root, command)
     partition, lsn = check_race(schedule, race, before, fault.dropped)
     decided = frames(root, definition)
     assert before.items() <= decided.items()
@@ -178,18 +204,7 @@ def exercise(node, caller, url, proxy, profile, root, schedule, fault, restart):
     # Hold an ordinary reader in one resident. A second signed read must
     # discover the same receipt through a different resident.
     mark = len(events(root))
-    (root / "hold").touch()
-    reader = subprocess.Popen(command("lookup"))
-    try:
-        wait_event(root, mark, "reading", reader)
-        call("lookup")
-        (root / "release").touch()
-        assert reader.wait(timeout=35) == 0
-    finally:
-        if reader.poll() is None:
-            (root / "release").touch()
-            reader.kill()
-            reader.wait(timeout=15)
+    read_pair(root, command("lookup"))
     readers = usage(events(root)[mark:])
     assert len(readers) == 2 and readers[0][6] != readers[1][6], readers
     assert all(row[7:9] == race[6][2:] for row in readers)

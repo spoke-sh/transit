@@ -78,7 +78,12 @@ pub fn init(allocator: std.mem.Allocator, io: std.Io, config: Config, engine: *b
     defer catalog.deinit();
     // Validate retained configuration/history before listener readiness. This
     // does not initialize or execute an application's catalog declaration.
-    try catalog.recover();
+    const held = if (Probe != void) try Probe.holdStartup(&catalog) else null;
+    defer if (held) |bytes| allocator.free(bytes);
+    catalog.recover() catch |err| {
+        if (Probe != void) Probe.recoveryFailure(err);
+        return err;
+    };
     const recovered = try catalog.recoveryState();
     const transfers: ?@import("LocalQueueTransfers.zig").Identity = if (config.queue_transfers) |value| .{ .principal = value.principal, .key = try @import("transit_client").readKey(allocator, io, value.seed_file), .role = value.role, .account = value.account, .limits = value.limits, .budget = value.budget } else null;
     return .{ .configuration = config.catalog, .registrar = .{ .principal = config.registrar.principal, .key = key, .role = config.registrar.role }, .options = options, .recovery = recovered, .log_waits = try LogWaits.create(allocator, io), .queue_transfers = transfers };
@@ -376,7 +381,7 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
         else
             service.executeResultRef(format, attempt_arena, output_allocator, request);
         if (Probe != void) {
-            if (outcome) |_| Probe.observed(&request.action, &resident.value.?.catalog, slot_index) else |_| {}
+            if (outcome) |_| Probe.observed(&request.action, &resident.value.?.catalog, control, slot_index, &self.resident_memory) else |_| {}
         }
         return outcome catch |err| {
             if ((err == error.AuthorizationChanged or err == error.TransactionAuthorityChanged or err == error.StaleStorageEpoch) and can_retry) {

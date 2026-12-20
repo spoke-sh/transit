@@ -1,20 +1,129 @@
 """Fault selection and joined HTTP handler cleanup preserve real proof failures."""
 import base64
+from dataclasses import replace
+import hashlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler
 import json
+from pathlib import Path
+import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
+from unittest.mock import Mock, call, patch
 
 from storage.tables import append_interruption as interruption
+from storage.tables import token_capacity as capacity
 from storage.tables import token_contention as contention
 from storage.tables import token_retention as retention
 from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
 
 
+class TokenCapacityEvidence(unittest.TestCase):
+    def test_probe_records_are_independent_of_interleaved_node_logs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            line = b"TOKEN account 64 74 0 0 15 4 0 0 7 1 4608 0 0 0 0 0 0 0 272384 14780568 268435456\n"
+            mixed = line.replace(b"14780568 ", b"147805682026-12-20T10:58:39Z WARN StorageQuota\n ")
+            (root / "node.log").write_bytes(mixed + b"TOKEN stop before\n")
+            trace = root / "token.events"
+            trace.write_bytes(line)
+            sample, = capacity.samples(contention.events(root))
+            self.assertEqual((sample.account, sample.peak), (64, 14780568))
+            with trace.open("ab") as stream:
+                stream.write(b"TOKEN failed-recovery-sync\n")
+            self.assertEqual(contention.events(root)[1:], [["failed-recovery-sync"]])
+            for invalid in (line.rstrip(), mixed, b"TOKEN \n"):
+                with self.subTest(invalid=invalid), self.assertRaises(AssertionError):
+                    trace.write_bytes(invalid)
+                    contention.events(root)
+
+    def test_residents_must_refresh_at_a_fixed_catalog_position(self):
+        binding = dict(budget=dict(bytes=512))
+        inputs = dict(seeds=[binding] * 3, winner=binding)
+        transaction = dict(**binding, limits=dict(resident_bytes=16, workspace_bytes=32,
+                                                  participants=3, statements=4, savepoints=1))
+        sample = capacity.Account(61, 4, 0, 0, 17, 1, 0, 0, 4, 4, 2048, 2,
+                                  1, 16, 32, 3, 4, 1, 100, 120, 150)
+        before = [sample, replace(sample, slot=1), replace(sample, control=1)]
+        after = [replace(r, generation=2, operation_id=5, operation=720001,
+                         total=5, operations=5, reserved=2560) for r in before]
+        capacity.check_residents(before, after, 17, inputs, transaction)
+        for changes in (dict(generation=1), dict(control=0), dict(lsn=18), dict(slot=1),
+                        dict(operation=720002), dict(total=6), dict(operations=6),
+                        dict(reserved=3072), dict(pending=3), dict(workspace_bytes=0)):
+            with self.subTest(changes=changes), self.assertRaises(AssertionError):
+                altered = after[:2] + [replace(after[2], **changes)]
+                capacity.check_residents(before, altered, 17, inputs, transaction)
+        with self.assertRaises(AssertionError):
+            capacity.check_residents(before, [after[0], *after[::2]], 17, inputs, transaction)
+
+    def test_pressure_must_overlap_real_control_and_release_every_byte(self):
+        control = capacity.Account(61, 4, 1, 0, 17, 2, 5, 720001, 5, 5, 2560, 2,
+                                   1, 16, 32, 3, 4, 1, 100, 120, 150)
+        capacity.check_pressure(8, 16, 16, control, 0)
+        for data in ((0, 16, 16, control, 0), (8, 8, 8, control, 0), (8, 16, 0, control, 0),
+                     (8, 16, 16, None, 0), (8, 16, 16, replace(control, control=0), 0),
+                     (8, 16, 16, control, 1)):
+            with self.subTest(data=data), self.assertRaises(AssertionError):
+                capacity.check_pressure(*data)
+
+    def test_missed_or_misdirected_revocation_and_unbounded_recovery_fail(self):
+        correct = [["materialized", "commit_table"], ["buffered"]]
+        capacity.check_buffered(correct, "commit_table")
+        for rows in ([], correct[:1], correct[::-1], correct * 2, [["materialized", "lookup"], ["buffered"]]):
+            with self.assertRaises(AssertionError):
+                capacity.check_buffered(rows, "commit_table")
+        pools = {k: dict(memory=dict(used=1, peak=2, limit=3), refusals=0)
+                 for k in ("data", "control", "maintenance", "collection")}
+        pools["total"] = dict(memory=dict(used=4, peak=8, limit=12), refusals=0)
+        capacity.admission(dict(admission=pools))
+        pools["data"]["memory"]["peak"] = 4
+        with self.assertRaises(AssertionError):
+            capacity.admission(dict(admission=pools))
+
+
 class TokenRetentionEvidence(unittest.TestCase):
+    def test_trim_does_not_stop_an_unpublished_checkpoint(self):
+        definition = bytes(32)
+
+        def frame(lsn, complete):
+            current = dict(partition=2, next_lsn=lsn + 1, history_floor=0, archive=dict(through=2),
+                           recovery=dict(next_lsn=3) if complete else None,
+                           maintenance=dict(archive_target=None if complete else dict(through_lsn=2)))
+            data = json.dumps(dict(root=current)).encode()
+            body = b"TACCEPT1" + definition + struct.pack("<I", len(data)) + data
+            header = bytearray(128)
+            header[:5] = b"TWAL\x01"
+            struct.pack_into("<HQ", header, 6, 128, 2)
+            struct.pack_into("<Q", header, 32, lsn)
+            struct.pack_into("<I", header, 48, len(body))
+            header[56:64] = hashlib.sha256(body).digest()[:8]
+            return header + body + bytes(-len(body) % 64)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            wal = root / "native/wal"
+            wal.mkdir(parents=True)
+            segment = wal / "part-2-2.twal"
+            segment.write_bytes(frame(2, False) + frame(3, True))
+            with patch.object(retention, "wal", return_value=(2, 3, 2)):
+                with self.assertRaises(AssertionError):
+                    retention.table_roots(root, definition.hex())
+
+            # The physical completion frame is already visible, but the first
+            # metadata poll still names the earlier, unfinished root.
+            reopen = Mock()
+            reopen.return_value.poll.return_value = None
+            metadata = [(0, 2, 0), (2, 3, 2)] + [(2, 4, 2)] * 3
+            with patch.object(retention, "wal", side_effect=metadata), patch.object(retention.time, "sleep") as wait:
+                current = retention.archive(root, definition.hex(), reopen)
+                self.assertEqual(current["next_lsn"], 4)
+                self.assertEqual(reopen.call_args_list, [call("archive"), call()])
+                wait.assert_called_once()
+
     def test_replacement_requires_trim_and_a_completed_sweep(self):
         current = dict(history_floor=0, next_lsn=12, archive=dict(through=9),
                        recovery=dict(next_lsn=10), maintenance=dict(archive_target=None))

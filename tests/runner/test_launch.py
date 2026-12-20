@@ -31,8 +31,11 @@ class Launch(unittest.TestCase):
                 index = command.index('tests/runner/launch.py') + 1
                 self.assertIsNone(driver_mode(command[index].removeprefix('tests/'), command[index + 1:]))
         direct = 'storage/tables/direct_table_service.py'
-        self.assertEqual(driver_mode(direct, ['node', 'client', 'managed']), 'exclusive')
-        self.assertEqual(driver_mode(direct, ['node', 'client', 'managed-board']), 'shared')
+        for mode in ('managed', 'maintenance'):
+            self.assertEqual(driver_mode(direct, ['node', 'client', mode]), 'exclusive')
+        for mode in ('managed-board', 'stream-maintenance', 'token-capacity', 'token-retention'):
+            self.assertEqual(driver_mode(direct, ['node', 'client', mode]), 'shared')
+        self.assertEqual(driver_mode(direct, ['node', 'client']), 'shared')
         self.assertEqual(driver_mode('interfaces/native/growing_service.py', []), 'shared')
 
     def test_disk_wait_precedes_execution_and_process_death_releases_it(self):

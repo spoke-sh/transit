@@ -9,6 +9,94 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table token authorization and capacity — 2026-12-20
+
+Can a caller recover an accepted insert when the Catalog or its account
+is full? Does revocation prevent disclosure after the decision? On
+[`301d364b5`](https://github.com/spoke-sh/transit/commit/301d364b5d34968c5b8e5937a24ad9dd0eb98a60),
+`just test::direct-table-service token-capacity` passed six signed local
+disk schedules in the pinned development shell. The [driver](../../../tests/storage/tables/token_capacity.py)
+uses the [current token contract](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings).
+The [private node](../../../tests/storage/local/token_contention_node.zig)
+records barriers and counters. Only the fixture supplies these probes.
+
+### Admission and disclosure
+
+- With Catalog `next_lsn` fixed at 15, the Table generation advanced
+  from 1 to 2. Two ordinary slots and the control resident observed operation
+  5, original data operation 720001, 31,409 reserved bytes and two pending
+  entries. A signed transaction inspection selected the control resident.
+  The probe read its directory inside the fence.
+- Transferring database or Table ownership before execution left the token
+  absent. After materialization the same transfers suppressed the signed
+  commit response, token and ID reads and history page. Restoring rights
+  recovered operation 4 and one inserted row after restart. The pinned
+  reads remained empty.
+- With three bindings under a four-binding Catalog quota, both Table and
+  Queue won in separate runs. Each rival waited at the held fence and
+  received `StorageQuota`. Each winner lost its reply. Exact retries returned
+  the original receipt while changed fingerprints conflicted. The Queue
+  winner needed its own enqueue and settlement.
+- Separate accounts exhausted one operation and 4,608 reserved bytes.
+  A full two-entry pending list refused a split bind and admitted a terminal
+  Table insert. Late cancellation left the receipt and revision unchanged.
+  All six transaction reservation counters survived refusal and restart.
+  Repeating the same abort released the reservations once. The previously
+  refused binding took the freed pending slot. The account retained its
+  operation count and byte charges.
+
+### Allocation and progress
+
+The [allocation ledger](../../handbook/internals/storage-runtime.md#local-direct-storage-allocation-ledger)
+recorded peak bytes after cold startup, then after forcing a warmed resident
+to reconcile on a single lookup of token 4. History and inventory traversals
+followed the measurement. The total includes startup and both resident pools.
+
+| Contributing partitions | Ordinary admission at startup | Ordinary residents through lookup | Total through lookup |
+| --- | ---: | ---: | ---: |
+| 1 | 1,005,521 | 555,441 | 2,434,867 |
+| 67 | 1,001,737 | 566,111 | 2,444,747 |
+| Configured limit | 536,870,912 | 268,435,456 | 872,415,232 |
+
+In the negative run the fixture held remaining capacity under a 1 MiB
+ordinary parent. Catalog recovery returned `OutOfMemory` before readiness.
+Reopening the same files at the original budget recovered 70 bindings,
+including two pending entries, across 64 recovery slots.
+
+Under a separate 1 MiB request ceiling, the node held 2,257 bytes of
+response after dispatch. A partial request received `StorageQuota`. Reserved
+transaction inspection completed with 359,555 ordinary bytes still charged.
+Ordinary request usage returned to zero after release. The schedule pauses
+delivery inside the node. It does not measure socket backpressure, process
+RSS, latency or progress under an indefinitely held exclusive lock.
+
+All 16 [direct service evidence tests](../../../tests/storage/tables/test_direct_table_service.py)
+passed through the Python test launcher. The new controls reject stale
+generations, a missing resident change, incorrect reservations, missing
+revocation barriers, lost control progress and excess or leaked memory.
+
+The Catalog package passed all 16 tests selected by
+`zig build test -Dtest-filter="client token"` with a fresh local cache.
+The native and typed dispatch filters on `test-local-catalog` passed
+all three selected tests in ReleaseSafe. The [policy fixture](../../../apps/transit-node/local_catalog_policy_test.zig)
+covers denial after buffering a zero-match decision, including its counts.
+The installed service passed four contention schedules and eight append
+interruptions. The clean `formal` lane also passed on this revision.
+Those model checks cover finite schedules independently of the installed
+disk runs.
+
+The first development run paired an older caller with a newer driver and
+lacked its pending input. A separate debug run exposed a mistaken expectation
+about HTTP 503. The signed client reports `AuthorityUnavailable` and retains
+the specific rejection. The [caller](../../../tests/catalog/tables/direct_token_contention.zig)
+now checks both. The completed local log `.cache/capacity/301d364b5d-token-capacity.log` has
+SHA-256 `c0d3004b906f1d1781e70e6dad00c98ec9ecfa3bb3b4dc17d34c6dc757363ecb`.
+The node and caller hashes were
+`526e04dd56fe554ff0e69f05761675c49e26dfba53cb5c6b5aaaffd5f1e70257` and
+`44116448f439f8c2cf207b6f1793d2452a56269bd81d27c43ddcd4d456e8730c` respectively.
+These finite schedules leave other terminal decision counts, distributed
+writers and deployment qualification open.
+
 ## Table receipt retention — 2026-12-19
 
 Can a caller lose its original insert to a different owner after WAL trim,

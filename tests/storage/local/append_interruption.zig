@@ -3,6 +3,7 @@
 const std = @import("std");
 const File = std.Io.File;
 const Dir = std.Io.Dir;
+const event = @import("root").token_contention.event;
 
 pub const Point = enum {
     none,
@@ -54,7 +55,7 @@ pub fn end() void {
 
 pub fn barrier(selected: Point) void {
     if (point != selected) return;
-    std.debug.print("TOKEN stop {s}\n", .{@tagName(selected)});
+    event("stop {s}", .{@tagName(selected)});
     // Returning even on a watchdog timeout would allow a second decision.
     real.sleep(.fromSeconds(15), .awake) catch {};
     std.process.exit(92);
@@ -76,7 +77,7 @@ fn write(ctx: ?*anyopaque, file: File, header: []const u8, data: []const []const
     std.crypto.hash.sha2.Sha256.hash(frame, &digest, .{});
     var short: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(frame[0..prefix], &short, .{});
-    std.debug.print("TOKEN frame 2 2 {d} {d} {s} {d} {s}\n", .{ offset, frame.len, std.fmt.bytesToHex(digest, .lower), prefix, std.fmt.bytesToHex(short, .lower) });
+    event("frame 2 2 {d} {d} {s} {d} {s}", .{ offset, frame.len, std.fmt.bytesToHex(digest, .lower), prefix, std.fmt.bytesToHex(short, .lower) });
     barrier(.before);
     if (point == .partial) {
         try file.writePositionalAll(real, frame[0..prefix], offset);
@@ -94,11 +95,11 @@ pub fn sync(io: std.Io, ctx: ?*anyopaque, file: File) File.SyncError!void {
             std.debug.assert(id == segment);
             barrier(.written);
             if (point == .fail_sync) {
-                std.debug.print("TOKEN failed-sync\n", .{});
+                event("failed-sync", .{});
                 return error.InputOutput;
             }
             try io.vtable.fileSync(ctx, file);
-            std.debug.print("TOKEN segment-sync\n", .{});
+            event("segment-sync", .{});
             barrier(.synced);
             stage = .metadata;
         },
@@ -106,24 +107,24 @@ pub fn sync(io: std.Io, ctx: ?*anyopaque, file: File) File.SyncError!void {
             std.debug.assert(id != segment and id != directory);
             temporary_inode = id;
             try io.vtable.fileSync(ctx, file);
-            std.debug.print("TOKEN meta-sync\n", .{});
+            event("meta-sync", .{});
             barrier(.temporary);
             stage = .replacing;
         },
         .publishing => {
             std.debug.assert(id == directory);
             try io.vtable.fileSync(ctx, file);
-            std.debug.print("TOKEN publish-sync\n", .{});
+            event("publish-sync", .{});
             stage = .done;
         },
         else => {
             if (id == segment and point == .fail_recovery) {
-                std.debug.print("TOKEN failed-recovery-sync\n", .{});
+                event("failed-recovery-sync", .{});
                 return error.InputOutput;
             }
             try io.vtable.fileSync(ctx, file);
-            if (id == segment) std.debug.print("TOKEN recovered-segment-sync\n", .{});
-            if (id == directory) std.debug.print("TOKEN wal-directory-sync\n", .{});
+            if (id == segment) event("recovered-segment-sync", .{});
+            if (id == directory) event("wal-directory-sync", .{});
         },
     }
 }
@@ -133,7 +134,7 @@ fn rename(ctx: ?*anyopaque, old: Dir, from: []const u8, new: Dir, to: []const u8
     if (stage != .replacing) return;
     const meta = new.statFile(real, to, .{}) catch @panic("missing metadata");
     std.debug.assert(std.mem.eql(u8, to, "part-2.meta") and meta.inode == temporary_inode);
-    std.debug.print("TOKEN replaced\n", .{});
+    event("replaced", .{});
     barrier(.replaced);
     stage = .publishing;
 }

@@ -60,8 +60,10 @@ def driver_mode(driver, args):
                   'interfaces/installation/server_managed_tables.py'):
         return 'exclusive'
     if driver == 'storage/tables/direct_table_service.py':
-        # node, caller, mode. Other modes include ordinary storage CI work.
-        return 'exclusive' if args[2:3] == ['managed'] else 'shared'
+        # Keep the maintenance writer, readers and compactor concurrent.
+        # Competing disk proofs can consume the two-second maintenance deadline.
+        mode = args[2] if len(args) > 2 else None  # node, caller, mode
+        return 'exclusive' if mode in ('managed', 'maintenance') else 'shared'
     if driver.startswith('interfaces/installation/server_') or driver in (
         'interfaces/installation/server.py', 'interfaces/native/growing_service.py',
         'storage/local/local_owner_recovery.py', 'storage/local/local_payload_service.py',

@@ -2363,6 +2363,10 @@
         "packages/zig/transit-storage/src/DiskWal.zig",
         "tests/storage/tables/token_contention.py",
         "tests/storage/tables/token_retention.py",
+        "tests/storage/tables/token_capacity.py",
+        "apps/transit-node/local_catalog_policy_test.zig",
+        "apps/transit-node/NativeServer.zig",
+        "apps/transit-node/DirectStorageMemory.zig",
         "tests/storage/local/direct_collection.zig",
         "packages/zig/transit-catalog/src/DirectStorageGraph.zig",
         "packages/zig/transit-catalog/src/direct_storage_graph_test.zig",
@@ -2382,6 +2386,7 @@
         "test::write-lifecycle-model",
         "test::catalog",
         "test::local-data-collection",
+        "test::local-catalog",
         "test::direct-table-service",
         "test::sql-sessions"
       ],
@@ -2389,6 +2394,8 @@
         "Identical and conflicting tokens, Table and Queue contention, independent accounts, quota exhaustion, stale writer, disclosure after revocation, late cancellation and original counts after later insertion",
         "Distinct tokens at equal partition positions, interleaved Catalog admission, interrupted rebuild from retained evidence in either order and conditional settlement after replacement stops",
         "Signed installed insert and enqueue competing in either order plus two Tables at equal positions. Observe lock contention before append, withhold the winner reply, compare WAL decisions across restart and verify 17 ordered operations, pending work and independent account charges",
+        "Observe refreshed control and data residents with a fixed Catalog position. Revoke CONNECT and Table rights before execution and after buffering. Race the last Catalog slot across accounts in both orders, exhaust each account limit separately and preserve open transaction reservations",
+        "Compare one and 67 contributing Table partitions under the same allocation limits. Withhold readiness on recovery allocation failure and complete reserved transaction inspection while ordinary request memory is exhausted",
         "Trace all four Table client directories across checkpoint replacement, archive, trim and collection. Recover a lost insert after a later Catalog bind, rename, DROP and name reuse across 67 contributing owners. Refuse missing or corrupt pages and a truncated acknowledged suffix before readiness",
         "Stop the installed Table writer before, during and after the frame write, at segment and metadata barriers and after append. Kill a replacement during reconstruction. Fail live and recovery syncs and reject corrupt or truncated acknowledged history before readiness",
         "Process death before and after append and during recovery, disk reopen between competing Table and Queue calls, prepared direct retries, current authorization and installed SQL reply loss on INSERT and DELETE before retry after reinsertion"

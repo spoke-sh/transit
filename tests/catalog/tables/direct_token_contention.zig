@@ -97,6 +97,13 @@ fn submit(client: Client, binding: T.Binding) !T.Receipt {
     return if (binding.intent == .table) T.commitTable(client, binding) else T.bind(client, binding);
 }
 
+fn expectQuota(client: Client, binding: T.Binding) !void {
+    // HTTP 503 describes availability. Only its signed request's detailed
+    // rejection distinguishes capacity from another service failure.
+    try t.expectError(error.AuthorityUnavailable, submit(client, binding));
+    try t.expectEqual(p.ErrorCode.StorageQuota, client.service.last_rejection.?);
+}
+
 fn settle(self: Self, binding: T.Binding, first: u64) !void {
     const state = (try T.inspect(self.client, binding.key)).?;
     try t.expect(state.pending);
@@ -111,7 +118,7 @@ fn settle(self: Self, binding: T.Binding, first: u64) !void {
     try t.expect(!done.pending);
 }
 
-fn seed(self: Self, role: u64, first: u8, second: u8) !void {
+fn seed(self: Self, role: u64, first: u8, second: u8, limits: T.Limits, cross_account: bool) !void {
     const client = self.client;
     (try client.call(.initialize)).deinit();
     var tables: Prepared = .{ .allocator = self.init.gpa, .client = client };
@@ -128,6 +135,7 @@ fn seed(self: Self, role: u64, first: u8, second: u8) !void {
     var saved: Saved = undefined;
     for ("qqs", 0..) |owner, i| {
         saved.seeds[i] = try self.prepare(owner, account, @intCast(i + 1), 710001 + i);
+        saved.seeds[i].budget.limits = limits;
         const receipt = try submit(client, saved.seeds[i]);
         try t.expectEqual(i + 1, receipt.operation_id);
         if (i == 1) try self.settle(saved.seeds[i], 0);
@@ -142,11 +150,140 @@ fn seed(self: Self, role: u64, first: u8, second: u8) !void {
         saved.snapshots[i] = .{ .object = object, .handle = pinned.value.result.pin };
     }
     saved.winner = try self.prepare(first, account, 4, 720001);
-    saved.rival = try self.prepare(second, account, 4, 720002);
+    saved.rival = try self.prepare(second, if (cross_account) other else account, 4, 720002);
     saved.alternate = try self.prepare(first, account, 4, 720003);
+    saved.winner.budget.limits = limits;
+    saved.alternate.budget.limits = limits;
+    if (!cross_account) saved.rival.budget.limits = limits;
     try t.expect(try T.lookup(client, saved.winner.key) == null);
     try self.write("prior.json", try self.prior());
     try self.write("inputs.json", saved);
+}
+
+// Fill the second pending slot with a real transaction. Its read set is
+// disjoint from the combined insert, but they share account admission.
+fn openAccount(self: Self, role: u64) !void {
+    try self.seed(role, 'a', 'q', .{ .pending = 2 }, false);
+    const saved = try self.read(Saved, "inputs.json");
+    const tx: c.DirectTransactionClient = .{ .catalog = self.client };
+    const targets = [_]p.Transaction.Target{.{ .object = saved.snapshots[1].object, .kind = .table, .partition = null }};
+    const request: c.DirectTransactionRequest.Begin = .{
+        .key = self.key(account, 80),
+        .fingerprint = @splat(80),
+        .operation = .{ .scope = self.client.connection.scope, .principal = self.client.connection.principal, .operation = 780000 },
+        .namespace = 1,
+        .mode = .serializable,
+        .deadline = null,
+        .execution = null,
+        .selection = .{ .explicit_objects = &targets },
+        .limits = c.DirectTransaction.default_limits,
+        .budget = .{ .limits = saved.winner.budget.limits },
+    };
+    try self.write("transaction.json", request);
+    const receipt = try tx.begin(request);
+    try t.expectEqual(4, receipt.operation_id);
+    try t.expectEqualDeep(request.key, receipt.binding.key);
+    try t.expectEqualDeep(request.budget, receipt.binding.budget);
+    try t.expectEqualDeep(request.limits, receipt.binding.intent.transaction.begin.limits);
+    try self.write("begin.json", receipt);
+    _ = try tx.acquire(request.key);
+    const status = try tx.inspect(request.key);
+    try t.expect(status.acquired and !status.cleanup_complete);
+    try self.write("open.json", status);
+    var pending = try self.prepare('q', account, 6, 780002);
+    pending.budget.limits = request.budget.limits;
+    try self.write("pending.json", pending);
+}
+
+const LimitPair = struct { accepted: T.Binding, refused: T.Binding };
+
+fn fillLimits(self: Self) !void {
+    // Stage both proposals before acceptance. An independent Table keeps
+    // the refused proposal valid even after the first insert changes data.
+    var pairs: [2]LimitPair = undefined;
+    for (&pairs, 0..) |*pair, i| {
+        const namespace: u8 = @intCast(63 + i);
+        pair.* = .{
+            .accepted = try self.prepare('s', namespace, namespace, 781000 + 2 * i),
+            .refused = try self.prepare('b', namespace, namespace + 10, 781001 + 2 * i),
+        };
+        pair.accepted.budget.limits = if (i == 0) .{ .operations = 1 } else .{ .bytes = pair.accepted.budget.bytes };
+        pair.refused.budget.limits = pair.accepted.budget.limits;
+    }
+    try self.write("limits.json", pairs);
+    for (&pairs) |*pair| {
+        const accepted = try submit(self.client, pair.accepted);
+        try t.expectEqual(1, accepted.operation_id);
+        try t.expectEqual(1, accepted.table_result.?.committed.affected);
+        try expectQuota(self.client, pair.refused);
+    }
+}
+
+fn verifyLimits(self: Self) !void {
+    const pairs = try self.read([2]LimitPair, "limits.json");
+    for (&pairs) |*pair| {
+        const found = (try T.lookup(self.client, pair.accepted.key)).?;
+        try t.expectEqualDeep(found, try submit(self.client, pair.accepted));
+        try expectQuota(self.client, pair.refused);
+        try t.expect(try T.lookup(self.client, pair.refused.key) == null);
+        try self.history(&.{pair.accepted}, false);
+    }
+}
+
+fn accountProgress(self: Self, saved: *const Saved, phase: []const u8) !void {
+    const client = self.client;
+    const pending = try self.read(T.Binding, "pending.json");
+    const tx: c.DirectTransactionClient = .{ .catalog = client };
+    const held = try self.read(T.Receipt, "begin.json");
+    const key_tx = held.binding.key;
+    if (std.mem.eql(u8, phase, "refuse")) {
+        try expectQuota(client, pending);
+        try t.expect(try T.lookup(client, pending.key) == null);
+    } else if (std.mem.eql(u8, phase, "cancel")) {
+        const before = (try T.inspect(client, saved.winner.key)).?;
+        try t.expect(!before.pending and !before.cancel);
+        try t.expectError(error.Conflict, T.update(client, .{ .key = saved.winner.key, .expected = before.revision, .pending = false, .cancel = true, .record = null }));
+        try t.expectEqualDeep(before, (try T.inspect(client, saved.winner.key)).?);
+        try t.expectEqualDeep(before.receipt, try submit(client, saved.winner));
+    } else if (std.mem.eql(u8, phase, "abort")) {
+        const status = try tx.settle(key_tx, .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 780001 }, .abort, 16);
+        try t.expect(status.cleanup_complete and status.observation == .decided and status.observation.decided.outcome == .aborted);
+    } else if (std.mem.eql(u8, phase, "reuse")) {
+        const receipt = try submit(client, pending);
+        try t.expectEqual(6, receipt.operation_id);
+        try t.expectEqualDeep(pending, receipt.binding);
+    } else if (std.mem.eql(u8, phase, "open") or std.mem.eql(u8, phase, "closed")) {
+        const closed = phase[0] == 'c';
+        const expected = saved.seeds ++ [3]T.Binding{ held.binding, saved.winner, pending };
+        try self.history(expected[0..@as(usize, if (closed) 6 else 5)], closed);
+        try t.expectEqualDeep(held, (try T.lookup(client, key_tx)).?);
+        try self.effects(saved, true, false);
+        try self.verifyLimits();
+    } else return error.UnknownAccountPhase;
+}
+
+fn authorization(self: Self, admin: anytype, profile: anytype, saved: *const Saved, phase: []const u8) !void {
+    const first = saved.winner;
+    const client = self.client;
+    if (std.mem.startsWith(u8, phase, "deny-") or std.mem.startsWith(u8, phase, "restore-")) {
+        const id = if (std.mem.endsWith(u8, phase, "-connect"))
+            profile.catalog.authority.database
+        else if (std.mem.endsWith(u8, phase, "-table"))
+            (try admin.query(.{ .binding = .{ .domain = profile.catalog.authority.table_domain, .key = try c.TableAuthority.binding(profile.catalog.scope, .table, first.intent.table.binding.target.object) } })).body.authorization.body.binding.?.reference.id
+        else
+            return error.UnknownRight;
+        _ = try admin.change(.{ .transfer_object = .{ .object = c.TableAuthority.reference(id), .owner = if (phase[0] == 'd') 0 else profile.role } });
+    } else if (std.mem.eql(u8, phase, "commit_table")) {
+        try t.expectError(error.AccessDenied, submit(client, first));
+    } else if (std.mem.eql(u8, phase, "lookup")) {
+        try t.expectError(error.AccessDenied, T.lookup(client, first.key));
+    } else if (std.mem.eql(u8, phase, "operation")) {
+        try t.expectError(error.AccessDenied, T.operation(client, first.key.account, 4));
+    } else if (std.mem.eql(u8, phase, "list")) {
+        try t.expectError(error.AccessDenied, T.list(client, first.key.account, null, false));
+    } else if (std.mem.eql(u8, phase, "inspect")) {
+        try t.expectError(error.AccessDenied, T.inspect(client, first.key));
+    } else return error.UnknownAuthorizationPhase;
 }
 
 fn prior(self: Self) ![3]T.Progress {
@@ -273,6 +410,7 @@ fn history(self: Self, entries: []const T.Binding, settled: bool) !void {
     try t.expectEqualDeep(entries[0], (try T.lookup(self.client, entries[0].key)).?.binding);
 }
 fn isPending(binding: T.Binding, settled: bool) bool {
+    if (binding.intent == .transaction) return !settled;
     const ordinal = binding.key.token[0];
     return binding.intent == .workload and ordinal != 2 and !(ordinal == 4 and settled);
 }
@@ -427,11 +565,39 @@ fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
 
 pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anytype, dir: std.Io.Dir, phase: []const u8) !void {
     const self: Self = .{ .init = init, .client = client, .dir = dir };
-    if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6]);
+    if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6], .{}, false);
+    if (std.mem.startsWith(u8, phase, "last-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6], .{}, true);
+    if (std.mem.eql(u8, phase, "account")) return self.openAccount(profile.role);
     const saved = try self.read(Saved, "inputs.json");
     if (std.mem.startsWith(u8, phase, "retain-")) return self.retention(&saved, phase[7..]);
+    if (std.mem.eql(u8, phase, "inventory")) {
+        const extra = try self.read(Growth, "owners.json");
+        try self.checkOwners(&extra);
+        const expected = saved.seeds ++ [2]T.Binding{ saved.winner, try self.read(T.Binding, "later.json") } ++ extra.bindings;
+        try self.history(&expected, false);
+        try self.effects(&saved, true, false);
+        return;
+    }
+    if (std.mem.eql(u8, phase, "limits")) return self.fillLimits();
+    if (std.mem.startsWith(u8, phase, "account-")) return self.accountProgress(&saved, phase[8..]);
+    if (std.mem.startsWith(u8, phase, "auth-")) return self.authorization(admin, profile, &saved, phase[5..]);
     const first = saved.winner;
-    if (std.mem.eql(u8, phase, "checkpoint")) {
+    if (std.mem.eql(u8, phase, "control")) {
+        const tx: c.DirectTransactionClient = .{ .catalog = client };
+        try t.expectEqualDeep(try self.read(c.DirectTransactionControl.Status, "open.json"), try tx.inspect(self.key(account, 80)));
+    } else if (std.mem.eql(u8, phase, "observe")) {
+        const state = try T.lookup(client, first.key);
+        if (state) |receipt| {
+            try t.expectEqualDeep(first, receipt.binding);
+            try t.expectEqual(5, receipt.operation_id);
+            try t.expectEqual(1, receipt.table_result.?.committed.affected);
+        }
+    } else if (std.mem.eql(u8, phase, "combined")) {
+        const receipt = try submit(client, first);
+        try t.expectEqualDeep(first, receipt.binding);
+        try t.expectEqual(5, receipt.operation_id);
+        try t.expectEqual(1, receipt.table_result.?.committed.affected);
+    } else if (std.mem.eql(u8, phase, "checkpoint")) {
         try t.expectEqualDeep(try self.read([3]T.Progress, "prior.json"), try self.prior());
         try self.history(&saved.seeds, false);
         try t.expect(try T.lookup(client, first.key) == null);
@@ -457,6 +623,21 @@ pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anyt
         // The proxy drops one successful response without delivering a receipt.
         try t.expectError(error.HttpConnectionClosing, submit(client, first));
         try t.expect(client.service.last_rejection == null);
+    } else if (std.mem.eql(u8, phase, "capacity-rival")) {
+        try expectQuota(client, saved.rival);
+    } else if (std.mem.eql(u8, phase, "at-limit")) {
+        const found = try self.discover(&saved);
+        try t.expectEqualDeep(found, try submit(client, first));
+        try t.expectEqualDeep(found, try submit(client, saved.alternate));
+        var changed = first;
+        changed.fingerprint[1] ^= 1;
+        try t.expectError(error.Conflict, submit(client, changed));
+        try expectQuota(client, saved.rival);
+        try t.expect(try T.lookup(client, saved.rival.key) == null);
+        try t.expect(try T.operation(client, @splat(other), 1) == null);
+        for ([_]bool{ false, true }) |pending| {
+            try t.expectEqualDeep(T.Page{}, try T.list(client, @splat(other), null, pending));
+        }
     } else if (std.mem.eql(u8, phase, "rival")) {
         try t.expectError(error.Conflict, submit(client, saved.rival));
     } else if (std.mem.eql(u8, phase, "lookup")) {
