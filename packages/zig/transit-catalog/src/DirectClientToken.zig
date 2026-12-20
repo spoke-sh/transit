@@ -485,3 +485,105 @@ test "direct client token signing and key identity match independent fixtures" {
     damaged.result.client_token.?.position.next_lsn = 0;
     try t.expectError(error.InvalidClientToken, c.DirectTableClient.validateResponse(t.allocator, fixture.request, damaged));
 }
+
+test "combined client token binds the independent saved INSERT and terminal Table receipt" {
+    const t = std.testing;
+    const w = c.DirectTableProtocol;
+    const parsed = try p.Json.parseFromSlice(CommitFixture, t.allocator, @embedFile("fixtures/direct-commit-table-v1.json"));
+    defer parsed.deinit();
+    const fixture = parsed.value;
+    try fixture.request.validate(t.allocator);
+    try fixture.request.proof.verify(fixture.public_key);
+    const binding = fixture.request.action.client_token.commit_table;
+    try t.expectEqualDeep(fixture.key_digest, try binding.key.digest());
+    const bytes = try fixture.saved.decode(t.allocator, c.DirectTableIntent.max_bytes);
+    defer t.allocator.free(bytes);
+    var saved = try c.DirectTableIntent.restore(t.allocator, bytes);
+    defer saved.deinit();
+    const reference = try saved.reference(1);
+    try t.expectEqualDeep(reference, binding.intent.table);
+    try t.expectEqualDeep(reference.content.sha256, binding.fingerprint);
+    try t.expectEqual(.insert, saved.binding().action);
+    try t.expectEqual(12, saved.binding().identity.operation);
+    try t.expectEqual(1, saved.parsed.value.work.rows.changes.len);
+    var changed = fixture.request;
+    changed.action.client_token.commit_table.fingerprint[0] ^= 1;
+    try t.expectError(error.InvalidAuthorizationCredential, changed.validate(t.allocator));
+    changed = fixture.request;
+    changed.action.client_token.commit_table.intent.table.content.sha256[0] ^= 1;
+    try t.expectError(error.InvalidAuthorizationCredential, changed.validate(t.allocator));
+
+    const position: p.DataLifecycle.Position = .{ .partition = 9, .next_lsn = 11 };
+    const context = fixture.request.proof.claim.context;
+    const response: w.Response = .{
+        .definition = p.Growth.current_definition,
+        .context = context,
+        .policy_revision = 1,
+        .subject = .{ .principal = 4, .login_role = 4, .role = 4, .credential_epoch = 1, .audience = 5, .context = context },
+        .result = .{ .client_token = .{
+            .binding = binding,
+            .operation_id = 31,
+            .position = position,
+            .coordination = null,
+            .table_result = .{ .committed = .{ .position = position, .matched = 1, .affected = 1, .live_rows = 3 } },
+        } },
+    };
+    try c.DirectTableClient.validateResponse(t.allocator, fixture.request, response);
+    const receipt = response.result.client_token.?;
+    try t.expect(!Progress.initial(receipt).pending);
+    var alternate = response;
+    alternate.result.client_token.?.table_result = .{ .rejected = .duplicate_key };
+    try c.DirectTableClient.validateResponse(t.allocator, fixture.request, alternate);
+    try t.expect(!Progress.initial(alternate.result.client_token.?).pending);
+    alternate.result.client_token.?.table_result = .{ .rejected = .none };
+    try t.expectError(error.InvalidClientToken, c.DirectTableClient.validateResponse(t.allocator, fixture.request, alternate));
+    alternate = response;
+    alternate.result.client_token.?.position.next_lsn += 1;
+    try t.expectError(error.InvalidClientToken, c.DirectTableClient.validateResponse(t.allocator, fixture.request, alternate));
+
+    // A required nullable field cannot be silently filled in for an old receipt.
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const encoded = try p.Json.valueAlloc(a, receipt);
+    for ([_][]const u8{ "operation_id", "table_result", "position", "coordination" }) |field| {
+        var raw = try std.json.parseFromSliceLeaky(std.json.Value, a, encoded, .{});
+        try t.expect(raw.object.orderedRemove(field));
+        const invalid = try std.json.Stringify.valueAlloc(a, raw, .{});
+        try t.expectError(error.MissingField, p.Json.parseFromSlice(Receipt, a, invalid));
+    }
+}
+
+const CommitFixture = struct {
+    request: c.DirectTableProtocol.Request,
+    public_key: [32]u8,
+    key_digest: [32]u8,
+    saved: c.DirectTableProtocol.Binary,
+};
+
+test "client token saved INSERT requires matching header, intent and row binding definitions" {
+    const t = std.testing;
+    const Intent = c.DirectTableIntent;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const fixture = try p.Json.parseFromSlice(CommitFixture, a, @embedFile("fixtures/direct-commit-table-v1.json"));
+    const bytes = try fixture.value.saved.decode(a, Intent.max_bytes);
+    const retired = "cd12a1e21afce782c2926a900dfe473fe96bcee962a98cb8670d06dfbed3aa89";
+    const damaged = try a.dupe(u8, bytes);
+    _ = try std.fmt.hexToBytes(damaged[4..Intent.prefix_bytes], retired);
+    try t.expectError(error.IncompatibleDefinition, Intent.restore(a, damaged));
+    const prefix = bytes[0..Intent.prefix_bytes];
+    for ([_]bool{ false, true }) |nested| {
+        // Confirm that the unmodified JSON round-trips exactly before changing one field.
+        var raw = try std.json.parseFromSliceLeaky(std.json.Value, a, bytes[Intent.prefix_bytes..], .{});
+        try t.expectEqualStrings(bytes[Intent.prefix_bytes..], try std.json.Stringify.valueAlloc(a, raw, .{}));
+        const target = if (nested) raw.object.getPtr("work").?.object.getPtr("rows").?.object.getPtr("binding").? else &raw;
+        target.object.getPtr("definition").?.* = .{ .string = retired };
+        const foreign = try std.mem.concat(a, u8, &.{ prefix, try std.json.Stringify.valueAlloc(a, raw, .{}) });
+        try t.expectError(error.InvalidJsonShape, Intent.restore(a, foreign));
+        try t.expect(target.object.orderedRemove("definition"));
+        const missing = try std.mem.concat(a, u8, &.{ prefix, try std.json.Stringify.valueAlloc(a, raw, .{}) });
+        try t.expectError(error.MissingField, Intent.restore(a, missing));
+    }
+}

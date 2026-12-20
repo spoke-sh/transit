@@ -118,6 +118,8 @@ on separate installations for ordinary SQL and typed parameters. Each
 parameterized write checks the descriptors from `prepare` and the refusal of
 a token with only a handle. The [native contract](../../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery)
 requires the exact SQL text and parameters for submission and retry.
+Before admission and after replacement, execute and status requests must
+reject an omitted or retired definition without disclosing an operation.
 The first proxy withholds each combined reply. A separate proxy observes the
 replacement gateway scanning and settling a pending CREATE.
 The check compares the signed receipts, SQL status and paged history with

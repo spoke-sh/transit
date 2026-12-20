@@ -167,21 +167,28 @@ def phase(trace):
                 appends=sum(row[0] == "append" for row in trace))
 
 
-def direct(node, caller, url, profile, root, shutdown):
+def direct(node, caller, url, proxy, profile, root, fault, shutdown):
+    from storage.tables.token_definitions import reject_copies
+
     def call(name):
-        subprocess.run([caller, url, "token-contention-decisions-" + name, str(profile)], check=True, timeout=180)
+        subprocess.run([caller, proxy if name == "submit" else url, "token-contention-decisions-" + name, str(profile)], check=True, timeout=180)
 
     (root / "cases.json").write_text(json.dumps(cases()))
     call("setup")
     start = len(events(root))
     call("submit")
     end = len(events(root))
+    shutdown()
+    receipts = json.loads((root / "receipts.json").read_bytes())
+    assert fault.receipt == receipts[1]
+    rejected = reject_copies(root, fault.receipt, shutdown)
+    refused = len(events(root))
     shutdown(reopen=True)
     reopened = len(events(root))
+    assert fault.refuse() == fault.fresh
     call("retry")
     shutdown()
     trace = events(root)
-    receipts = json.loads((root / "receipts.json").read_bytes())
     definition = receipts[0]["binding"]["key"]["definition"]
     disk = records(root, node, definition)
     reconcile(trace, disk)
@@ -190,13 +197,15 @@ def direct(node, caller, url, profile, root, shutdown):
         binding = receipt["binding"]
         assert binding["intent"]["table"]["binding"]["identity"]["operation"] == 751000 + index
         assert bytes(binding["fingerprint"]) == hashlib.sha256(case["sql"].encode()).digest()
-    counts = dict(submit=phase(trace[start:end]), reopen=phase(trace[end:reopened]), retry=phase(trace[reopened:]))
+    counts = dict(submit=phase(trace[start:end]), refusal=phase(trace[end:refused]),
+                  reopen=phase(trace[refused:reopened]), retry=phase(trace[reopened:]))
     assert counts["submit"]["appends"] == len(summary)
     assert counts["submit"]["file_syncs"] > 0 and counts["submit"]["immutable_puts"] > 0
-    assert counts["reopen"]["appends"] == counts["retry"]["appends"] == 0
+    assert counts["refusal"]["appends"] == counts["reopen"]["appends"] == counts["retry"]["appends"] == 0
     for observed in (trace[start:end], trace[reopened:]):
         account = usage(observed)[-1]
         assert list(map(int, account[1:6])) == [61, len(receipts), sum(r["binding"]["budget"]["bytes"] for r in receipts), 0, 0]
     print(json.dumps(dict(profile="installed-direct-table-decisions", source=provenance(ROOT), definition=definition,
                           binaries=[identity(Path(node)), identity(Path(caller))], decisions=summary,
-                          foreground_catalog=0, phases=counts)), flush=True)
+                          foreground_catalog=0, phases=counts, lost_operation=fault.receipt["operation_id"],
+                          disk_refusals=rejected, fresh_and_recovered_refusals=fault.fresh)), flush=True)

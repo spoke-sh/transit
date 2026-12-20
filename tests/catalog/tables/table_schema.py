@@ -18,7 +18,7 @@ TYPES = b'transit.fuze.types.v1.2026-11-08.capability-handles'
 ROWS = b'transit.table.row.v1.2026-10-05'
 
 
-def fixtures():
+def fixtures(*, row_origin=7):
     columns = [(11, 'id', b'\x09', False, 0),
                (27, 'name', b'\x05', True, 3),
                (39, 'active', b'\x04', False, 0),
@@ -44,7 +44,7 @@ def fixtures():
     row_payload = b'\3\3' + struct.pack('<i', 12)
     name = '東京é'.encode()
     row_payload += b'\3' + struct.pack('<I', len(name)) + name + b'\3\1\1'
-    row_bytes = b'FTR1' + bytes([len(ROWS)]) + ROWS + layout + struct.pack('>QQI', 7, 12, 0)
+    row_bytes = b'FTR1' + bytes([len(ROWS)]) + ROWS + layout + struct.pack('>QQI', row_origin, 12, 0)
     row_bytes += b'FVL1' + struct.pack('<H', len(storage_type)) + storage_type + b'\0' + row_payload
     dml_bytes = (b'FDM1' + hashlib.sha256(encoded).digest() + b'\x06people\x01' +
                  struct.pack('<HI', 1, len(row_payload)) + row_payload + b'\0')

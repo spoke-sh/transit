@@ -5,12 +5,24 @@ durable resource. The catalog owner controls schema changes and row publication.
 Current database, schema and Table grants use native authorization; a name,
 retained snapshot or cached schema grants neither access nor execution rights.
 
-Typed direct callers can bind a staged Table mutation to a durable client token
-and recover its original intent after a lost reply. The catalog checks the
-request fingerprint and current permissions. A token receipt establishes the
-binding; the Table operation supplies admission and completion evidence. See the
-[client-token contract](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings).
-SQL sessions retain their separate account operation lifecycle.
+A [direct client token](../../../contracts/DIRECT_TABLE_V1.md#durable-client-token-bindings)
+lets an authorized caller recover the original Table operation after a lost
+reply. Inspect the returned receipt, including on a retry. There are two cases.
+
+- A Catalog `bind` receipt has `table_result: null`. Its position records
+  acceptance. Use the returned intent to inspect or resume the Table operation
+  and establish its outcome.
+- For a fully staged single-partition `INSERT`, `UPDATE` or `DELETE`,
+  `commit_table` can record the token and terminal result in one Table log
+  entry. Its position identifies the decision. A committed result preserves
+  matched, affected and live row counts. A rejection such as `duplicate_key`
+  also stands, even if a later delete frees the key.
+
+Either request can return an earlier receipt for the same key and fingerprint.
+The account operation ID orders accepted work across owners. The data operation
+identity and the owner's log position serve different purposes. See
+[recovering a Table write](callers.md#recovering-a-table-write) for direct
+and native SQL callers.
 
 The [console](../../../apps/transit-cli/docs/console.md#writing-tables-and-catalogs)
 routes CREATE, ALTER, DROP, INSERT, UPDATE, DELETE and supported SELECT statements

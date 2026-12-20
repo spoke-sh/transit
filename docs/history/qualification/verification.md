@@ -9,6 +9,128 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table recovery with a matching definition — 2026-12-20
+
+[Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+and [transit-sdks `0df844c0`](https://github.com/spoke-sh/transit-sdks/commit/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d)
+used base version `0.0.1` and the unchanged v1 definition
+`b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7`.
+The [SDK lock](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/flake.lock)
+selected that exact Transit source with NAR hash
+`sha256-89mHbj5ShJAiJyrpz+ZS/uraAJo8Cd6+5oAXEtrmpW8=`.
+
+The [independently signed INSERT](../../../tests/catalog/tables/direct_table_contract.py)
+round-tripped through the Catalog's saved intent reader. The combined
+receipt used account operation 31, data operation 12 and exclusive log
+position 11 on partition 9. The separate DROP binding remained a control.
+The Catalog tests rejected a changed fingerprint or content digest, missing
+receipt fields, inconsistent positions and incompatible saved definitions.
+
+On a fresh installation, the [signed schedule](../../../tests/storage/tables/token_decisions.py)
+lost the reply for the second insert. With access revoked, lookup by token
+or operation ID, paged history and retry all denied access. After restoration
+the original receipt matched the withheld response. Before submission and
+again after restart, the [proxy](../../../tests/storage/tables/token_definitions.py)
+reproduced the caller's signature and signed eight altered inputs. Omitting
+or retiring the definition at the envelope, key, Table reference or row
+binding returned HTTP 400 `InvalidRequest` without new provider events.
+
+Four stopped copies lacked a WAL marker or carried the retired definition
+in that marker, partition metadata with a recomputed checksum, or the
+second insert's complete frame. Each refused readiness with
+`IncompatibleDefinition`. The segment hashes after each refusal matched
+the corresponding damaged copy. The unchanged installation reopened and
+returned all 11 receipts with 11 account charges and no pending writes.
+
+Both [SQL schedules](../../../tests/interfaces/sql_sessions/decisions.py)
+rejected four invalid requests before admission and six after gateway
+replacement, including status by operation ID. Omissions returned
+`MissingField` and retired definitions returned `InvalidJsonShape`, each
+without an operation. Each run withheld 11 combined replies. Only the
+separate pending CREATE needed settlement. All three installations agreed
+on the [11 row outcomes](#table-decision-counts--2026-12-20), including
+the original duplicate-key rejection and the delete before reinsertion.
+Each recorded one Table decision per token and zero foreground Catalog
+appends. The SQL recovery windows include the control and activation work.
+
+| Caller and interval | Appends | File syncs | Immutable puts |
+| --- | ---: | ---: | ---: |
+| Signed submit | 11 | 1124 | 148 |
+| Signed refusal | 0 | 28 | 0 |
+| Signed reopen | 0 | 12 | 0 |
+| Signed retry | 0 | 0 | 0 |
+| SQL submit | 11 | 650 | 148 |
+| SQL recovery | 8 | 319 | 27 |
+| SQL retry | 0 | 0 | 0 |
+| Parameterized SQL submit | 11 | 650 | 148 |
+| Parameterized SQL recovery | 8 | 319 | 27 |
+| Parameterized SQL retry | 0 | 0 | 0 |
+
+These are observed provider calls under synchronous local durability.
+They do not measure physical device flushes or latency.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Native schema | `5dbd61f5ae15f7dc4aadf4ccbf90a5fd7f5d4476de3bcc9ab82525197fc21814` |
+| Direct Table schema | `fb8b92935e46439a861dcef00cb46b1051f3c855c88ff9696c3cdc397c4b7587` |
+| Split binding | `ecced02fd27b9434da3a8be9140028eae59d9b9da8e17156e88d1aa31fc047cb` |
+| Combined INSERT | `a1e72935d281a1ca8f9cde7a182a17554b25d7464ad3c31982a2f733c379062c` |
+| Native vectors in both repositories | `ad77bbe2e6fd15bb59439c32f06651f020dc6521d6662c6ad90c48c7025c9993` |
+| Signed node (ReleaseSafe) | `1e685687adc6bc757788137fcdffc35a657f99b38694f0c2165e51f665589238` |
+| Signed caller (ReleaseSafe) | `a0d41b93c4a2e8680f87e1e4d3eabd0adb31c553cf5118c1ee84726658469e43` |
+| SQL node (ReleaseSafe) | `bf4c4d0d861225b59eee15ed56f3a6f506007e6f00f05ee4143385d40c0f824a` |
+| SQL gateway (ReleaseSafe) | `09e1a6cd1f59dc142f4888f2312fdb7590fdbc3ef626af3e12b1eb254531622f` |
+| SDK client (Debug) | `2b1779fedf27d5a16eedb3e896d4b8c53f21d68fe8c0b2f8724059237bae564a` |
+| SDK client (ReleaseSafe) | `7f3a9e0d87e3d6539a9e6792c1721f85a6393c99e252f4faf84858cea59d7f9c` |
+
+**Reproduction and limits.** The Transit checks ran in the pinned Nix
+shells. `just contract::direct-table-check`, all 18 checks in
+`just check contracts`, 18 Catalog tests filtered by `client token`, the
+23 [driver tests](../../../tests/storage/tables/test_direct_table_service.py)
+and seven ReleaseSafe storage tests passed. The latter used the filters
+`single partition autocommit`, `original DML retry` and
+`retired Table definition`. The installed runs passed with
+`just test::direct-table-service token-decisions` and
+`nix develop .#sql-wire --command zig build test-sql-table-decisions -Doptimize=ReleaseSafe`.
+
+The clean `formal` lane passed. The write lifecycle model exhausted 41
+safety profiles and three conditional progress checks, and detected 27
+negative controls. Its [implementation replay](../../../tests/verification/models/README.md#account-wide-token-routing)
+covered nine split counterexamples, six additional memory histories and six
+disk histories. The local `write-lifecycle-model/20261220T111401-3092851/evidence.json`
+has SHA-256 `5ee599ff294fd11b85c4072afd424eac4cc3157c0451073c1f72025c8d91dd4d`.
+These finite checks do not establish correspondence for every transition.
+
+In a fresh SDK worktree, `python3 -B tasks/prepare.py --source` with a local
+Transit mirror and `just prepare` selected the clean pinned commit with
+`SDK_TRANSIT_REVISION` unset. `just ci::checks` passed, including generated
+binding checks and a byte comparison of both repositories' signing vectors.
+The [raw ABI check](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tests/sdk/client_abi_growing.py)
+passed against the SDK workflow's exported and unpacked Debug and ReleaseSafe
+libraries. The command and query each prepared, exported and reimported
+byte for byte. A draft without a definition produced the same signed bytes.
+A retired definition failed preparation. Missing or retired definitions
+in either the exported envelope or the signed body failed import.
+
+An initial test incorrectly expected an unsigned draft to require the field.
+The [native contract](../../../contracts/TRANSIT_V1.md#http-boundary)
+allows that default only before signing. An initial SQL control also expected
+the wrong error for an omitted definition. The final checks distinguish both
+cases. One SDK shell could not fetch the unpublished GitHub revision after
+its local store entry disappeared. Restoring the same archive with the
+verified NAR hash allowed the checks to continue.
+
+The first installed SDK native run stopped with `AuthorityTimeout` in the
+Station query test during storage staging. The failed installation was
+retained. A fresh `just bindings::native` run with exclusive access through
+the [disk coordinator](../../../tests/runner/physical_disk.py) passed with
+unchanged deadlines. It exercised the two raw vectors, Station host recovery,
+six bounded query IPC segments, revocation and Table materialization.
+The raw command and query vectors do not establish Table support in every
+language. Full clean Transit and installed SDK qualification, latency and
+[G.1b closure](../../roadmap/06-streams-queues-and-durable-runtime.md#g1b-acceptance)
+remain open at this checkpoint.
+
 ## Table decision counts — 2026-12-20
 
 Can a caller recover its original counts or rejection after another write

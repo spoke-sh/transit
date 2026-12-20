@@ -8,11 +8,11 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Qualify one matching Transit and SDK definition for
-[G.1b](#g1b-acceptance). Repeat the [decision counts](#table-decision-counts)
-and the other recovery checks on that build. Verify foreign-definition
-refusal and matching-build recovery before
-[G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
+**Next delivery:** Complete the [G.1b acceptance matrix](#g1b-acceptance)
+on the [pinned Transit and SDK pair](#matching-definition-qualification).
+The signed Table, native SQL and raw client checks have
+[focused evidence](../history/qualification/verification.md#table-recovery-with-a-matching-definition--2026-12-20).
+The remaining checks gate [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -1175,7 +1175,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [installed contention](https://github.com/spoke-sh/transit/pull/503) and [authorization and capacity](#table-token-authorization-and-capacity) merged | Qualify one current-v1 definition across Transit and its SDKs, including the [decision counts](#table-decision-counts) |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501) through [decision counts](https://github.com/spoke-sh/transit/pull/509) merged | [One locked source pair](#matching-definition-qualification) passes the complete local recovery matrix and the affected SDK checks |
 | G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1475,7 +1475,7 @@ cover the signed and SQL paths on one local authority.
   uncertainty by the original token and fingerprint even when no ID reached
   the caller. Never retry via a different route, recompile accepted work or
   let a background scan repeat a terminal decision.
-- [ ] **Qualify one definition.** Verify the definition, generated schemas,
+- [ ] **[Qualify one definition](#matching-definition-qualification).** Verify the definition, generated schemas,
   bindings and signing fixtures from [Transit #501](https://github.com/spoke-sh/transit/pull/501)
   and [transit-sdks #5](https://github.com/spoke-sh/transit-sdks/pull/5).
   Reject missing or foreign definitions before execution. Run
@@ -1596,6 +1596,82 @@ covers 11 decisions per installation under synchronous durability.
 
 These checks cover [decision count](#g1b-acceptance) on local disk.
 Matching-definition qualification still gates G.1b.
+
+##### Matching definition qualification
+
+The [reviewed plan](https://github.com/spoke-sh/transit/blob/8e8ef530fb75af59a1ce556a5588739b71410e1f/docs/roadmap/06-streams-queues-and-durable-runtime.md#matching-definition-qualification)
+followed [#509](https://github.com/spoke-sh/transit/pull/509).
+[Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
+and the [SDK lock at `0df844c0`](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/flake.lock)
+select one Transit source and the existing v1 definition.
+The [recorded runs](../history/qualification/verification.md#table-recovery-with-a-matching-definition--2026-12-20)
+include the signed [combined INSERT](../../packages/zig/transit-catalog/src/fixtures/direct-commit-table-v1.json),
+the [split binding](../../packages/zig/transit-catalog/src/fixtures/direct-client-token-v1.json),
+incompatible inputs, refusal to open damaged copies and recovery with the
+matching build. All three installed callers recovered the same 11 outcomes
+per installation. The [caller guide](../handbook/reference/callers.md#recovering-a-table-write)
+explains how to recover after a lost reply.
+
+- [x] **1. Verify the signed decision.** Extend the [independent generator](../../tests/catalog/tables/direct_table_contract.py)
+  with a fully staged single-partition `INSERT` and its `client_token.commit_table`
+  request. Keep the split binding as a control. In the [Catalog tests](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
+  verify the signature, key, fingerprint and saved intent. Exercise committed
+  and `duplicate_key` receipts. Choose distinct account operation ID, data
+  operation and owner position. Reject omitted required fields, altered
+  signed content and inconsistent receipt positions. Check generated output
+  with `just contract::direct-table-check` and `just check contracts`.
+- [x] **2. Prove refusal and recovery together.** Extend the [signed schedule](../../tests/storage/tables/token_decisions.py)
+  and [native SQL cases](../../tests/interfaces/sql_sessions/decisions.py).
+  Independently omit the definition and supply the retired definition at
+  the request, saved binding and token key boundaries where each is required.
+  Test fresh admission and recovery of an existing token separately.
+  Use otherwise valid inputs and check the actual refusal at each boundary.
+  A malformed signature alone cannot establish definition rejection.
+  Require no new receipt, charge, row change or decision. After a lost reply,
+  deny disclosure under revoked rights, restore access and recover by the
+  original token and ID after restart. Preserve intervening writes and the
+  original counts or rejection. Extend the [disk refusal tests](../../packages/zig/transit-storage/src/disk_wal_test.zig)
+  to isolated copies of accepted Table history. Check directory, partition and
+  frame mismatches independently. Withhold readiness and preserve history,
+  then recover the untouched installation with its matching build.
+- [x] **3. Freeze the Transit candidate.** Commit the tests and any required
+  fixes. Record the clean full revision, base version, [current definition](../../packages/zig/transit-protocol/src/Growth.zig),
+  schema and fixture digests, build profiles and binary hashes. Keep the
+  current v1 definition for compatible changes. If an incompatible change
+  proves necessary, stop qualification and follow the [cutover policy](../handbook/reference/versioning.md)
+  before selecting another candidate. Never rewrite accepted history.
+- [ ] **4. Pin and verify the SDK consumer.** In a separate `transit-sdks` PR,
+  update `flake.nix` and `flake.lock` together to that exact commit. From a
+  fresh checkout run `just prepare` without `SDK_TRANSIT_REVISION`. Verify the
+  prepared source, version and generated binding resources against Transit.
+  Compare both copies of `sdk-operations-v1.json` and exercise native
+  preparation, export, import and rejection of incompatible saved operations.
+  Run `just ci::checks` and all four [installed SDK lanes](https://github.com/spoke-sh/transit-sdks/blob/bc0a03aafa07a3646dd16d9f0a48b11f9302a798/tasks/ci.just)
+  with their normal native artifacts. Report the actual SDK surfaces tested.
+  Transit owns the signed direct and SQL proofs. Each repository keeps its
+  own CI, nightly and release inputs.
+  The pin, binding checks and [raw client vectors](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tests/sdk/client_abi_growing.py)
+  passed. The four installed lanes remain a separate requirement.
+- [ ] **5. Repeat the full local acceptance matrix.** Run the [G.1a and G.1b checks](#validation-required-for-review-and-implementation)
+  on the frozen Transit source, including the clean `formal`, `core`,
+  `storage-query` and `interfaces-sql` lanes. Reproduce all five
+  [acceptance groups](#g1b-acceptance) with observed faults, exact history,
+  charges, row and WAL counts. Include all 11 outcomes on each of the three
+  installed decision runs. Keep provider calls and latency separate.
+  A changed candidate or SDK pin requires new evidence for the affected pair.
+- [ ] **6. Publish the recovery guidance and decide closure.** Explain the
+  difference between a split binding and a terminal Table receipt in
+  [Tables](../handbook/reference/tables.md) and [caller recovery](../handbook/reference/callers.md).
+  Show what to save before submission, how to inspect an uncertain write with
+  current rights and when to resume with the original build. Record both
+  revisions, the lock, artifact identities, commands, failures and scope in
+  [qualification history](../history/qualification/verification.md). Link the
+  SDK evidence. Close G.1b and [account-wide decision recovery](#completion-evidence)
+  only when the pair passes. A missing, skipped or failed check leaves them open.
+
+The next review can then take up `TRUNCATE TABLE` in G.2. G.3 latency,
+Station replacement, deployment qualification and release publication remain
+outside this slice.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2143,8 +2219,9 @@ Require executable proof through real SQL and typed callers in the
   native turns to 1 partition commit and `SELECT` to 1 snapshot-cut batch read
   while preserving exact duplicate-token idempotency and lost-reply recovery.
 - [ ] **Account-wide decision recovery.** Pass [G.1b acceptance](#g1b-acceptance)
-  through installed direct and SQL callers. Retain the original requests,
-  observed effects and per-owner WAL counts alongside the recovery evidence.
+  through installed direct and SQL callers on the [qualified source pair](#matching-definition-qualification).
+  Retain the original requests, observed effects and per-owner WAL counts
+  alongside the recovery evidence.
 - [ ] **Stream correctness and watermark recovery:** Exercise `CREATE STREAM`,
   `PRODUCE INTO` (single, batch and idempotent-producer sequences), positional and
   consumer-group `CONSUME ... FROM` across `TWAL1`-only tails, `.tseg` flush
@@ -2178,6 +2255,9 @@ the committed rows or Queue entries, old snapshots, token and ID lookups, and
 every page of history. Run the [disk tests](../../packages/zig/transit-storage/src/table_statement_test.zig)
 and the [installed direct](../../tests/storage/tables/direct_table_service.py)
 and [SQL](../../tests/interfaces/sql_sessions/native.py) schedules separately.
+Each checked item records its own evidence. [Qualifying one definition](#matching-definition-qualification)
+requires all five to pass on the same Transit revision and the installed SDK
+checks to use that revision.
 
 - [x] **[Competing owners](#installed-token-contention).** Pause after the last
   absence check and submit the same token through the other route. Exercise

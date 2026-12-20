@@ -344,6 +344,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         application_faults = ApplicationFaults() if mode in ("managed", "managed-board", "managed-board-browser") else None
         from storage.tables import token_contention
         contention = token_contention.ReplyFault() if mode in ("token-contention", "token-retention", "token-capacity") else None
+        decisions = None
+        if mode == "token-decisions":
+            from storage.tables.token_definitions import DecisionFault
+            decisions = DecisionFault(root, port)
         from storage import exchange_capture
         exchange_faults = (exchange_capture.Faults(root) if mode == "exchange-storage"
                            else exchange_capture.LifecycleFaults(root) if mode == "exchange-lifecycle"
@@ -368,6 +372,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 nonlocal growth_sequence, authority
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 envelope = json.loads(body)
+                if decisions is not None:
+                    decisions.before(envelope)
                 refusal = exchange_faults.refuse(envelope) if exchange_faults is not None else None
                 if computation_inspecting and self.path == "/table/v1":
                     assert len(computation_reads) < 1024
@@ -462,7 +468,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                     connection.request("POST", self.path, body, headers)
                     response = connection.getresponse()
                     data = response.read()
-                    if contention is not None and response.status == 200 and contention.observe(envelope, data):
+                    if response.status == 200 and ((contention is not None and contention.observe(envelope, data))
+                                                   or (decisions is not None and decisions.lose(envelope, data))):
                         self.close_connection = True
                         return
                     if exchange_faults is not None and response.status == 200:
@@ -820,18 +827,6 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                 settings["table"]["client_token_quota"] = 4  # Three seeds plus one winner.
             config.write_text(json.dumps(settings))
             authority = start()
-            if mode == "token-decisions":
-                from storage.tables import token_decisions
-
-                def shutdown(reopen=False):
-                    nonlocal authority
-                    stop(authority)
-                    authority = None
-                    if reopen:
-                        authority = start()
-
-                token_decisions.direct(node, caller, url, profile, root, shutdown)
-                return
             if mode == "append-interruption":
                 def kill_node():
                     nonlocal authority
@@ -911,6 +906,19 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             endpoint = f"http://127.0.0.1:{proxy.server_port}"
+            if mode == "token-decisions":
+                from storage.tables import token_decisions
+
+                def shutdown(reopen=False):
+                    nonlocal authority
+                    if authority is not None:
+                        stop(authority)
+                        authority = None
+                    if reopen:
+                        authority = start()
+
+                token_decisions.direct(node, caller, url, endpoint, profile, root, decisions, shutdown)
+                return
             if mode == "token-retention":
                 from storage.tables import token_retention
 

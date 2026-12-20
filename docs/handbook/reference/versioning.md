@@ -94,6 +94,11 @@ installation. A converter requires its own contract and proof; the policy does
 not supply one or permit automatic reset. Starting a fresh installation is an
 explicit operator action, not an upgrade fallback.
 
+For a [Table write](callers.md#recovering-a-table-write), preserve the saved
+intent and token together with the installation. An incompatible WAL directory
+marker, partition definition or frame prevents recovery. Leave these bytes
+intact even if the Table name and software version appear unchanged.
+
 ## Completing a cutover
 
 Remove superseded code, public exports, routes, configuration switches, schemas,

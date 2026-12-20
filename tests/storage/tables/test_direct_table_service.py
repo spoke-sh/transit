@@ -17,12 +17,59 @@ from unittest.mock import Mock, call, patch
 from storage.tables import append_interruption as interruption
 from storage.tables import token_capacity as capacity
 from storage.tables import token_decisions as decisions
+from storage.tables import token_definitions as definitions
 from storage.tables import token_contention as contention
 from storage.tables import token_retention as retention
 from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
 
 
 class TokenDecisionEvidence(unittest.TestCase):
+    def test_definition_fault_withholds_only_the_selected_commit_once(self):
+        fault = definitions.DecisionFault(None, None)
+        binding = dict(key=dict(token=[2] * 16))
+        request = dict(action=dict(client_token=dict(commit_table=binding)))
+        receipt = dict(binding=binding, table_result=dict(committed={}))
+        body = json.dumps(dict(result=dict(client_token=receipt)))
+        with patch.object(fault, "refuse") as refuse:
+            for token in (dict(bind=binding), dict(commit_table=dict(key=dict(token=[1] * 16)))):
+                other = dict(action=dict(client_token=token))
+                fault.before(other)
+                self.assertFalse(fault.lose(other, body))
+            refuse.assert_not_called()
+            fault.before(request)
+            with self.assertRaises(AssertionError):
+                fault.lose(request, json.dumps(dict(result=dict(client_token=dict(binding={})))))
+            self.assertTrue(fault.lose(request, body))
+            fault.before(request)
+            self.assertFalse(fault.lose(request, body))
+            refuse.assert_called_once_with()
+            self.assertEqual(fault.receipt, receipt)
+
+    def test_unrelated_startup_failure_or_rewritten_history_cannot_prove_refusal(self):
+        for reason, rewrite in (("DiskFull", False), ("IncompatibleDefinition", True)):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                wal = root / "native/wal"
+                wal.mkdir(parents=True)
+                marker = "ab" * 32
+                (wal / ".definition").write_bytes(bytes.fromhex(marker))
+                (wal / "part-2-0.twal").write_bytes(b"original")
+                log = root / "node.log"
+                log.write_text("service.failed IncompatibleDefinition\n")
+                receipt = dict(binding=dict(key=dict(definition=marker)), position=dict(partition=2, next_lsn=1))
+
+                def startup(reopen):
+                    self.assertTrue(reopen)
+                    with log.open("a") as output:
+                        output.write("service.failed " + reason)
+                    if rewrite:
+                        (wal / "part-2-0.twal").write_bytes(b"")
+                    raise RuntimeError("Service exited before readiness")
+
+                with patch.object(definitions, "frames", return_value={(2, 0): None}), self.assertRaises(AssertionError):
+                    definitions.reject_copies(root, receipt, startup)
+                self.assertEqual((root / "original/wal/part-2-0.twal").read_bytes(), b"original")
+
     def test_each_attempt_requires_one_matching_return_and_frame(self):
         trace = [["attempt", "2", "7", "manifest_checkpoint"], ["append", "2", "8", "manifest_checkpoint"]]
         disk = {(2, 7): dict(kind="manifest_checkpoint")}
