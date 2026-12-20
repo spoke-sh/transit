@@ -642,7 +642,20 @@ fn decisions(self: Self, admin: anytype, profile: anytype, phase: []const u8) !v
                 try t.expect(try T.lookup(client, binding.key) == null);
                 try self.decisionRows(snapshot, &.{});
             }
-            const receipt = try T.commitTable(client, binding);
+            const receipt = if (i == 1) lost: {
+                // The proxy has the original result, but the caller has only
+                // its saved key. Revocation must cover every recovery route.
+                try t.expectError(error.HttpConnectionClosing, T.commitTable(client, binding));
+                try t.expect(client.service.last_rejection == null);
+                const database = c.TableAuthority.reference(profile.catalog.authority.database);
+                _ = try admin.change(.{ .transfer_object = .{ .object = database, .owner = 0 } });
+                try t.expectError(error.AccessDenied, T.lookup(client, binding.key));
+                try t.expectError(error.AccessDenied, T.operation(client, binding.key.account, i + 1));
+                try t.expectError(error.AccessDenied, T.list(client, binding.key.account, null, false));
+                try t.expectError(error.AccessDenied, T.commitTable(client, binding));
+                _ = try admin.change(.{ .transfer_object = .{ .object = database, .owner = profile.role } });
+                break :lost (try T.lookup(client, binding.key)) orelse return error.MissingEntry;
+            } else try T.commitTable(client, binding);
             try t.expectEqualDeep(binding, receipt.binding);
             try t.expectEqual(i + 1, receipt.operation_id);
             const result = receipt.table_result.?;

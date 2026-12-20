@@ -2391,6 +2391,9 @@
         "tests/storage/local/token_contention_node.zig",
         "tests/storage/local/table_decisions.zig",
         "tests/storage/tables/token_decisions.py",
+        "tests/storage/tables/token_definitions.py",
+        "tests/catalog/tables/direct_table_contract.py",
+        "packages/zig/transit-catalog/src/fixtures/direct-commit-table-v1.json",
         "tests/storage/tables/test_direct_table_service.py",
         "tests/interfaces/sql_sessions/decisions.py",
         "tests/interfaces/sql_sessions/faults.py",
@@ -2437,6 +2440,7 @@
         "Compare one and 67 contributing Table partitions under the same allocation limits. Withhold readiness on recovery allocation failure and complete reserved transaction inspection while ordinary request memory is exhausted",
         "Trace all four Table client directories across checkpoint replacement, archive, trim and collection. Recover a lost insert after a later Catalog bind, rename, DROP and name reuse across 67 contributing owners. Refuse missing or corrupt pages and a truncated acknowledged suffix before readiness",
         "Stop the installed Table writer before, during and after the frame write, at segment and metadata barriers and after append. Kill a replacement during reconstruction. Fail live and recovery syncs and reject corrupt or truncated acknowledged history before readiness",
+        "Reject missing and retired definitions on fresh and recovered decisions. Withhold a signed reply, deny recovery under revoked rights and recover the exact receipt after restoring access. Refuse directory, partition and frame mismatches on copies without rewriting accepted WAL segments",
         "Compare signed direct Table writes, ordinary SQL and parameterized SQL with complete physical frames. Count one Table decision for changed, unchanged, mixed, zero-match and duplicate-key outcomes. Require no Catalog bind or settlement for these tokens, no decision on retry and actual background settlement of a separate pending CREATE after gateway replacement",
         "Process death before and after append and during recovery, disk reopen between competing Table and Queue calls, prepared direct retries, current authorization and installed SQL reply loss on INSERT and DELETE before retry after reinsertion"
       ],
