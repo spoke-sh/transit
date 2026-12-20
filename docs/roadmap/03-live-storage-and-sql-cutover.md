@@ -13,25 +13,25 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** Extend the [installed SQL lifecycle test](#first-installed-proof)
-to the P4.2 crash and retention cases. Compare the original and replacement
-values for repeated changes to the same key. Keep the original pin and
-accepted history readable through archival, checkpoints and compaction.
-Complete the P0 controls before attributing a change in runtime cost.
+**Next delivery:** Finish the [P0 controls](#p0--freeze-the-contracts-and-baseline)
+and qualify [P4.2 retained history across restart](#retained-history-across-restart).
+An offline reader must recover both updates when a value changes from 10 to 11
+and back to 10, then see a later delete exactly once. The installed server must
+preserve that history through compaction, archival, checkpointing and WAL trim.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
 The first now has an executable two-row case. P1–P3 and P7 supply the owners
 and regression cases. P0 still needs a usable comparison and compatibility
-inventory. P4–P6 need combined
-installed evidence and fixes for any measured gaps. P8 requires all four
+inventory. P4–P6 need combined installed evidence and fixes for any measured
+gaps. P8 requires all four
 acceptance matrices on one candidate. The [source review](#starting-point-for-the-remaining-work)
 distinguishes prior results from these gates.
 
-**Planning review target:** 2026-12-23. Review the first proof, baseline variance,
-missing counters, access to original failure artifacts and availability of
-isolated disk, browser, SDK, deployment and release runners. Estimate the
-remaining work from measured run times, observed failures and available
-engineering capacity. If those inputs are incomplete, name the blocking owner
+**Planning review target:** 2026-12-23. Review P4.2 transition coverage, time to
+converge, baseline variance and missing counters. Check access to original
+failure artifacts and isolated disk, browser, SDK, deployment and release
+runners. Estimate the remaining work from measured run times, observed failures
+and available engineering capacity. If those inputs are incomplete, name the blocking owner
 and set the next review date. The review count assumes reuse of existing
 contracts and fixtures. A missing operation or incompatible format needs an
 explicit scope and forecast review before dependent work.
@@ -483,7 +483,7 @@ reviewer needs. Mark a checklist item complete only when its full scope passes.
 | Order | Work and prerequisites | Hand off for review |
 | --- | --- | --- |
 | 1 | [P0](#p0--freeze-the-contracts-and-baseline) and the first [P8.1 case](#first-installed-proof), using P1–P3 and P7 unchanged | Frozen control, compatibility inventory, executable WAL-to-segment test and a failing control for false attribution |
-| 2 | [P4.2, P4.3, P4.5](#p4--schedule-archival-checkpoints-compaction-and-collection) after 1 | Crash and retention cases identifying exactly which accepted history survives and which allocation can be removed |
+| 2 | [P4.2 retained history](#retained-history-across-restart) after 1, then [P4.3 and the remaining P4.5 faults](#p4--schedule-archival-checkpoints-compaction-and-collection) | Identify the exact history and snapshots that must survive before testing which allocation can be removed |
 | 3 | [P4.4](#combined-resource-test) after 2 | Mixed-workload pressure test, bounded work and cost measurements with a verified recovery path under saturation |
 | 4 | [P5.1–P5.3 and P5.5](#p5--qualify-and-reduce-the-remaining-live-read-and-wait-costs) using 1 and 3 | A measured reduction in work and latency for the selected bottleneck, with matched controls and intact read and recovery guarantees |
 | 5 | [P5.4](#waiting-and-readiness) can start after 1 | Measured wait, wakeup, readiness and shutdown behavior for each installed role |
@@ -919,15 +919,11 @@ and the backend's native/direct/payload maintenance owners.
   carries and FIFO progress. Persist the activity covered by a completed pass so
   bookkeeping cannot trigger collection forever. Finish physical inventory WAL
   cleanup before starting another eligible pass.
-- [ ] P4.2 Extend the first installed proof with A→B→A changes, deletes,
-  a retained snapshot and a history lease. Record the fixed archive cut, its
-  checkpoint and actual WAL trim independently. Reopen after each transition.
-  Require uninterrupted snapshot-to-tail history, matching original receipts
-  and old and current values under unlimited retention. Exercise explicit
-  [Table history expiry](../handbook/reference/retention.md#checkpoints-trimming-and-cleanup)
-  at the component boundary and opted-in Stream or Queue expiry on the server.
-  A protected history floor cannot advance past its lease. A read below a
-  legitimately advanced floor must report the gap.
+- [ ] P4.2 Qualify [retained history across restart](#retained-history-across-restart).
+  Require uninterrupted snapshot-to-tail coverage, original receipts and
+  exact old and current rows after physical maintenance. Check explicit Table
+  history expiry at the component boundary and opted-in Stream expiry on the
+  installed server.
 - [ ] P4.3 Pair a known orphan with protected native and direct objects in the
   [collection schedules](../../tests/storage/local/direct_collection.zig).
   Hold a pre-flush pin across owner loss. Retain projection metadata, catalog
@@ -971,6 +967,121 @@ without a second publication of the logical change. Run `table-archives`,
 `local-native-collection`, `local-data-collection` and `storage-io-faults`.
 Keep the controlled-clock [node checks](../../apps/transit-node/local_collection_test.zig)
 distinct from the installed test.
+
+#### Retained history across restart
+
+At [`b7d720f57`](https://github.com/spoke-sh/transit/tree/b7d720f57268c4dab439d36c0f3aca259bce95bb),
+the [first installed proof](#first-installed-proof) checks row placement. The
+[signed receipt test](../history/qualification/verification.md#table-receipt-retention--2026-12-19)
+separately follows an INSERT through checkpoint replacement, trim and collection
+on a private node. P4.2 joins installed SQL writes to the signed Table history
+reader. Comparing only the initial and final value would miss both updates.
+
+- [ ] **P4.2a — Establish the control.** Complete review unit 1 on a clean,
+  matching ReleaseSafe installation. Keep the [December control failures](../history/qualification/storage.md#installed-sql-row-placement-and-reply-recovery--2026-12-19)
+  and [subsequent hosted and local runs](https://github.com/spoke-sh/transit/pull/506)
+  distinct. Use the [disk coordination rules](../../tests/runner/README.md#concurrent-local-disk-proofs)
+  for the repeated P0 runs. Record the runtime and driver separately. Expect
+  a test-only change with unchanged v1 operations, storage, signing, bindings
+  and configuration. Recheck P0.5 against the actual diff before sign-off.
+- [ ] **P4.2b — Freeze the reader and expected changes.** Add a fresh case to
+  [`server-direct-tables`](../../tests/interfaces/installation/server_direct_tables.py)
+  using `LifecycleFixture` and the [independent row verifier](../../tests/interfaces/installation/server_direct_projection.py).
+  Preserve the existing default-flush and schema case. Start with flush,
+  archive and compaction disabled. Use the [local SQL client](../../tests/interfaces/sql_sessions/local.py)
+  to submit each statement with a token saved before dispatch. Insert
+  `(1,10), (2,20)` into `items` and retain the ordinary WAL snapshot.
+  Read storage again after pinning. Use a
+  distinct owner for [`retain_history`](../../contracts/DIRECT_TABLE_V1.md#retained-reads-and-binary-payloads)
+  at that exact partition and frontier. The snapshot's `current` selection is
+  invalid for a history lease. Save the handle, `history_start` point,
+  commitment, definition and original row identities before changing either row.
+
+For each statement, join its account operation to the Table binding, position and
+receipt through [operation inspection](../../tests/interfaces/installation/server.py).
+Compare terminal counts and exact rows with the following expectations. Resolve
+uncertainty by the saved token. Never submit a replacement write.
+
+| SQL action in order | Matched / changed | Rows at the accepted point | Reader boundary |
+| --- | --- | --- | --- |
+| Insert both keys | 2 / 2 | `(1,10), (2,20)` | Complete the initial snapshot, with one row per page |
+| Set key 1 to 11 | 1 / 1 | `(1,11), (2,20)` | First update under the original row identity |
+| Set key 1 back to 10 | 1 / 1 | `(1,10), (2,20)` | Distinct receipt and later `changed_lsn` |
+| Set key 1 to 10 again | 1 / 0 | `(1,10), (2,20)` | One acceptance with unchanged `changed_lsn` |
+| Delete key 2 after fixing the first tail and archive target | 1 / 1 | `(1,10)` | Only the second tail includes the delete |
+
+- [ ] **P4.2c — Interrupt physical work.** Change only the named
+  [maintenance settings](../handbook/reference/configuration.md#immutable-storage)
+  on retained restart. Poll signed [storage observations](../../contracts/DIRECT_TABLE_V1.md#physical-storage-observations-and-fixed-flush-targets)
+  under a fixed deadline per phase. Record the last observation on timeout.
+  After each boundary, SIGKILL the manager, join its children and reopen the
+  same directory with the relevant class disabled. Check accepted progress,
+  original receipts, the WAL snapshot, `history_start` and current SQL rows
+  before resuming. Keep the logical history floor at zero throughout.
+  If work raced the stop, require the same target with monotone progress or
+  proof that its source completed. Record missed boundaries as incomplete.
+
+| Boundary | Required independent observation |
+| --- | --- |
+| Flush | Enable flush alone after the no-op. Verify key 1's replacement and key 2's flushed row occupy distinct live segments. Pin that cut. |
+| Compaction | Enable compaction and require a merge. Extend the one-row segment verifier to check both identities, ordinals and values in the referenced output. Verify both older pins keep their placements and `changed_lsn` stays fixed. |
+| Archive target | Freeze the first tail's exclusive `through` from `pin_status`. Enable archive with `work_frames = 1`. Capture `source_lsn` and `through_lsn` on the first active target. Issue the delete while that target is paused. |
+| Archive publication | Resume the same target. Check that `archive_through` reaches its original cut and record the publication's `checkpoint_lsn`. The next pass must cover the delete. |
+| Recovery checkpoint | Require `recovery_through >= checkpoint_lsn`. Verify the [capsule](../../contracts/TRANSIT_STORAGE_V1.md#table-recovery-checkpoints) selected by the latest accepted root against the partition, definition, frontier, length and digest. Require the target to clear with its original source covered. |
+| WAL cleanup | Adapt the [WAL metadata checks](../../tests/storage/tables/token_retention.py) to the resolved native directory and observed partition. With the owner stopped, verify the checksum and `cleaned <= floor <= archive_through < next_lsn`. After the final pass require `cleaned == floor` covering the delete, with `history_floor == 0`. |
+
+Trim can progress independently as soon as the archive covers a prefix. A
+[partially covered WAL file](../../contracts/TRANSIT_STORAGE_V1.md#local-wal-persistence)
+can remain. Use the [segmented disk faults](../../tests/storage/local/local_storage_faults.py)
+to prove actual whole-file removal and interruption within publication.
+
+- [ ] **P4.2d — Replay both intervals.** Resume the original lease after trim.
+  Read `history` one frame at a time from the original point up to the saved
+  first bound, then from there to a second `pin_status` position frozen after
+  cleanup. Require `next` to advance by
+  `scanned` without crossing `through`, including on empty physical pages.
+  Resolve every point with `history_source` and exhaust `history_scan` against
+  the expected rows above. Match the receipts in order, exactly three logical
+  entries then one. Interrupt delivery after one row of the first update and
+  replay from the last complete reader checkpoint. Test the verifier with
+  a missing middle update, duplicate receipt, substituted point and truncated
+  final page. Each must fail even when the final SELECT agrees. Revoke
+  SELECT, require denial even for an empty interval, then restore and reopen
+  the same point. Release the lease, verify historical reads fail and both
+  independent snapshots still read correctly, then release them.
+- [ ] **P4.2e — Verify expiry at each owner.** Rerun the [Table floor tests](../../packages/zig/transit-storage/src/table_partition_test.zig)
+  for missing coverage, `TableHistoryPinned` beyond the oldest lease, advancement
+  after release, lost reply and `TableHistoryExpired` below the floor even for
+  an empty range. Keep [explicit Table expiry](../handbook/reference/retention.md#checkpoints-trimming-and-cleanup)
+  at the storage component. In a separate `server-direct-tables` case, declare
+  two single-partition [Streams](../handbook/reference/sql/streaming.md#stream-and-queue-declarations)
+  without groups, one with `retention = '1s'` and one unlimited. With flushing
+  and archival disabled, append the same two rows to each and retain both
+  finite reads. Enable flushing and poll signed [Stream observations](../../contracts/DIRECT_TABLE_V1.md#stream-payload-and-consumer-progress)
+  under a fixed deadline until `retained_from` reaches 2 only on the timed
+  Stream. With the server stopped, verify the accepted
+  [expiry record](../../packages/zig/transit-storage/src/LogPartitionRecord.zig)
+  binds the original append and its trusted lower time bound is at least
+  1,000 ms past the append's upper bound. Missing [trusted time](../handbook/reference/streams.md#declarative-streams-and-queues)
+  leaves the expiry check incomplete. After restart, require a fresh signed
+  read from offset zero to return `HistoryReclaimed` on the timed Stream and
+  both rows on the unlimited one. Verify the original append receipts and
+  retained rows on both, then release all reads.
+
+**P4.2 acceptance.** Run `just test NAME` for `server-direct-tables`,
+`server-direct-faults`, `direct-table-maintenance`, `table-archives`,
+`table-checkpoints` and `table-compaction`. The last three include
+`local-storage-faults`. Keep [typed history replay](../../tests/storage/tables/direct_table_history.zig)
+and `token-retention` in the signed `direct-table-service` control. Register
+the installed coverage alongside `STORAGE-04`–`STORAGE-06` in the
+[invariant inventory](../../tests/verification/invariants.json). Apply the
+[validation gates](#validation-and-delivery-gates), including affected clean
+`installation-ui` and `storage-query` lanes on committed HEAD. Link the
+observed cuts, ordered receipts, recovery results, failed attempts and cleanup
+in [storage qualification](../history/qualification/storage.md). A missing
+transition, timeout or unresolved operation keeps P4.2 open. Hand the verified
+retained roots to P4.3. Collection, the wider P4.5 faults, matched performance
+and P8's common candidate remain separate gates.
 
 #### Combined resource test
 
