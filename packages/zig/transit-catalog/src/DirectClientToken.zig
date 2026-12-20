@@ -489,8 +489,7 @@ test "direct client token signing and key identity match independent fixtures" {
 test "combined client token binds the independent saved INSERT and terminal Table receipt" {
     const t = std.testing;
     const w = c.DirectTableProtocol;
-    const Fixture = struct { request: w.Request, public_key: [32]u8, key_digest: [32]u8, saved: w.Binary };
-    const parsed = try p.Json.parseFromSlice(Fixture, t.allocator, @embedFile("fixtures/direct-commit-table-v1.json"));
+    const parsed = try p.Json.parseFromSlice(CommitFixture, t.allocator, @embedFile("fixtures/direct-commit-table-v1.json"));
     defer parsed.deinit();
     const fixture = parsed.value;
     try fixture.request.validate(t.allocator);
@@ -552,5 +551,39 @@ test "combined client token binds the independent saved INSERT and terminal Tabl
         try t.expect(raw.object.orderedRemove(field));
         const invalid = try std.json.Stringify.valueAlloc(a, raw, .{});
         try t.expectError(error.MissingField, p.Json.parseFromSlice(Receipt, a, invalid));
+    }
+}
+
+const CommitFixture = struct {
+    request: c.DirectTableProtocol.Request,
+    public_key: [32]u8,
+    key_digest: [32]u8,
+    saved: c.DirectTableProtocol.Binary,
+};
+
+test "client token saved INSERT requires matching header, intent and row binding definitions" {
+    const t = std.testing;
+    const Intent = c.DirectTableIntent;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const fixture = try p.Json.parseFromSlice(CommitFixture, a, @embedFile("fixtures/direct-commit-table-v1.json"));
+    const bytes = try fixture.value.saved.decode(a, Intent.max_bytes);
+    const retired = "cd12a1e21afce782c2926a900dfe473fe96bcee962a98cb8670d06dfbed3aa89";
+    const damaged = try a.dupe(u8, bytes);
+    _ = try std.fmt.hexToBytes(damaged[4..Intent.prefix_bytes], retired);
+    try t.expectError(error.IncompatibleDefinition, Intent.restore(a, damaged));
+    const prefix = bytes[0..Intent.prefix_bytes];
+    for ([_]bool{ false, true }) |nested| {
+        // Confirm that the unmodified JSON round-trips exactly before changing one field.
+        var raw = try std.json.parseFromSliceLeaky(std.json.Value, a, bytes[Intent.prefix_bytes..], .{});
+        try t.expectEqualStrings(bytes[Intent.prefix_bytes..], try std.json.Stringify.valueAlloc(a, raw, .{}));
+        const target = if (nested) raw.object.getPtr("work").?.object.getPtr("rows").?.object.getPtr("binding").? else &raw;
+        target.object.getPtr("definition").?.* = .{ .string = retired };
+        const foreign = try std.mem.concat(a, u8, &.{ prefix, try std.json.Stringify.valueAlloc(a, raw, .{}) });
+        try t.expectError(error.InvalidJsonShape, Intent.restore(a, foreign));
+        try t.expect(target.object.orderedRemove("definition"));
+        const missing = try std.mem.concat(a, u8, &.{ prefix, try std.json.Stringify.valueAlloc(a, raw, .{}) });
+        try t.expectError(error.MissingField, Intent.restore(a, missing));
     }
 }
