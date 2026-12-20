@@ -278,6 +278,7 @@ sql-gateway:
 # Independent HTTPS/SCRAM sessions, logical values and token recovery.
 sql-sessions:
     nix develop .#sql-wire --command zig build test-sql-wire-gateway -Doptimize=ReleaseSafe -- sessions
+    nix develop .#sql-wire --command zig build test-sql-table-decisions -Doptimize=ReleaseSafe
 
 # Installed CHECK enforcement, staged foreign keys and original DDL recovery.
 sql-history:

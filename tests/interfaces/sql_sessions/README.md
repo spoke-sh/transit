@@ -113,6 +113,18 @@ to disappear after revocation, then repeats data, empty, metadata and storage
 results. Denial must still report current access failure and disclose no rows.
 Restoring authority cannot revive the cleared result cursor.
 
+The [Table decision check](decisions.py) uses the [shared disk inspection](../../storage/tables/token_decisions.py)
+on separate installations for ordinary SQL and typed parameters. Each
+parameterized write checks the descriptors from `prepare` and the refusal of
+a token with only a handle. The [native contract](../../../contracts/SQL_SESSION_V1.md#durable-admission-and-recovery)
+requires the exact SQL text and parameters for submission and retry.
+The first proxy withholds each combined reply. A separate proxy observes the
+replacement gateway scanning and settling a pending CREATE.
+The check compares the signed receipts, SQL status and paged history with
+records decoded after shutdown. It reports successful file sync calls and
+immutable puts separately from decisions. Run the focused check with
+`nix develop .#sql-wire --command zig build test-sql-table-decisions -Doptimize=ReleaseSafe`.
+
 Use `just test::sql-sessions` and the affected installed SQL task from the
 [test module](../../../tasks/test.just). Measurements describe elapsed work;
 they do not replace completion, authorization or recovery assertions.

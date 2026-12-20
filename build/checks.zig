@@ -2104,19 +2104,25 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     configuration_probe.root_module.linkSystemLibrary("crypto", .{ .use_pkg_config = .force, .preferred_link_mode = if (target.result.abi.isMusl()) .static else .dynamic });
     const sql_wire_gateway = b.addSystemCommand(&.{ "python3", "-B" });
     const sql_wire_build = b.step("test-sql-wire-build", "Install SQL proof binaries for measurements after compilation finishes");
-    sql_wire_gateway.addFileArg(b.path("tests/runner/launch.py"));
-    sql_wire_gateway.addFileArg(b.path("tests/interfaces/sql_wire/gateway.py"));
-    for ([_]*std.Build.Step.Compile{ authority_fixture, sql_catalog_proof, sql_gateway_proof, transit_cli, transit_cli, configuration_probe, transit_cli }) |artifact| {
-        sql_wire_gateway.addArtifactArg(artifact);
+    const sql_decisions = b.addSystemCommand(&.{ "python3", "-B" });
+    for ([_]*std.Build.Step.Run{ sql_wire_gateway, sql_decisions }) |command| {
+        command.addFileArg(b.path("tests/runner/launch.py"));
+        command.addFileArg(b.path("tests/interfaces/sql_wire/gateway.py"));
+        command.addArtifactArg(if (command == sql_decisions) contention_node else authority_fixture);
+        for ([_]*std.Build.Step.Compile{ sql_catalog_proof, sql_gateway_proof, transit_cli, transit_cli, configuration_probe, transit_cli }) |artifact| {
+            command.addArtifactArg(artifact);
+        }
+        command.step.dependOn(&operation_install.step);
+        command.has_side_effects = true;
+        command.stdio = .inherit;
     }
+    sql_decisions.addArg("sessions-decisions");
+    b.step("test-sql-table-decisions", "Count installed SQL Table decisions and observe a complete pending scan").dependOn(&sql_decisions.step);
     for ([_]*std.Build.Step.Compile{ sql_catalog_proof, sql_gateway_proof, configuration_probe, transit_cli }) |artifact| {
         sql_wire_build.dependOn(&b.addInstallArtifact(artifact, .{}).step);
     }
     sql_wire_build.dependOn(&authority_install.step);
     sql_wire_gateway.addPassthruArgs();
-    sql_wire_gateway.step.dependOn(&operation_install.step);
-    sql_wire_gateway.has_side_effects = true;
-    sql_wire_gateway.stdio = .inherit;
     b.step("test-sql-wire-gateway", "Exercise database clients against native gateway owners").dependOn(&sql_wire_gateway.step);
     if (b.option([]const u8, "sql-wire-placement", "Database gateway placement: compose or reference")) |placement| {
         const placed = b.addSystemCommand(&.{ "python3", "-B" });
