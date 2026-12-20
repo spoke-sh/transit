@@ -36,7 +36,10 @@ class LifecycleFixture(Fixture):
 
     def direct(self, action, expected=200):
         port, request = signed_direct(self, self.record(), action)
-        response = post(port, '/table/v1', request, expected=expected)
+        # A storage poll can race a brief owner refusal during cleanup.
+        # Retry only this exact observation, never writes or pin changes.
+        response = post(port, '/table/v1', request, expected=expected,
+                        retry_unavailable=expected == 200 and set(action) == {'storage'})
         return response['result'] if expected == 200 else response
 
     def submit(self, label, sql):
@@ -74,7 +77,7 @@ class LifecycleFixture(Fixture):
 
 def caller_identity(fixture, record, key):
     return post(fixture.config['ports']['gateway'], '/v1/query', native(key, record['realm'], 10,
-        dict(authorization=dict(role=None, kind=dict(identity={})))))['body']['authorization']['body']['identity']
+        dict(authorization=dict(role=None, kind=dict(identity={})))), retry_unavailable=True)['body']['authorization']['body']['identity']
 
 
 def signed_direct(fixture, record, action):

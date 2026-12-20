@@ -32,7 +32,7 @@ def settings(fixture, threshold):
 def check_scheduler(fixture, threshold, interval):
     key = ExistingKey(fixture.root, fixture.installation / 'root.seed')
     request = native(key, fixture.record()['realm'], 0, dict(storage={}))
-    observed = post(fixture.config['ports']['node'], '/v1/query', request)['body']['storage']
+    observed = post(fixture.config['ports']['node'], '/v1/query', request, retry_unavailable=True)['body']['storage']
     assert observed['backend'] == 'local' and observed['object_tier'] is None
     assert observed['settings']['collection_every_records'] == threshold
     activity = observed['maintenance']
