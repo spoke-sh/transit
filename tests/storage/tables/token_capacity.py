@@ -62,7 +62,7 @@ def check_residents(before, after, lsn, inputs, transaction):
         assert rows[0].slot != rows[1].slot
         for row in rows:
             assert row.lsn == lsn and row.token == 4, row
-            assert row.generation == before[0].generation + int(decided), row
+            assert row.generation == 1 + int(decided), row
             assert (row.operation_id, row.operation) == ((5, 720001) if decided else (0, 0)), row
             bindings = inputs["seeds"] + [transaction] + ([inputs["winner"]] if decided else [])
             charges(row, 61, len(bindings), bindings, 2, transaction)
@@ -119,6 +119,11 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
                           **evidence, passed=True)), flush=True)
 
 
+def check_buffered(trace, action):
+    observed = [r for r in trace if r[0] in ("materialized", "buffered")]
+    assert observed == [["materialized", action], ["buffered"]], trace
+
+
 def revoke(root, definition, inputs, right, base, command, call, restart):
     deny, restore = "auth-deny-" + right, "auth-restore-" + right
     call(deny)
@@ -146,7 +151,7 @@ def revoke(root, definition, inputs, right, base, command, call, restart):
                 child.kill()
                 child.wait(timeout=15)
         trace = events(root)[mark:]
-        assert [r[1] for r in trace if r[0] == "materialized"] == [action], trace
+        check_buffered(trace, action)
         for check in (*actions, "inspect"):
             call("auth-" + check)
         call(restore)
@@ -274,7 +279,7 @@ def storage_reader(root):
 
 def check_pressure(retained, live, during, inspection, released):
     assert 0 < retained < live == during
-    assert inspection.control == 1 and (inspection.operation_id, inspection.operation) == (5, 720001)
+    assert inspection is not None and inspection.control == 1 and (inspection.operation_id, inspection.operation) == (5, 720001)
     assert released == 0
 
 
@@ -323,7 +328,8 @@ def admission(value):
     for pool in pools.values():
         usage = pool["memory"]
         assert usage["used"] <= usage["peak"] <= usage["limit"] and pool["refusals"] == 0
-    assert sum(pools[k]["memory"]["limit"] for k in ("data", "control", "maintenance", "collection")) == pools["total"]["memory"]["limit"]
+    limits = {k: pool["memory"]["limit"] for k, pool in pools.items()}
+    assert limits["total"] == sum(limits[k] for k in ("data", "control", "maintenance", "collection"))
     assert pools["total"]["memory"]["peak"] >= pools["data"]["memory"]["peak"] > 0
     return pools
 
@@ -340,10 +346,14 @@ def memory(root, definition, inputs, call, restart):
         call(phase)
         trace = events(root)[mark:]
         assert trace.count(["reconcile"]) == 1
+        assert all(row[0] != "account" for row in trace[:trace.index(["reconcile"])])
         rows = samples(trace)
         for row in rows:
             charges(row, 61, len(expected), expected, 1 if partitions == 1 else 2)
             assert row.generation == partitions
+        assert rows[0].limit == 256 * 1024 * 1024
+        if partitions > 1:
+            assert (rows[0].operation_id, rows[0].operation) == (4, 720001)
         assert frames(root, definition) == base
         observations.append(dict(partitions=partitions, startup=cold, reconciled=admission(observe()),
                                  resident_peak=max(r.peak for r in rows), resident_limit=rows[0].limit))

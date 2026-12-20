@@ -1,5 +1,6 @@
 """Fault selection and joined HTTP handler cleanup preserve real proof failures."""
 import base64
+from dataclasses import replace
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler
 import json
@@ -9,9 +10,56 @@ import threading
 import unittest
 
 from storage.tables import append_interruption as interruption
+from storage.tables import token_capacity as capacity
 from storage.tables import token_contention as contention
 from storage.tables import token_retention as retention
 from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
+
+
+class TokenCapacityEvidence(unittest.TestCase):
+    def test_residents_must_refresh_at_a_fixed_catalog_position(self):
+        binding = dict(budget=dict(bytes=512))
+        inputs = dict(seeds=[binding] * 3, winner=binding)
+        transaction = dict(**binding, limits=dict(resident_bytes=16, workspace_bytes=32,
+                                                  participants=3, statements=4, savepoints=1))
+        sample = capacity.Account(61, 4, 0, 0, 17, 1, 0, 0, 4, 4, 2048, 2,
+                                  1, 16, 32, 3, 4, 1, 100, 120, 150)
+        before = [sample, replace(sample, slot=1), replace(sample, control=1)]
+        after = [replace(r, generation=2, operation_id=5, operation=720001,
+                         total=5, operations=5, reserved=2560) for r in before]
+        capacity.check_residents(before, after, 17, inputs, transaction)
+        for changes in (dict(generation=1), dict(control=0), dict(lsn=18), dict(slot=1),
+                        dict(operation=720002), dict(total=6), dict(operations=6),
+                        dict(reserved=3072), dict(pending=3), dict(workspace_bytes=0)):
+            with self.subTest(changes=changes), self.assertRaises(AssertionError):
+                altered = after[:2] + [replace(after[2], **changes)]
+                capacity.check_residents(before, altered, 17, inputs, transaction)
+        with self.assertRaises(AssertionError):
+            capacity.check_residents(before, [after[0], *after[::2]], 17, inputs, transaction)
+
+    def test_pressure_must_overlap_real_control_and_release_every_byte(self):
+        control = capacity.Account(61, 4, 1, 0, 17, 2, 5, 720001, 5, 5, 2560, 2,
+                                   1, 16, 32, 3, 4, 1, 100, 120, 150)
+        capacity.check_pressure(8, 16, 16, control, 0)
+        for data in ((0, 16, 16, control, 0), (8, 8, 8, control, 0), (8, 16, 0, control, 0),
+                     (8, 16, 16, None, 0), (8, 16, 16, replace(control, control=0), 0),
+                     (8, 16, 16, control, 1)):
+            with self.subTest(data=data), self.assertRaises(AssertionError):
+                capacity.check_pressure(*data)
+
+    def test_missed_or_misdirected_revocation_and_unbounded_recovery_fail(self):
+        correct = [["materialized", "commit_table"], ["buffered"]]
+        capacity.check_buffered(correct, "commit_table")
+        for rows in ([], correct[:1], correct[::-1], correct * 2, [["materialized", "lookup"], ["buffered"]]):
+            with self.assertRaises(AssertionError):
+                capacity.check_buffered(rows, "commit_table")
+        pools = {k: dict(memory=dict(used=1, peak=2, limit=3), refusals=0)
+                 for k in ("data", "control", "maintenance", "collection")}
+        pools["total"] = dict(memory=dict(used=4, peak=8, limit=12), refusals=0)
+        capacity.admission(dict(admission=pools))
+        pools["data"]["memory"]["peak"] = 4
+        with self.assertRaises(AssertionError):
+            capacity.admission(dict(admission=pools))
 
 
 class TokenRetentionEvidence(unittest.TestCase):
