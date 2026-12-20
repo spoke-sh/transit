@@ -4,6 +4,7 @@ import runpy
 import sys
 
 from paths import ROOT, TESTS
+from physical_disk import admission, driver_mode
 
 
 def main():
@@ -16,7 +17,8 @@ def main():
     # children must resolve their own packages; never export a test PYTHONPATH.
     sys.path[0] = str(TESTS)
     sys.argv = [str(target), *sys.argv[2:]]
-    runpy.run_path(str(target), run_name="__main__")
+    with admission(driver_mode(target.relative_to(TESTS).as_posix(), sys.argv[1:])):
+        runpy.run_path(str(target), run_name="__main__")
 
 
 if __name__ == "__main__":

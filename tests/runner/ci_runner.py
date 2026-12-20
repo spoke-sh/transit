@@ -20,6 +20,18 @@ from packages import discover
 from task_coverage import read_recipes
 
 
+def isolated_runner(path):
+    runner = path / "tests/runner/ci.py"
+    runner.parent.mkdir(parents=True)
+    for name in ("ci.py", "capture.py", "physical_disk.py"):
+        (runner.parent / name).write_bytes((ROOT / "tests/runner" / name).read_bytes())
+    # Fake SDK tasks exercise the real coordination code in a private
+    # directory. Fast checks should never wait on a live measurement.
+    with (runner.parent / "physical_disk.py").open("a") as output:
+        output.write("\nfrom functools import partial\nadmission = partial(admission, parent=Path.cwd())\n")
+    return runner
+
+
 def clean_runner():
     # Exercise clone isolation, lane preparation and retained failures with a
     # fake Nix executable. This checks orchestration, not the selected proofs.
@@ -225,6 +237,8 @@ def main():
     selected = [row["lane"] for row in workers]
     assert selected == SUITE["tiers"]["ordinary"]
     assert SUITE["tiers"]["sdks"] == ["sdks-conformance", "sdks-scripting", "sdks-systems", "sdks-managed"]
+    assert "test::local-catalog" in SUITE["shared_disk_tasks"]
+    assert set(SUITE["shared_disk_tasks"]) <= set(LANES["storage-query"])
     assert set(SUITE["tiers"]["sdks"]).isdisjoint(selected)
     assert SUITE["tiers"]["complete"] == selected + SUITE["tiers"]["sdks"]
     assert workflow["jobs"]["checks"]["strategy"]["fail-fast"] is False
@@ -547,10 +561,7 @@ def main():
         script = path / "just"
         script.write_text(f"#!{sys.executable}\nimport sys\nprint('deliberate task failure')\nsys.exit(23)\n")
         script.chmod(0o755)
-        runner = path / "tests/runner/ci.py"
-        runner.parent.mkdir(parents=True)
-        runner.write_bytes((ROOT / "tests/runner/ci.py").read_bytes())
-        (runner.parent / "capture.py").write_bytes((ROOT / "tests/runner/capture.py").read_bytes())
+        runner = isolated_runner(path)
         (path / "tests/runner/suite.json").write_bytes((ROOT / "tests/runner/suite.json").read_bytes())
         env = os.environ | {"PATH": str(path) + os.pathsep + os.environ["PATH"],
                             "GITHUB_STEP_SUMMARY": str(path / "summary")}
@@ -569,10 +580,7 @@ def main():
     # exactly their declared tasks, retaining complete per-lane evidence.
     with tempfile.TemporaryDirectory(prefix="transit-ci-sdks-") as directory:
         path = Path(directory)
-        runner = path / "tests/runner/ci.py"
-        runner.parent.mkdir(parents=True)
-        runner.write_bytes((ROOT / "tests/runner/ci.py").read_bytes())
-        (runner.parent / "capture.py").write_bytes((ROOT / "tests/runner/capture.py").read_bytes())
+        runner = isolated_runner(path)
         (path / "tests/runner/suite.json").write_bytes((ROOT / "tests/runner/suite.json").read_bytes())
         script = path / "just"
         script.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n"
@@ -589,6 +597,8 @@ def main():
             evidence = json.loads((path / f".cache/ci/{selection}.json").read_text())
             metadata = json.loads((path / f".cache/ci/{selection}.meta.json").read_text())
             assert [row["task"] for row in evidence] == expected
+            assert all(('disk_wait_seconds' in row) == (row['lane'] in SUITE['tiers']['sdks'])
+                       for row in evidence)
             assert metadata["completed"] and metadata["expected_tasks"] == expected
             assert metadata["result_count"] == len(expected)
             initial, current = metadata['resources_initial'], metadata['resources_current']
@@ -601,10 +611,7 @@ def main():
     # SIGKILL executes its finally block; the earlier task must remain recorded.
     with tempfile.TemporaryDirectory(prefix="transit-ci-interrupted-") as directory:
         path = Path(directory)
-        runner = path / "tests/runner/ci.py"
-        runner.parent.mkdir(parents=True)
-        runner.write_bytes((ROOT / "tests/runner/ci.py").read_bytes())
-        (runner.parent / "capture.py").write_bytes((ROOT / "tests/runner/capture.py").read_bytes())
+        runner = isolated_runner(path)
         expected = ["first", "paused", "later"]
         (path / "tests/runner/suite.json").write_text(json.dumps({
             "version": 1, "lanes": {"fixture": expected}, "tiers": {}}))

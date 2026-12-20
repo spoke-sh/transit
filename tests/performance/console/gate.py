@@ -230,8 +230,8 @@ def extract_metrics(startup_records, statement_records, workload=None):
     require(statement_header.get('overrides', {}).get('worker_interval_ms') == workload['worker_interval_ms'],
             'Statement worker_interval_ms override mismatch')
 
-    require(not any(row.get('phase') == 'statement_failure' for row in statement_records[1:]),
-            'Statement failure record present')
+    require(not any(row.get('phase') in ('statement_failure', 'observation_failure')
+                    for row in statement_records[1:]), 'Statement or observation failure record present')
     phases = [row.get('phase') for row in statement_records[1:]]
     require('idle' in phases and 'idle_after_statements' in phases, 'Missing idle observation phases')
     summaries = [row for row in statement_records[1:] if row.get('phase') == 'statement_summary']

@@ -26,6 +26,14 @@ test "private reader and staging mutations preserve uncertainty without waking c
         try t.expect(request.transport().mutation);
         try t.expect(!request.publicationHint());
     }
+    request.action = .{ .client_token = .{ .lookup = undefined } };
+    try t.expect(!request.transport().mutation);
+    try t.expect(!request.publicationHint());
+    // Combined Table DML can publish rows without a subsequent progress
+    // update. The terminal decision itself must wake managed readers.
+    request.action = .{ .client_token = .{ .commit_table = undefined } };
+    try t.expect(request.transport().mutation);
+    try t.expect(request.publicationHint());
     // Durable readiness/progress and original operation execution still wake
     // discovery. A failed attempt is conservatively a hint, never completion.
     request.action = .{ .client_progress = .{ .update = .{ .key = undefined, .expected = undefined, .pending = false, .cancel = false, .record = null } } };

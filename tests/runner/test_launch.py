@@ -1,22 +1,105 @@
 """Moved drivers retain arguments and imports without contaminating consumers."""
+import fcntl
 import json
 import os
 from pathlib import Path
+import selectors
 import subprocess
 import sys
 import tempfile
 import unittest
 
+from physical_disk import admission, driver_mode
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class Launch(unittest.TestCase):
+    def test_disk_owners(self):
+        for path in ('performance/console/gate.py', 'performance/load/scenarios.py',
+                     'interfaces/installation/server_logging.py',
+                     'interfaces/installation/server_board_package.py',
+                     'interfaces/installation/server_managed_tables.py'):
+            self.assertTrue((ROOT / 'tests' / path).is_file())
+            self.assertEqual(driver_mode(path, []), 'exclusive')
+        self.assertIsNone(driver_mode('performance/console/gate.py', ['--from-dir=records']))
+        self.assertIsNone(driver_mode('runner/test_layout.py', []))
+        checks = json.loads((ROOT / 'tests/runner/checks.json').read_text())
+        for check in checks['profiles']['fast']:
+            command = check['command']
+            if 'tests/runner/launch.py' in command:
+                index = command.index('tests/runner/launch.py') + 1
+                self.assertIsNone(driver_mode(command[index].removeprefix('tests/'), command[index + 1:]))
+        direct = 'storage/tables/direct_table_service.py'
+        self.assertEqual(driver_mode(direct, ['node', 'client', 'managed']), 'exclusive')
+        self.assertEqual(driver_mode(direct, ['node', 'client', 'managed-board']), 'shared')
+        self.assertEqual(driver_mode('interfaces/native/growing_service.py', []), 'shared')
+
+    def test_disk_wait_precedes_execution_and_process_death_releases_it(self):
+        child_code = """
+from pathlib import Path
+from physical_disk import admission
+import sys
+with admission('exclusive', parent=Path(sys.argv[1])):
+    print('started', flush=True)
+    sys.stdin.read()
+"""
+        with tempfile.TemporaryDirectory() as directory, selectors.DefaultSelector() as selector:
+            root = Path(directory)
+            with admission('shared', parent=root):
+                # Independent shared participants can progress together.
+                with admission('shared', parent=root):
+                    pass
+                child = subprocess.Popen([sys.executable, '-B', '-c', child_code, directory],
+                                         cwd=ROOT / 'tests/runner', stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.addCleanup(child.__exit__, None, None, None)
+                self.addCleanup(child.kill)
+                selector.register(child.stderr, selectors.EVENT_READ)
+                self.assertTrue(selector.select(timeout=5))
+                self.assertIn(b'Waiting for exclusive', child.stderr.readline())
+                # The earlier shared proof is still live. A new arrival
+                # cannot acquire even the entry lock to join that reader.
+                entry = os.open(next(root.iterdir()) / 'entry', os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(entry, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    os.close(entry)
+                selector.unregister(child.stderr)
+                selector.register(child.stdout, selectors.EVENT_READ)
+                self.assertFalse(selector.select(timeout=0))
+            self.assertTrue(selector.select(timeout=5))
+            self.assertEqual(child.stdout.readline(), b'started\n')
+            fd = os.open(next(root.iterdir()), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                child.kill()
+                child.wait(timeout=5)
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(fd)
+
+    def test_disk_lock_rejects_redirects_and_nonprivate_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lock = root / f'transit-proof-disk-{os.getuid()}'
+            lock.symlink_to(root)
+            with self.assertRaises(OSError), admission('exclusive', parent=root):
+                self.fail('followed a redirected lock')
+            lock.unlink()
+            lock.mkdir()
+            lock.chmod(0o755)
+            with self.assertRaises(PermissionError), admission('shared', parent=root):
+                self.fail('used a nonprivate lock')
+
     def test_nested_driver_from_any_directory_and_private_child_imports(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             runner = root / "tests/runner"
             runner.mkdir(parents=True)
-            for name in ("launch.py", "paths.py"):
+            for name in ("launch.py", "paths.py", "physical_disk.py"):
                 (runner / name).write_bytes((ROOT / "tests/runner" / name).read_bytes())
             domain = root / "tests/query/files"
             domain.mkdir(parents=True)

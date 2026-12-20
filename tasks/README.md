@@ -592,5 +592,9 @@ and `just test-command` in that repository against its exactly pinned Transit.
 Here, `just test application-runner` checks the typed assertion package.
 `just test application-test-host` exercises the listener-free native host with real
 policy revocation, lost commit replies, corrupted/incomplete reads, allocation,
-quota, deadline and cleanup failures. These hooks qualify native execution;
-they neither evaluate source nor orchestrate compiler suites.
+quota, deadline and cleanup failures. The INSERT schedules intercept the
+combined token admission and Table decision. One fails before execution.
+The other drops the reply after execution and looks up the original token
+to verify one applied operation and one row without resubmitting SQL.
+These hooks qualify native execution. Source evaluation and compiler suites
+belong to transitc.

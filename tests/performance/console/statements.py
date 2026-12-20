@@ -47,17 +47,7 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
         def call(case, sql):
             before = {name: probe.snapshot() for name, probe in probes.items()}
             starts = {name: probe.trace()['completed'] for name, probe in probes.items() if hasattr(probe, 'trace')}
-            before_cpu = cpu_observer() if cpu_observer is not None else None
-            started_unix_ns = time.time_ns()
-            try:
-                value, measurement = shell.call(sql)
-            except Exception:
-                print(json.dumps(dict(phase='statement_failure', case=case, cycle=cycle,
-                                      **shell.last_measurement)), flush=True)
-                raise
-            finally:
-                finished_unix_ns = time.time_ns()
-                node_cpu_seconds = cpu_observer() - before_cpu if before_cpu is not None else None
+            def emit_traces():
                 # Preserve bounded operation/work diagnostics even when the
                 # statement fails. No native payloads or credentials are kept.
                 for name, probe in probes.items():
@@ -69,6 +59,31 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
                                           completed=trace['completed'] - starts[name],
                                           omitted=max(0, trace['completed'] - starts[name] - len(events)),
                                           events=events)), flush=True)
+
+            before_cpu = cpu_observer() if cpu_observer is not None else None
+            started_unix_ns = time.time_ns()
+            try:
+                value, measurement = shell.call(sql)
+            except Exception:
+                print(json.dumps(dict(phase='statement_failure', case=case, cycle=cycle,
+                                      **shell.last_measurement)), flush=True)
+                # A lost node can also take the observer down. Keep the original
+                # caller failure and never sample a replacement to fill the gap.
+                try:
+                    emit_traces()
+                except Exception as error:
+                    print(json.dumps(dict(phase='observation_failure', case=case, cycle=cycle,
+                                          observer='trace', error_type=type(error).__name__)), flush=True)
+                raise
+            finished_unix_ns = time.time_ns()
+            try:
+                node_cpu_seconds = cpu_observer() - before_cpu if before_cpu is not None else None
+            except Exception as error:
+                print(json.dumps(dict(phase='observation_failure', case=case, cycle=cycle,
+                                      observer='node_cpu', error_type=type(error).__name__,
+                                      **measurement)), flush=True)
+                raise
+            emit_traces()
             total, measured_phases = phases(measurement['timing'])
             attempts = {name: dict(probe.snapshot() - before[name]) for name, probe in probes.items()}
             for name, counts in attempts.items():
