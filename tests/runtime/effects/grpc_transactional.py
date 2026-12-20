@@ -2,7 +2,6 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -23,6 +22,7 @@ from harness.processes import children, joined
 from harness.services import free_port
 from runner.capture import identity, provenance
 from runner.paths import ROOT
+from runtime.effects.transactional_proxy import TransitProxy
 
 SECRET_VALUE = b"fixture-transactional-grpc-secret-v1"
 COOKIE_SECRET = b"fixture-peer-grpc-cookie-secret"
@@ -357,6 +357,8 @@ def main():
         drop_once = set()
         dropped_counts = {}
         proxy_failures = []
+        transit = TransitProxy(node_port, (SECRET_VALUE, COOKIE_SECRET))
+        recovered_installations = []
 
         class TransitProxyHandler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -379,16 +381,7 @@ def main():
                         if h_name in self.headers:
                             headers[h_name] = self.headers[h_name]
 
-                    conn = HTTPConnection("127.0.0.1", node_port, timeout=30)
-                    try:
-                        conn.request("POST", self.path, body, headers)
-                        resp = conn.getresponse()
-                        data = resp.read()
-                    finally:
-                        conn.close()
-
-                    assert SECRET_VALUE not in data
-                    assert COOKIE_SECRET not in data
+                    resp, data = transit.forward(self.path, body, headers)
 
                     matched_drop = None
                     if resp.status == 200:
@@ -512,7 +505,9 @@ def main():
             )
             stop_server(kill=False)
             native_url = start_server(with_table=True)
-            helper("provision-objects", native_url, str(boot_json), str(state_json))
+            with transit.provision():
+                helper("provision-objects", proxy_url, str(boot_json), str(state_json))
+            recovered_installations.append(label)
 
         # Reprovision fresh disk installations across independent schedule groups
         # (matching station/transactional.py) so completed fault-schedule journals
@@ -802,6 +797,8 @@ def main():
                     "source": provenance(ROOT),
                     "binaries": [identity(cli_src), identity(worker_bin), identity(helper_bin)],
                     "courier_disabled": True,
+                    "provisioning_retries": transit.retries,
+                    "provisioning_receipts_recovered": recovered_installations,
                     "peer_counts": peer_counts,
                     "dropped_replies_recovered": dropped_counts,
                     "shapes": ["unary", "server_streaming", "client_streaming", "bidi"],

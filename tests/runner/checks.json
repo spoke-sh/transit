@@ -292,6 +292,16 @@
         ]
       },
       {
+        "id": "transactional-provisioning-controls",
+        "phase": "static",
+        "command": [
+          "python3",
+          "-B",
+          "tests/runner/launch.py",
+          "tests/runtime/effects/test_transactional_proxy.py"
+        ]
+      },
+      {
         "id": "direct-service-cleanup-controls",
         "phase": "static",
         "command": [
