@@ -84,8 +84,16 @@ of a signed Table insert. The eighth returns a segment sync error while
 the process is still alive. The driver verifies WAL bytes before reopening,
 requires recovery before retry, and checks the original token, history,
 charges and rows through another restart. It also interrupts reconstruction
-and checks that damaged or unsynced history prevents readiness. The full
-direct service task runs both focused modes.
+and checks that damaged or unsynced history prevents readiness.
+
+`just test::direct-table-service token-retention` drops the successful reply
+to a signed insert. It checks the receipt after a later Catalog binding,
+checkpoint replacement, WAL trim, collection, rename, DROP and name reuse.
+Two collection passes use the real reader grace interval. The driver damages
+stopped copies to check readiness, then compares paged history across more
+owners than the host can cache. The full direct service task runs all three
+focused modes. Use `just test local-data-collection` for the separate
+checkpoint and replay page checks with a controlled clock.
 
 `just test::table-count-ranges` checks finite primary-key count intervals against
 full scans of the same retained source, including prepared bounds, request

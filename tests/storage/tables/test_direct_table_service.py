@@ -10,7 +10,52 @@ import unittest
 
 from storage.tables import append_interruption as interruption
 from storage.tables import token_contention as contention
+from storage.tables import token_retention as retention
 from storage.tables.direct_table_service import ApplicationFaults, FaultProxy
+
+
+class TokenRetentionEvidence(unittest.TestCase):
+    def test_replacement_requires_trim_and_a_completed_sweep(self):
+        current = dict(history_floor=0, next_lsn=12, archive=dict(through=9),
+                       recovery=dict(next_lsn=10), maintenance=dict(archive_target=None))
+        retention.check_trim(current, (9, 12, 9), 8)
+        for broken in ((0, 12, 0), (9, 12, 4), (10, 12, 10)):
+            with self.assertRaises(AssertionError):
+                retention.check_trim(current, broken, 8)
+        with self.assertRaises(AssertionError):
+            retention.check_trim(dict(current, recovery=dict(next_lsn=7)), (9, 12, 9), 8)
+        state = dict(phase="complete", aborted=False, cut=dict(storage_epoch=4),
+                     cuts=dict(epoch=4, complete=True), inventory_end=25,
+                     retained_objects=6, reclaimed_objects=1, reclaimed_bytes=3000)
+        retention.check_sweep(state, 4)
+        for broken in (dict(aborted=True), dict(phase="wait"), dict(reclaimed_objects=0),
+                       dict(cuts=dict(epoch=4, complete=False)), dict(cut=dict(storage_epoch=5))):
+            with self.assertRaises(AssertionError):
+                retention.check_sweep(state | broken, 4)
+
+    def test_owner_coverage_includes_retired_table(self):
+        roots = {part: dict(client_index=dict(generation=generation, local_count=1))
+                 for part, generation in ((4, 1), (2, 2), (6, 3))}
+        retention.check_owners(roots, 3)
+        for broken in ({4: roots[4], 6: roots[6]}, roots | {2: roots[6]},
+                       roots | {2: dict(client_index=dict(generation=2, local_count=2))}):
+            with self.assertRaises(AssertionError):
+                retention.check_owners(broken, 3)
+
+    def test_exact_receipt_and_charge_after_later_catalog_binding(self):
+        binding = dict(key=dict(account=[61]), budget=dict(bytes=7))
+        position = dict(partition=2, next_lsn=9)
+        result = dict(position=position, matched=1, affected=1, live_rows=1)
+        receipt = dict(binding=binding, position=position, operation_id=4, table_result=dict(committed=result))
+        retention.check_receipt(receipt, receipt, binding, 9)
+        with self.assertRaises(AssertionError):
+            retention.check_receipt(receipt, dict(receipt, operation_id=5), binding, 9)
+        with self.assertRaises(AssertionError):
+            retention.check_receipt(receipt, receipt, binding, 10)
+        contention.check_usage(["usage 61 5 35 2 0".split()], [binding] * 5, 2)
+        for broken in ("usage 61 6 42 2 0", "usage 61 5 42 2 0", "usage 61 5 35 3 0"):
+            with self.assertRaises(AssertionError):
+                contention.check_usage([broken.split()], [binding] * 5, 2)
 
 
 class AppendInterruptionEvidence(unittest.TestCase):
