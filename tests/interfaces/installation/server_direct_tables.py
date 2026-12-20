@@ -19,6 +19,7 @@ from harness.sql_placement import call as placement
 from interfaces.cli.table_console import atom, records
 from interfaces.installation.server_application_faults import ExistingKey, native, post
 from interfaces.http.serving import compact
+from interfaces.installation.server_direct_expiry import stream_expiry
 from interfaces.installation.server_direct_history import retained_history
 from interfaces.installation.server_direct_projection import RetainedCut, check_original, segment_row
 from interfaces.sql_sessions.local import Client
@@ -411,6 +412,7 @@ def run(cli, node, host, board, gateway):
             print(f'Failed direct installed SQL evidence retained at {fixture.root}', flush=True)
 
     installed_case(cli, node, host, retained_history)
+    installed_case(cli, node, host, stream_expiry)
 
 
 def installed_case(cli, node, host, case):
