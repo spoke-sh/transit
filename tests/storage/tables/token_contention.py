@@ -120,6 +120,22 @@ def usage(rows):
     return [row for row in rows if row[0] == "usage"]
 
 
+def read_pair(root, command):
+    mark = len(events(root))
+    (root / "hold").touch()
+    reader = subprocess.Popen(command)
+    try:
+        wait_event(root, mark, "reading", reader)
+        subprocess.run(command, check=True, timeout=90)
+        (root / "release").touch()
+        assert reader.wait(timeout=35) == 0
+    finally:
+        if reader.poll() is None:
+            (root / "release").touch()
+            reader.kill()
+            reader.wait(timeout=15)
+
+
 def exercise(node, caller, url, proxy, profile, root, schedule, fault, restart):
     def command(phase, via_proxy=False):
         return [caller, proxy if via_proxy else url, "token-contention-" + phase, str(profile)]
@@ -178,18 +194,7 @@ def exercise(node, caller, url, proxy, profile, root, schedule, fault, restart):
     # Hold an ordinary reader in one resident. A second signed read must
     # discover the same receipt through a different resident.
     mark = len(events(root))
-    (root / "hold").touch()
-    reader = subprocess.Popen(command("lookup"))
-    try:
-        wait_event(root, mark, "reading", reader)
-        call("lookup")
-        (root / "release").touch()
-        assert reader.wait(timeout=35) == 0
-    finally:
-        if reader.poll() is None:
-            (root / "release").touch()
-            reader.kill()
-            reader.wait(timeout=15)
+    read_pair(root, command("lookup"))
     readers = usage(events(root)[mark:])
     assert len(readers) == 2 and readers[0][6] != readers[1][6], readers
     assert all(row[7:9] == race[6][2:] for row in readers)

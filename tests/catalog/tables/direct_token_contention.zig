@@ -111,7 +111,7 @@ fn settle(self: Self, binding: T.Binding, first: u64) !void {
     try t.expect(!done.pending);
 }
 
-fn seed(self: Self, role: u64, first: u8, second: u8) !void {
+fn seed(self: Self, role: u64, first: u8, second: u8, limits: T.Limits, cross_account: bool) !void {
     const client = self.client;
     (try client.call(.initialize)).deinit();
     var tables: Prepared = .{ .allocator = self.init.gpa, .client = client };
@@ -128,6 +128,7 @@ fn seed(self: Self, role: u64, first: u8, second: u8) !void {
     var saved: Saved = undefined;
     for ("qqs", 0..) |owner, i| {
         saved.seeds[i] = try self.prepare(owner, account, @intCast(i + 1), 710001 + i);
+        saved.seeds[i].budget.limits = limits;
         const receipt = try submit(client, saved.seeds[i]);
         try t.expectEqual(i + 1, receipt.operation_id);
         if (i == 1) try self.settle(saved.seeds[i], 0);
@@ -142,11 +143,42 @@ fn seed(self: Self, role: u64, first: u8, second: u8) !void {
         saved.snapshots[i] = .{ .object = object, .handle = pinned.value.result.pin };
     }
     saved.winner = try self.prepare(first, account, 4, 720001);
-    saved.rival = try self.prepare(second, account, 4, 720002);
+    saved.rival = try self.prepare(second, if (cross_account) other else account, 4, 720002);
     saved.alternate = try self.prepare(first, account, 4, 720003);
+    saved.winner.budget.limits = limits;
+    saved.alternate.budget.limits = limits;
+    if (!cross_account) saved.rival.budget.limits = limits;
     try t.expect(try T.lookup(client, saved.winner.key) == null);
     try self.write("prior.json", try self.prior());
     try self.write("inputs.json", saved);
+}
+
+// Fill the second pending slot with a real transaction. Its read set is
+// disjoint from the combined insert, but they share account admission.
+fn openAccount(self: Self, role: u64) !void {
+    try self.seed(role, 'a', 'q', .{ .pending = 2 }, false);
+    const saved = try self.read(Saved, "inputs.json");
+    const tx: c.DirectTransactionClient = .{ .catalog = self.client };
+    const targets = [_]p.Transaction.Target{.{ .object = saved.snapshots[1].object, .kind = .table, .partition = null }};
+    const request: c.DirectTransactionRequest.Begin = .{
+        .key = self.key(account, 80),
+        .fingerprint = @splat(80),
+        .operation = .{ .scope = self.client.connection.scope, .principal = self.client.connection.principal, .operation = 780000 },
+        .namespace = 1,
+        .mode = .serializable,
+        .deadline = null,
+        .execution = null,
+        .selection = .{ .explicit_objects = &targets },
+        .limits = c.DirectTransaction.default_limits,
+        .budget = .{ .limits = saved.winner.budget.limits },
+    };
+    try self.write("transaction.json", request);
+    const receipt = try tx.begin(request);
+    try t.expectEqual(4, receipt.operation_id);
+    _ = try tx.acquire(request.key);
+    const status = try tx.inspect(request.key);
+    try t.expect(status.acquired and !status.cleanup_complete);
+    try self.write("open.json", status);
 }
 
 fn prior(self: Self) ![3]T.Progress {
@@ -427,11 +459,27 @@ fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
 
 pub fn run(init: std.process.Init, client: Client, admin: anytype, profile: anytype, dir: std.Io.Dir, phase: []const u8) !void {
     const self: Self = .{ .init = init, .client = client, .dir = dir };
-    if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6]);
+    if (std.mem.startsWith(u8, phase, "seed-") and phase.len == 7) return self.seed(profile.role, phase[5], phase[6], .{}, false);
+    if (std.mem.eql(u8, phase, "account")) return self.openAccount(profile.role);
     const saved = try self.read(Saved, "inputs.json");
     if (std.mem.startsWith(u8, phase, "retain-")) return self.retention(&saved, phase[7..]);
     const first = saved.winner;
-    if (std.mem.eql(u8, phase, "checkpoint")) {
+    if (std.mem.eql(u8, phase, "control")) {
+        const tx: c.DirectTransactionClient = .{ .catalog = client };
+        try t.expectEqualDeep(try self.read(c.DirectTransactionControl.Status, "open.json"), try tx.inspect(self.key(account, 80)));
+    } else if (std.mem.eql(u8, phase, "observe")) {
+        const state = try T.lookup(client, first.key);
+        if (state) |receipt| {
+            try t.expectEqualDeep(first, receipt.binding);
+            try t.expectEqual(5, receipt.operation_id);
+            try t.expectEqual(1, receipt.table_result.?.committed.affected);
+        }
+    } else if (std.mem.eql(u8, phase, "combined")) {
+        const receipt = try submit(client, first);
+        try t.expectEqualDeep(first, receipt.binding);
+        try t.expectEqual(5, receipt.operation_id);
+        try t.expectEqual(1, receipt.table_result.?.committed.affected);
+    } else if (std.mem.eql(u8, phase, "checkpoint")) {
         try t.expectEqualDeep(try self.read([3]T.Progress, "prior.json"), try self.prior());
         try self.history(&saved.seeds, false);
         try t.expect(try T.lookup(client, first.key) == null);

@@ -173,7 +173,7 @@ local-data-collection:
 direct-table-service *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ $# -eq 1 && ( $1 == token-retention || $1 == token-contention || $1 == append-interruption ) ]]; then
+    if [[ $# -eq 1 && ( $1 == token-capacity || $1 == token-retention || $1 == token-contention || $1 == append-interruption ) ]]; then
         exec zig build "test-direct-$1" -Doptimize=ReleaseSafe
     fi
     zig build test-direct-table-service -Doptimize=ReleaseSafe -- "$@"
@@ -181,6 +181,7 @@ direct-table-service *args:
         zig build test-direct-token-contention -Doptimize=ReleaseSafe
         zig build test-direct-append-interruption -Doptimize=ReleaseSafe
         zig build test-direct-token-retention -Doptimize=ReleaseSafe
+        zig build test-direct-token-capacity -Doptimize=ReleaseSafe
     fi
 
 # Automatic Table flushing on physical disk, with original and new retained cuts.

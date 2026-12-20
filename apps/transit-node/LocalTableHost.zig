@@ -376,7 +376,7 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
         else
             service.executeResultRef(format, attempt_arena, output_allocator, request);
         if (Probe != void) {
-            if (outcome) |_| Probe.observed(&request.action, &resident.value.?.catalog, slot_index) else |_| {}
+            if (outcome) |_| Probe.observed(&request.action, &resident.value.?.catalog, control, slot_index, &self.resident_memory) else |_| {}
         }
         return outcome catch |err| {
             if ((err == error.AuthorizationChanged or err == error.TransactionAuthorityChanged or err == error.StaleStorageEpoch) and can_retry) {

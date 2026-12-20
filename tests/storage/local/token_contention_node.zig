@@ -77,7 +77,20 @@ pub fn resident(action: *const Action, index: usize) !void {
     if (action.client_token == .lookup and try take("hold")) try pause("reading");
 }
 
-pub fn observed(action: *const Action, catalog: *c.DirectCatalog, index: usize) void {
+// The capacity fixture inspects the same account from the ordinary lookup
+// path and a reserved transaction control. Only the test binary reads this
+// directory alongside the signed operation. These observations never go on wire.
+var capacity = false;
+pub fn observed(action: *const Action, catalog: *c.DirectCatalog, control: bool, index: usize, residents: anytype) void {
+    if (capacity) {
+        const selected = switch (action.*) {
+            .client_token => |value| if (value == .lookup) value.lookup else return,
+            .transaction => |value| if (value == .inspect) value.inspect else return,
+            else => return,
+        };
+        report(catalog, selected, control, index, residents) catch @panic("capacity observation failed");
+        return;
+    }
     if (action.* != .client_token or action.client_token != .lookup) return;
     const key = action.client_token.lookup;
     const store = &catalog.store;
@@ -85,6 +98,25 @@ pub fn observed(action: *const Action, catalog: *c.DirectCatalog, index: usize) 
     event("usage {d} {d} {d} {d} {d} {d} {d} {d} {d} {d}", .{
         key.account[0], usage.operations,    usage.bytes,                                               usage.pending,          usage.transactions.count,
         index,          store.root.next_lsn, if (store.table_tokens) |tokens| tokens.generation else 0, syncs.load(.monotonic), puts.load(.monotonic),
+    });
+}
+
+fn report(catalog: *c.DirectCatalog, selected: c.DirectClientToken.Key, control: bool, index: usize, residents: anytype) !void {
+    const store = &catalog.store;
+    var key = selected;
+    // Operation 720001 uses token 4 in account 61. A transaction inspection
+    // selects that same account even though the transaction key is different.
+    if (control) key.token = @splat(4);
+    const receipt = try store.clientTokenState(key);
+    const usage = (try store.clientUsage(store.root, key)) orelse c.DirectClientToken.Usage.initial(.{});
+    const tx = usage.transactions;
+    const pool = if (control) &residents.control else &residents.data;
+    event("account {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d} {d}", .{
+        key.account[0],                                            key.token[0],                           @intFromBool(control),                                                         index,                    store.root.next_lsn,
+        if (store.table_tokens) |tokens| tokens.generation else 0, if (receipt) |state| state.id() else 0, if (receipt) |state| state.receipt.binding.intent.identity().operation else 0, try store.totalTokens(),  usage.operations,
+        usage.bytes,                                               usage.pending,                          tx.count,                                                                      tx.resident_bytes,        tx.workspace_bytes,
+        tx.participants,                                           tx.statements,                          tx.savepoints,                                                                 pool.used.load(.acquire), pool.peak.load(.acquire),
+        pool.limit,
     });
 }
 
@@ -167,6 +199,7 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     dir = try std.Io.Dir.cwd().openDir(io, std.fs.path.dirname(args[1]).?, .{});
     defer dir.close(io);
+    capacity = try take("capacity");
     var vtable = io.vtable.*;
     try interruption.install(io, dir, &vtable);
     vtable.fileSync = sync;
