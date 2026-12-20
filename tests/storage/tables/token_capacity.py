@@ -94,7 +94,8 @@ def exercise(node, caller, url, proxy, profile, root, case, fault, restart):
         after = residents()
         check_residents(before, after, sum(part == 1 for part, _ in base), inputs, transaction)
         assert frames(root, definition).keys() - base.keys() == {(2, 2)}
-        evidence = dict(residents=[vars(r) for r in after])
+        evidence = account_limits(root, definition, inputs, transaction, call, restart)
+        evidence["residents"] = [vars(r) for r in after]
     elif case in ("aq", "qa"):
         evidence = final_slot(root, definition, inputs, case, base, command, call, fault, restart)
     else:
@@ -186,3 +187,65 @@ def final_slot(root, definition, inputs, order, base, command, call, fault, rest
         assert decided.items() <= current.items()
         assert sorted(part for part, _ in current.keys() - decided.keys()) == ([1, 5] if settled else [])
     return dict(race=race, catalog_limit=4, lost_replies=len(fault.dropped), winner=order[0])
+
+
+def account_limits(root, definition, inputs, transaction, call, restart):
+    primary = inputs["seeds"] + [transaction, inputs["winner"]]
+    pending = json.loads((root / "pending.json").read_bytes())
+    assert transaction["budget"]["limits"]["pending"] == 2
+    assert pending["key"]["token"] != inputs["winner"]["key"]["token"]
+    call("limits")
+    pairs = json.loads((root / "limits.json").read_bytes())
+    independent = {}
+    for account, pair in zip((63, 64), pairs, strict=True):
+        accepted, refused = pair["accepted"], pair["refused"]
+        limits = accepted["budget"]["limits"]
+        assert limits == refused["budget"]["limits"]
+        assert limits["pending"] > 0
+        if account == 63:
+            assert limits["operations"] == 1
+            assert limits["bytes"] >= accepted["budget"]["bytes"] + refused["budget"]["bytes"]
+        else:
+            assert limits["operations"] > 1 and limits["bytes"] == accepted["budget"]["bytes"]
+        independent[account] = [accepted]
+    baseline = frames(root, definition)
+    for cold in (False, True):
+        if cold:
+            restart()
+        mark = len(events(root))
+        call("account-refuse")
+        call("account-cancel")
+        call("account-open")
+        call("control")
+        rows = samples(events(root)[mark:])
+        assert {r.account for r in rows} == {61, 63, 64}
+        for row in rows:
+            if row.account == 61:
+                charges(row, 61, 7, primary, 2, transaction)
+            else:
+                charges(row, row.account, 7, independent[row.account], 0)
+        assert frames(root, definition) == baseline
+    call("account-abort")
+    settled = frames(root, definition)
+    call("account-abort")
+    mark = len(events(root))
+    call("observe")
+    released, = samples(events(root)[mark:])
+    charges(released, 61, 7, primary, 1)
+    assert frames(root, definition) == settled
+    call("account-reuse")
+    complete = frames(root, definition)
+    restart()
+    mark = len(events(root))
+    call("account-closed")
+    call("account-abort")
+    call("account-reuse")
+    rows = samples(events(root)[mark:])
+    assert {r.account for r in rows} == {61, 63, 64}
+    for row in rows:
+        if row.account == 61:
+            charges(row, 61, 8, primary + [pending], 2)
+        else:
+            charges(row, row.account, 8, independent[row.account], 0)
+    assert frames(root, definition) == complete
+    return dict(limits=["operations", "bytes", "pending"], released=vars(released))
