@@ -344,13 +344,17 @@ class History:
             check_entries([dict(entries[0], point=entries[1]['point']), *entries[1:]], updates)
         with case.assertRaisesRegex(AssertionError, 'Incomplete or incorrect historical rows'):
             check_rows(rows[-1][:-1], self.expected_rows(updates[-1]))
-        point = dict(object=self.target, point=updates[0].point)
+
+    def release(self, first, second):
+        start = self.start['position']
+        update = self.mutations[1]
+        point = dict(object=self.target, point=update.point)
         empty = {'snapshot': self.snapshot, 'from': second, 'through': second, 'frames': 1}
         self.fixture.set_default_table_privileges(1, grant=False)
         for request in (dict(history=empty), dict(history_source=point)):
             assert self.direct(request, expected=403)['err'] == 'AccessDenied'
         self.fixture.set_default_table_privileges(1, grant=True)
-        self.scan(updates[0].point, updates[0])
+        self.scan(update.point, update)
         assert self.direct(dict(release=self.snapshot)) == {'released': {}}
         for request in (dict(history=empty), dict(history_source=point)):
             assert self.direct(request, expected=409)['err'] == 'QueryExpired'
@@ -366,7 +370,7 @@ class History:
               flush=True)
 
 
-def retained_history(fixture):
+def prepare_history(fixture):
     history = History(fixture)
     history.write('UPDATE items SET value = 11 WHERE id = 1', (1, 1), UPDATED)
     history.write('UPDATE items SET value = 10 WHERE id = 1', (1, 1), ORIGINAL)
@@ -374,4 +378,10 @@ def retained_history(fixture):
     fixture.stop(kill=True)
     history.capture(history.mutations)
     history.relocate()
-    history.replay(*history.archive())
+    return history, history.archive()
+
+
+def retained_history(fixture):
+    history, bounds = prepare_history(fixture)
+    history.replay(*bounds)
+    history.release(*bounds)
