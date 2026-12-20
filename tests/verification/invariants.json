@@ -1876,6 +1876,13 @@
       "implementation": [
         "packages/zig/transit-backend-local/src/PageStore.zig",
         "packages/zig/transit-backend-local/src/StorageCollection.zig",
+        "packages/zig/transit-backend-local/src/DataCollection.zig",
+        "packages/zig/transit-catalog/src/DirectStorageGraph.zig",
+        "apps/transit-node/LocalCollection.zig",
+        "tests/interfaces/installation/server_direct_collection.py",
+        "tests/storage/local/installed_collection.zig",
+        "tests/storage/local/collection.py",
+        "tests/storage/local/wal.py",
         "packages/zig/transit-core/src/StorageRoots.zig",
         "packages/zig/transit-core/src/StorageWalk.zig",
         "packages/zig/transit-core/src/StorageCompact.zig"
@@ -1885,6 +1892,8 @@
         "check::native",
         "test::native-blocks",
         "test::local-native-collection",
+        "test::local-data-collection",
+        "test::server-direct-collection",
         "test::growing",
         "test::s3",
         "test::tier-data-collection"
@@ -1893,10 +1902,12 @@
         "Private complete candidate and exact lost staging/commit recovery",
         "Epoch publication fence, trusted-time grace and current/retained roots",
         "Corruption during marking, lost delete reply and native owner/provider recovery",
+        "Installed local server starts both passes. Reopen during marking and reader grace, then verify the two exact unlinks, cleaned allocation queues, retained SQL history and independent owners",
+        "SIGKILL with pending intent and after FIFO consumption before private checkpoint replacement. A second reopen preserves the inventory frontier",
         "Verified relocation followed by actual old immutable object absence",
         "Missing allocation evidence and stale epochs reject delayed creation; exact quota release"
       ],
-      "limits": "Injected trusted clock in graph fixtures. Native allocation accounting includes durable local metadata but is not remote billing or whole-process RSS. Provider deletion does not prove backup erasure. Each physical provider/profile requires its own executed proof.",
+      "limits": "Injected trusted clock in graph fixtures. The installed case uses real time with a shorter delay between steps in the embedded node during mark and sweep. Native allocation accounting includes durable local metadata but is not remote billing or whole-process RSS. Provider deletion does not prove backup erasure. Each physical provider/profile requires its own executed proof.",
       "model": null,
       "qualification": "Current cutover gates and retired assertion mapping are recorded in docs/history/qualification/native-storage-cutover.md; registration is not a passing run."
     },

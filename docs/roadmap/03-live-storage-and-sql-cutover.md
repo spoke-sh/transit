@@ -13,14 +13,14 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** Finish the [P0 controls](#p0--freeze-the-contracts-and-baseline)
-for [P4.2 retained history across restart](#retained-history-across-restart).
-The [installed runs](../history/qualification/storage.md#installed-table-history-and-stream-expiry--2026-12-20)
-verified both updates, the no-op and the later delete after WAL cleanup. The
-local console control missed its budgets. Keep that comparison open. The next
-storage case is [P4.3](#p4--schedule-archival-checkpoints-compaction-and-collection).
-Use the verified retained roots to distinguish a reclaimable orphan from a
-live dependency during interrupted collection.
+**Next delivery:** Finish [P4.3 qualification](#collect-unreachable-objects-across-restart)
+and exercise the remaining [P4.5 fault boundaries](#p4--schedule-archival-checkpoints-compaction-and-collection).
+The [installed collection pilot](../history/qualification/storage.md#installed-collection-with-retained-table-history--2026-12-20)
+reclaimed an unpublished block and segment while preserving the
+[retained reads from #508](../history/qualification/storage.md#installed-table-history-and-stream-expiry--2026-12-20).
+Use those same reads and original outcomes to check recovery at each interruption.
+Continue the [P0 comparison](#p0--freeze-the-contracts-and-baseline) separately.
+The local console control missed its budgets, so P4.2a and P4.2 remain open.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
 The first two have executable two-row cases. P1–P3 and P7 supply the owners
@@ -30,8 +30,10 @@ gaps. P8 requires all four acceptance matrices on one candidate. The
 [source review](#starting-point-for-the-remaining-work) distinguishes prior
 results from these gates.
 
-**Planning review target:** 2026-12-23. Review P4.2 transition coverage, time to
-converge, baseline variance and missing counters. Check access to original
+**Planning review target:** 2026-12-23. Review P0 variance, missing counters
+and the cost of one installed collection pass. Compare each owner's step
+counts, grace wait and total elapsed time with the clean lane budget. Separate
+disk admission delay from execution time. Check access to original
 failure artifacts and isolated disk, browser, SDK, deployment and release
 runners. Estimate the remaining work from measured run times, observed failures
 and available engineering capacity. If those inputs are incomplete, name the blocking owner
@@ -486,7 +488,7 @@ reviewer needs. Mark a checklist item complete only when its full scope passes.
 | Order | Work and prerequisites | Hand off for review |
 | --- | --- | --- |
 | 1 | [P0](#p0--freeze-the-contracts-and-baseline) and the first [P8.1 case](#first-installed-proof), using P1–P3 and P7 unchanged | Frozen control, compatibility inventory, executable WAL-to-segment test and a failing control for false attribution |
-| 2 | [P4.2 retained history](#retained-history-across-restart) after 1, then [P4.3 and the remaining P4.5 faults](#p4--schedule-archival-checkpoints-compaction-and-collection) | Identify the exact history and snapshots that must survive before testing which allocation can be removed |
+| 2 | [P4.2 retained history](#retained-history-across-restart), [P4.3 collection](#collect-unreachable-objects-across-restart) and remaining [P4.5 faults](#p4--schedule-archival-checkpoints-compaction-and-collection) | Check interrupted maintenance against the original receipts, reads and allocation identities. Closing this unit still requires the controls in 1. |
 | 3 | [P4.4](#combined-resource-test) after 2 | Mixed-workload pressure test, bounded work and cost measurements with a verified recovery path under saturation |
 | 4 | [P5.1–P5.3 and P5.5](#p5--qualify-and-reduce-the-remaining-live-read-and-wait-costs) using 1 and 3 | A measured reduction in work and latency for the selected bottleneck, with matched controls and intact read and recovery guarantees |
 | 5 | [P5.4](#waiting-and-readiness) can start after 1 | Measured wait, wakeup, readiness and shutdown behavior for each installed role |
@@ -927,7 +929,8 @@ and the backend's native/direct/payload maintenance owners.
   exact old and current rows after physical maintenance. Check explicit Table
   history expiry at the component boundary and opted-in Stream expiry on the
   installed server.
-- [ ] P4.3 Pair a known orphan with protected native and direct objects in the
+- [ ] P4.3 [Collect unreachable objects across restart](#collect-unreachable-objects-across-restart).
+  Pair known orphans with protected native and direct objects in the
   [collection schedules](../../tests/storage/local/direct_collection.zig).
   Hold a pre-flush pin across owner loss. Retain projection metadata, catalog
   history, pending operations, original receipts, captured roots and independent
@@ -935,7 +938,7 @@ and the backend's native/direct/payload maintenance owners.
   and inventory advancement. Require a complete graph, current authority,
   creator/reuse checks and accepted epoch and time fences before deletion.
   On installed disk, wait through the real reader grace and prove reclamation
-  of the orphan while every protected value remains readable. Releasing one
+  of both orphans while every protected value remains readable. Releasing one
   pin leaves other retention obligations intact.
 - [ ] P4.4 Bound CPU, bytes, allocations, outstanding I/O and total concurrent
   maintenance memory across **all active direct owners in `DirectStorageGraph`**
@@ -1092,6 +1095,121 @@ in [storage qualification](../history/qualification/storage.md). A missing
 transition, timeout or unresolved operation keeps P4.2 open. Hand the verified
 retained roots to P4.3. Collection, the wider P4.5 faults, matched performance
 and P8's common candidate remain separate gates.
+
+#### Collect unreachable objects across restart
+
+An application holding an old Table read must still see its original rows
+after the installed server removes unrelated immutable objects. Prove this
+with one fresh local installation and one automatic pass per collector.
+Use the [retained graph](../handbook/internals/storage-runtime.md#retained-graph-obligations)
+and [collection contract](../../contracts/TRANSIT_STORAGE_V1.md#local-direct-data-collection)
+to decide what can disappear. The [installed driver](../../tests/interfaces/installation/server_direct_collection.py)
+changes only fixture settings for the [local pilot](../history/qualification/storage.md#installed-collection-with-retained-table-history--2026-12-20).
+P0.5 found no change to the current definition, public operations, stored
+formats or shipped defaults.
+
+- [x] **P4.3a — Identify each allocation independently.** Share the
+  [marker and checkpoint checks](../../tests/storage/local/collection.py)
+  and [WAL reader](../../tests/storage/local/wal.py)
+  across the disk tests. Validate the bounded, checksummed
+  `.native-collection` and `.data-collection` records against the installed
+  definition and genesis. For each candidate, record the inventory owner,
+  cursor, epoch, key, length and digest. Verify the matching allocation
+  marker, descriptor, immutable bytes and any checksum sidecar before the
+  pass. Derive paths and epochs from the fixture. Reject a substituted key,
+  mismatched digest, corrupt checkpoint or missing initial allocation.
+  Keep these private observations in the test driver.
+- [x] **P4.3b — Prepare one retained installation.** Freeze the P0 runtime
+  and driver identities separately. Reuse [LifecycleFixture](../../tests/interfaces/installation/server_direct_tables.py)
+  and split [history replay](../../tests/interfaces/installation/server_direct_history.py)
+  from handle release so the original short case still runs independently.
+  Keep `storage.maintenance.collection_every_records` above the seed workload
+  on every reopen. Check the resolved node settings and that neither pass
+  started. Run the P4.2 two-row sequence through physical WAL cleanup. Save
+  the signed native caller identity, original operation tokens, observed
+  tail bounds, WAL snapshot, pre-merge and merged segment pins, history
+  lease and [verified row placements](../../tests/interfaces/installation/server_direct_projection.py).
+
+  Stop the server and join all children. The
+  [test-only Zig helper](../../tests/storage/local/installed_collection.zig) must open
+  only this fixture's existing local backend with matching genesis and
+  definition. Recover the current epoch. Follow the [staging example](../../tests/storage/local/local_native_collection_faults.zig)
+  to write one unique block through `PageStore` and one unique
+  `table-segments/*.tseg` through `Backend.put`. Publish neither into a
+  logical root. Verify both inventory entries with P4.3a. Preserve an
+  unrelated object outside collectible namespaces as a control. Never
+  bootstrap over the installation, inject time or edit storage files.
+- [x] **P4.3c — Interrupt automatic collection.** Lower the threshold to
+  one on retained restart. Let [LocalCollection](../../apps/transit-node/LocalCollection.zig)
+  accept each fence. For each owner independently, save the cut position
+  and epoch, pre-fence `source_activity`, `inventory_end` and `grace_until_ms`.
+  Require the candidate's cursor below that end and its epoch before the cut.
+  SIGKILL the manager during marking and again during reader grace. Join
+  its children and reopen the same directory each time. Restore the high
+  threshold on the first restart after both passes start. Require the same
+  targets and monotone durable progress even if the owners reach different
+  phases. Record the last verified state on timeout.
+
+  | Boundary | Required observation |
+  | --- | --- |
+  | Mark | The owner's candidate stays intact. Require completed native traversal for the block and complete direct discovery with no queued or active graph work for the segment. |
+  | Reader grace | Observe intact bytes before the deadline. Verify the deadline against the accepted fence time's upper bound plus five minutes of snapshot life and 60 seconds of request grace. Check the persisted native time floor beyond it before sweep. A later time fence preserves the original target. |
+  | Sweep and completion | Match the delete intent for each orphan to its saved allocation and cursor. After a joined stop, require the corresponding descriptors, payloads, sidecars and markers absent, both FIFO cursors through their fixed ends and both passes complete without abort. Check bounded inventory WAL cleanup separately. |
+
+  Use the real installed clock and scheduler. The [fixture](../../tests/interfaces/README.md#installed-collection)
+  shortens the interval between bounded steps while the installed node
+  marks and sweeps. Keep the manager's one-second interval during grace,
+  synchronous writes and the two-second operation limit.
+  A sleep, aggregate byte count or later successful pass cannot prove
+  these transitions. If marking
+  consumes the whole grace period, record the missed boundary and use a
+  smaller seed for that observation while retaining the full readback case.
+- [ ] **P4.3d — Verify survivors and interrupted deletion.** Reopen and
+  compare the signed native identity, catalog binding, WAL rows, segment
+  bytes, unrelated object and original operation outcomes. Replay both
+  fixed intervals with the two updates, no-op and delete exactly once.
+  Require current SQL rows
+  `(1,10)`, unchanged `changed_lsn` and `history_floor == 0`. Release the
+  merged pin alone. Require `QueryExpired` for that handle and exact reads
+  from the other pins and lease. Revoke SELECT, require `AccessDenied`,
+  restore it and repeat the authorized reads before releasing all handles.
+
+  Extend the [disk fault driver](../../tests/storage/local/local_native_collection_faults.zig)
+  for any uncovered stops after intent publication, between unlinks and
+  after FIFO consumption before checkpoint replacement. Reopen each stopped
+  state. Resume only the pending identity or honor an already consumed
+  cursor without charging twice. Exercise stale creators, newer markers
+  and unfinished reuse under the [backend rules](../../packages/zig/transit-backend-local/docs/maintenance.md#direct-table-and-catalog-collection).
+  Keep captured roots, independent payloads, catalog history, projection
+  metadata and pending operations in their component schedules. Require
+  original readback and one settlement. Use the [node tests](../../apps/transit-node/local_collection_test.zig)
+  to block sweep until both the trusted time lower bound and accepted time
+  floor exceed the deadline. Check clock loss, revoked maintenance grants
+  and incomplete graphs prevent deletion. Prove that new source allocations
+  remain eligible and bookkeeping alone cannot start another pass. Keep
+  injected-clock results separate.
+- [ ] **P4.3e — Register and qualify the case.** Add a dedicated
+  `server-direct-collection` task to the [build](../../build/checks.zig),
+  [Just tasks](../../tasks/test.just) and [suite](../../tests/runner/suite.json).
+  Measure the pilot on synchronous local disk with [runner admission](../../tests/runner/README.md#concurrent-local-disk-proofs).
+  Set finite phase deadlines from observed work and record the lane cost
+  before adding the case once to `installation-ui`. If it exceeds the lane
+  budget, review scheduling before sign-off. Document the command
+  and register installed coverage under [STORAGE-01](../../tests/verification/invariants.json)
+  alongside the Table and receipt checks. Preserve the shorter regression
+  tasks and existing budgets.
+
+**P4.3 acceptance.** Run the new case and `just test NAME` for
+`server-direct-tables`, `server-direct-faults`, `direct-table-service`,
+`local-catalog`, `local-native-collection`, `local-data-collection` and
+`storage-io-faults`. Run `python3 -B tests/runner/test_task_coverage.py`,
+`python3 -B tests/runner/launch.py tests/verification/check.py` and the
+[validation gates](#validation-and-delivery-gates), including clean
+`installation-ui` and `storage-query` lanes on committed HEAD. Record the
+two cuts, exact removals, surviving reads, fault boundaries, timings,
+failed attempts and cleanup in [storage qualification](../history/qualification/storage.md).
+Missing transitions or unresolved identities keep P4.3 open. Hand the
+measured work to P4.4. The other P4.5 faults and P8 qualification remain open.
 
 #### Combined resource test
 

@@ -36,7 +36,10 @@ class LifecycleFixture(Fixture):
 
     def direct(self, action, expected=200):
         port, request = signed_direct(self, self.record(), action)
-        response = post(port, '/table/v1', request, expected=expected)
+        # A storage poll can race a brief owner refusal during cleanup.
+        # Retry only this exact observation, never writes or pin changes.
+        response = post(port, '/table/v1', request, expected=expected,
+                        retry_unavailable=expected == 200 and set(action) == {'storage'})
         return response['result'] if expected == 200 else response
 
     def submit(self, label, sql):
@@ -64,19 +67,24 @@ class LifecycleFixture(Fixture):
         return saved, operation
 
     def reopen(self, *, flush=False, compact=False, archive=False, work_frames=1):
-        self.config['storage'] = dict(maintenance=dict(flush=dict(enabled=flush), compact=compact,
-                                                      archive=dict(enabled=archive, work_frames=work_frames)))
+        maintenance = self.config.setdefault('storage', {}).setdefault('maintenance', {})
+        maintenance.update(flush=dict(enabled=flush), compact=compact,
+                           archive=dict(enabled=archive, work_frames=work_frames))
         self.path.write_text(json.dumps(self.config))
         self.start()
         self.ready(timeout=300)
+
+
+def caller_identity(fixture, record, key):
+    return post(fixture.config['ports']['gateway'], '/v1/query', native(key, record['realm'], 10,
+        dict(authorization=dict(role=None, kind=dict(identity={})))), retry_unavailable=True)['body']['authorization']['body']['identity']
 
 
 def signed_direct(fixture, record, action):
     key = ExistingKey(fixture.root, fixture.installation / 'caller.seed')
     port = fixture.config['ports']['gateway']
     connection = record['default_table']['connection']
-    identity = post(port, '/v1/query', native(key, record['realm'], 10,
-        dict(authorization=dict(role=None, kind=dict(identity={})))))['body']['authorization']['body']['identity']
+    identity = caller_identity(fixture, record, key)
     body = dict(definition=record['definition'], connection=connection, nonce=[71]*16,
                 action=action, delegation=None, closure=None, borrow=None, lease=None, transaction=None, execution=None)
     context = hashlib.sha256(b'transit.table.direct.request.v1\0' + compact(body)).digest()
@@ -415,10 +423,12 @@ def run(cli, node, host, board, gateway):
     installed_case(cli, node, host, stream_expiry)
 
 
-def installed_case(cli, node, host, case):
+def installed_case(cli, node, host, case, *, collection_every_records=None):
     fixture = LifecycleFixture(cli, node, host)
     fixture.config['sql'].update(command_ms=120000, request_timeout_ms=30000)
     success = False
+    if collection_every_records is not None:
+        fixture.config['storage'] = dict(maintenance=dict(collection_every_records=collection_every_records))
     print(f'{case.__name__} installation: {fixture.root}', flush=True)
     try:
         fixture.reopen()

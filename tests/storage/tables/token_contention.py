@@ -2,12 +2,12 @@
 import hashlib
 import json
 from pathlib import Path
-import struct
 import subprocess
 import time
 
 from runner.capture import identity, provenance
 from runner.paths import ROOT
+from storage.local.wal import frame_body
 
 
 class ReplyFault:
@@ -68,15 +68,7 @@ def frames(root, definition, visit=None, *, published=None):
             continue
         with path.open("rb") as stream:
             while (published is None or lsn < published[1]) and (header := stream.read(128)):
-                assert len(header) == 128 and header[:5] == b"TWAL\x01"
-                assert header[64:96].hex() == definition
-                assert struct.unpack_from("<HQ", header, 6) == (128, partition)
-                assert struct.unpack_from("<Q", header, 32)[0] == lsn
-                size, = struct.unpack_from("<I", header, 48)
-                assert size <= 4 * 1024 * 1024
-                body = stream.read(size)
-                assert len(body) == size and hashlib.sha256(body).digest()[:8] == header[56:64]
-                assert stream.read(-size % 64) == bytes(-size % 64)
+                body = frame_body(stream, header, definition, partition, lsn)
                 assert (partition, lsn) not in result
                 if visit is not None:
                     visit(partition, lsn, body)

@@ -17,7 +17,7 @@ semantics; these drivers add protocol, presentation and installation boundaries.
 | Declarative browser providers, sessions and publications | [Real listener and provider peers](http/declarative_browser.py), [buffered-read fault host](http/browser_fault_host.zig), [generated contract check](http/browser_contract.py), [runnable example](../../examples/declarative-browser/README.md) |
 | gRPC and Arrow Flight | [grpc/](grpc/), [Flight guide](flight/README.md) |
 | Installed server lifecycle and configuration | [installation/](installation/), [server schedule](installation/server.py), [filesystem publication and EFS acceptance](installation/filesystems.md), [data workbench](installation/board_workbench.py), [retained-history recovery controls](installation/board_history_test.py), [shared process/setup mechanics](../harness/local_installation.py) |
-| Installed direct SQL recovery | [Table lifecycle](installation/server_direct_tables.py), [retained row and segment checks](installation/server_direct_projection.py), [retained history across maintenance and restart](installation/server_direct_history.py), [Stream expiry and retained reads](installation/server_direct_expiry.py), [lost replies and interrupted operations](installation/server_direct_faults.py) |
+| Installed direct SQL recovery | [Table lifecycle](installation/server_direct_tables.py), [retained row and segment checks](installation/server_direct_projection.py), [retained history across maintenance and restart](installation/server_direct_history.py), [Stream expiry and retained reads](installation/server_direct_expiry.py), [collection](installation/server_direct_collection.py), [lost replies and interrupted operations](installation/server_direct_faults.py) |
 | Installed scalar parity | [Console/psql/mysql smoke](installation/server_sql_types.py), [shared corpus and deeper driver loop](sql_wire/README.md) |
 | Installed SOURCE declarations | [Native publication, scoped inspection, original recovery, retirement and zero-dispatch proof](installation/server_sources.py) |
 | Installed webhook/Dataflow/HTTP journey | [Application adapter](installation/webhook.py), [scenario runner and limits](../performance/load/scenarios.md) |
@@ -39,3 +39,30 @@ The standalone Helm lifecycle takes a matching static release prefix with
 checks authenticated SQL, retained replacement and missing-installation refusal,
 and retains private failure state for diagnosis. The chart render checks run in
 `just test::deployments`; they do not substitute for this live proof.
+
+## Installed collection
+
+Run `just test::server-direct-collection` in the pinned development shell on
+local physical disk. The [driver](installation/server_direct_collection.py)
+keeps a WAL snapshot, two segment snapshots and a history lease open across
+owner loss. It saves original SQL tokens before dispatch. Once archive and
+WAL cleanup cover the delete, it stops the installation, joins the children
+and [stages](../storage/local/installed_collection.zig) two unpublished objects
+through the existing backend. A third object has an independent owner.
+
+The installed server accepts both collection fences. On a joined restart,
+the same executable's node role uses a private copy of the resolved configuration.
+It raises the collection threshold to keep new passes ineligible and spaces
+bounded steps by 5 ms during marking and 40 ms during sweep. The installed
+manager runs during reader grace with the ordinary one-second cadence.
+The trusted clock, six-minute grace, two-second operation timeout and synchronous
+durability stay in effect. The [exclusive disk wait](../runner/README.md#concurrent-local-disk-proofs)
+precedes fixture creation and the readiness deadline.
+
+The [disk checks](../storage/README.md#collection-recovery) match each pending
+deletion to its allocation, check absence and verify FIFO cleanup. Reopen the
+server and compare native identity, signed Table reads, physical rows, original
+receipts and both history intervals. Release one segment pin and recheck the
+remaining readers under current privileges. Failed runs keep their private
+fixture directory under `/var/tmp`. This case measures neither default-cadence
+performance nor remote object storage.

@@ -9,17 +9,14 @@ import time
 
 from runner.capture import identity, provenance
 from runner.paths import ROOT
+from storage.local.collection import checkpoint
+from storage.local.wal import metadata
 from storage.tables.token_contention import check_usage, events, frames, usage
 
 
 def wal(root, definition, expected_partition=2):
     """Read published metadata separately from the complete Table frames."""
-    data = (root / f"native/wal/part-{expected_partition}.meta").read_bytes()
-    assert len(data) == 128 and data[:8] == b"LWMT\x01\0\0\0"
-    assert data[8:40].hex() == definition and hashlib.sha256(data[:96]).digest() == data[96:]
-    partition, writer, policy, floor, tail, cleaned = struct.unpack_from("<6Q", data, 40)
-    assert partition == expected_partition and writer > 0 and policy > 0 and cleaned <= floor < tail
-    return floor, tail, cleaned
+    return metadata(root / "native/wal", definition, expected_partition)
 
 
 def table_roots(root, definition, expected_partition=2, *, live_tail=None):
@@ -50,17 +47,6 @@ def check_trim(current, metadata, through):
     assert current["maintenance"]["archive_target"] is None
 
 
-def checkpoint(root):
-    path = root / "native/.data-collection"
-    if not path.exists():
-        return None
-    data = path.read_bytes()
-    assert hashlib.sha256(data[:-32]).digest() == data[-32:]
-    state = json.loads(data[:-32])
-    assert not state["aborted"]
-    return state
-
-
 def check_sweep(state, epoch):
     assert state["phase"] == "complete" and not state["aborted"] and state["cuts"]["complete"]
     assert state["cut"]["storage_epoch"] == state["cuts"]["epoch"] == epoch
@@ -69,17 +55,17 @@ def check_sweep(state, epoch):
     return {key: state[key] for key in ("inventory_end", "retained_objects", "reclaimed_objects", "reclaimed_bytes")}
 
 
-def collect(root, reopen):
+def collect(root, reopen, definition):
     # Let the service authorize the cut and establish the real reader-grace
     # fence. Resume that pass without scheduling a second on the same files.
-    prior = checkpoint(root)
+    prior = checkpoint(root / "native", "data", definition)
     last = prior["cut"]["storage_epoch"] if prior else 0
     child = reopen("collect")
     deadline = time.monotonic() + 1800
     epoch = None
     while True:
         assert child.poll() is None and time.monotonic() < deadline, ("collection", epoch)
-        state = checkpoint(root)
+        state = checkpoint(root / "native", "data", definition)
         if state and state["cut"]["storage_epoch"] > last:
             if epoch is None:
                 epoch = state["cut"]["storage_epoch"]
@@ -232,13 +218,13 @@ def exercise(node, caller, url, proxy, profile, root, fault, reopen):
     call("retain-pin")
     second = archive(root, definition, reopen)
     assert first["recovery"]["next_lsn"] < decision <= second["recovery"]["next_lsn"]
-    sweeps = [collect(root, reopen)]
+    sweeps = [collect(root, reopen, definition)]
     verify("maintained")
     for action, stage in (("rename", "renamed"), ("drop", "dropped"), ("reuse", "reused")):
         call("retain-" + action)
         reopen()
         verify(stage)
-    sweeps.append(collect(root, reopen))
+    sweeps.append(collect(root, reopen, definition))
     verify("reused")
     rejected = reject_copies(root, definition, reopen)
     verify("reused")

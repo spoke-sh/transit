@@ -83,6 +83,8 @@ CPU, RSS and I/O observations. It does not treat socket buffers or the OS page
 cache as part of the request allocator, or measure these schedules as latency
 benchmarks.
 
+## Collection recovery
+
 `just test::local-data-collection` exercises explicit Table history expiry,
 snapshot retention, original receipts and admitted work through physical
 collection and disk reopen. It also runs the direct profile of the shared
@@ -91,3 +93,16 @@ progress publication and reply boundary. The same checks are included by the
 native components/faults aggregate. Run `just test::local-native-collection` for
 the native page/block profile. These component checks do not establish automatic
 installed maintenance or physical power-loss behavior.
+
+The [allocation checks](local/collection.py) reconstruct expected marker,
+descriptor, payload and optional chunk checksums from known inputs. They read
+[committed WAL frames](local/wal.py) separately from the private collection
+checkpoint. Kill the collector before unlink and after FIFO consumption but
+before checkpoint replacement. The same saved intent must recover in both
+states. Reopen twice to catch any duplicate inventory advancement.
+
+The [installed case](../interfaces/README.md#installed-collection) uses the
+same file checks after the [test helper](local/installed_collection.zig)
+stages a block and segment in a stopped fixture. Component cases use controlled
+time and exact I/O stops. The installed case uses real time and normal automatic
+collection, with a shorter scheduler delay during traversal and sweep.
