@@ -20,7 +20,7 @@ pub fn main(init: std.process.Init) !void {
     const config = try dir.readFileAlloc(init.io, "installation/node.json", arena, .limited(1024 * 1024));
     const node = try std.json.parseFromSliceLeaky(Node, arena, config, .{ .ignore_unknown_fields = true });
     if (!std.mem.eql(u8, expected, path) or !std.mem.eql(u8, node.local_directory, path)) return error.WrongFixture;
-    const definition = try dir.readFileAlloc(init.io, "installation/data/native/.definition", arena, .limited(32));
+    const definition = try dir.readFileAlloc(init.io, "installation/data/native/.definition", arena, .limited(core.protocol.Growth.definition_bytes.len + 1));
     if (!std.mem.eql(u8, definition, &core.protocol.Growth.definition_bytes)) return error.IncompatibleDefinition;
 
     var owner = try local.Backend.open(init.gpa, init.io, dir, path, node.storage.limits);
