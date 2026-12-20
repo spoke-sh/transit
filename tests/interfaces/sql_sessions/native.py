@@ -33,7 +33,8 @@ class Client:
     def transport(self):
         self.http = http.client.HTTPSConnection('localhost', self.port, context=ssl.create_default_context(cafile=str(self.root / 'certificate.pem')), timeout=40)
 
-    def call(self, action, *, error=None, allow_error=False, headers=None, lane=None, patch=None, unavailable=False, capacity=False, discard_response=False):
+    def call(self, action, *, error=None, allow_error=False, headers=None, lane=None, patch=None, unavailable=False,
+             capacity=False, discard_response=False, omit_definition=False):
         started = time.perf_counter()
         if time.monotonic() - self.last >= .5:
             self.http.close()
@@ -46,6 +47,8 @@ class Client:
             action = {action: {}}
         body = dict(version=1, definition=self.definition, instance=self.instance, session=self.session, action=action)
         body.update(patch or {})
+        if omit_definition:
+            del body["definition"]
         content = json.dumps(body)
         reused = self.http.sock is not None
         self.http.request('POST', lane or ('/v1/sql/control' if control else '/v1/sql/session'), content, headers or {'Content-Type': 'application/json'})

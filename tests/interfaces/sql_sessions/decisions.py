@@ -14,6 +14,7 @@ from query.logical.fuze_types import descriptor
 from runner.capture import identity, provenance
 from runner.paths import ROOT
 from storage.tables.token_contention import events
+from storage.tables.token_definitions import RETIRED
 from storage.tables.token_decisions import cases, phase, reconcile, records, recovery_evidence, verify
 
 
@@ -91,9 +92,26 @@ def prepare(client, case, key):
     client.call(dict(release=handle["statement"]))
 
 
-def execute(client, case, key):
+def submission(case, key):
     params = [parameter(case["value"])] if "value" in case else []
-    return client.execute(case["sql"], key, parameters=params)["operation"]
+    return dict(execute=dict(sql=case["sql"], token=key, parameters=params))
+
+
+def execute(client, case, key):
+    return client.call(submission(case, key))["operation"]
+
+
+def incompatible(client, case, key, identity=None):
+    assert client.definition != RETIRED
+    actions = [submission(case, key), dict(status=dict(token=key))]
+    if identity is not None:
+        actions.append(dict(status=dict(operation=identity)))
+    for action in actions:
+        for code, change in (("MissingField", dict(omit_definition=True)),
+                             ("InvalidJsonShape", dict(patch=dict(definition=RETIRED)))):
+            denied = client.call(action, error=code, **change)["err"]
+            assert denied["operation"] is None
+    return 2 * len(actions)
 
 
 def internal_accounts(key):
@@ -114,6 +132,7 @@ def run(root, port, restart, faults, replacement, binaries, stop_owners, paramet
     saved = []
     wanted_losses = []
     start = len(events(root))
+    fresh = incompatible(first, expected[1], [2] * 16)
     # A parse failure and a recorded duplicate key have distinct WAL effects.
     refused = first.call(dict(execute=dict(sql="SELECT;", token=[202] * 16)), error="InvalidSqlSyntax")["err"]
     assert refused["diagnostic"]["outcome"] == "not_submitted" and refused["operation"] is None
@@ -143,6 +162,7 @@ def run(root, port, restart, faults, replacement, binaries, stop_owners, paramet
     first.http.close()
     recovered = len(events(root))
     second = Client(root, port).open()
+    existing = incompatible(second, expected[1], saved[1]["token"], saved[1]["identity"])
     marker = second.call(dict(status=dict(token=CONTROL)))["operation"]
     assert marker["phase"] == "terminal" and marker["outcome"] == "applied"
     for case, op in zip(expected, saved, strict=True):
@@ -195,5 +215,6 @@ def run(root, port, restart, faults, replacement, binaries, stop_owners, paramet
     print(json.dumps(dict(profile="installed-sql-table-decisions", parameterized=parameterized, source=provenance(ROOT),
                           definition=first.definition, node=identity(Path(binaries["node"])),
                           gateway=identity(Path(binaries["gateway"])), decisions=summary, phases=counts,
+                          definition_refusals=dict(fresh=fresh, existing=existing),
                           internal_progress=metadata, lost_replies=len(wanted_losses), pending_scan=True, control_settlements=1,
                           foreground_catalog=0, background_table_settlements=0)), flush=True)
