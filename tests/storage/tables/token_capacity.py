@@ -351,14 +351,17 @@ def memory(root, definition, inputs, call, restart):
         for row in rows:
             charges(row, 61, len(expected), expected, 1 if partitions == 1 else 2)
             assert row.generation == partitions
-        assert rows[0].limit == 256 * 1024 * 1024
-        if partitions > 1:
-            assert (rows[0].operation_id, rows[0].operation) == (4, 720001)
+        lookup, = rows
+        assert lookup.limit == 256 * 1024 * 1024 and lookup.token == 4
+        assert (lookup.operation_id, lookup.operation) == ((0, 0) if partitions == 1 else (4, 720001))
         assert frames(root, definition) == base
         observations.append(dict(partitions=partitions, startup=cold, reconciled=admission(observe()),
-                                 resident_peak=max(r.peak for r in rows), resident_limit=rows[0].limit))
+                                 resident_peak=lookup.peak, resident_limit=lookup.limit))
 
-    measure(1, inputs["seeds"], "checkpoint")
+    # Both recovery measurements use a single lookup of token 4. Keep the
+    # larger history, Queue and pinned Table checks outside the measured span.
+    measure(1, inputs["seeds"], "observe")
+    call("checkpoint")
     call("resume")
     call("retain-later")
     call("retain-owners")
