@@ -1,5 +1,11 @@
 # SQL session checks
 
+The `sessions-truncate` schedule runs in `just test::sql-sessions`. It
+compares one Table reset across native SQL, the console and both database
+wire adapters. Drop a real commit reply, insert another row, replace the
+gateway and compare the recovered token and operation ID, current rows and
+retained cuts. Check the raw PostgreSQL tag and MySQL OK count directly.
+
 `just test::sql-log-declarations` runs Stream/Queue CREATE, policy ALTER,
 RENAME, DROP, named metadata and paged listings through native, PostgreSQL and MySQL
 sessions, plus a real console declaration script. It checks original-token recovery after service replacement, a 40-row

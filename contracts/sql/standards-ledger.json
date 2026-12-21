@@ -1106,9 +1106,37 @@
         "packages/zig/transit-sql-frontend/src/ViewDdl.zig",
         "tests/interfaces/installation/server_sql_types.py"
       ]
+    },
+    {
+      "id": "X-TABLE-TRUNCATE",
+      "standard": "transit_extension_v1",
+      "edition_clause": "TABLE_DML_V1 §TRUNCATE TABLE",
+      "title": "Single-Table TRUNCATE with authoritative removed-row counts",
+      "owner": "packages/zig/transit-sql-frontend/src/TableDml.zig",
+      "dependencies": [
+        "F031-F034"
+      ],
+      "deviations": "One ordinary Table in autocommit. No identity options, lists, predicates or cascades. Both counts equal the predecessor row count.",
+      "corpus_sources": [
+        "contracts/sql/corpus/mutations.json"
+      ],
+      "states": {
+        "parse": "implemented",
+        "lower": "implemented",
+        "execute": "implemented",
+        "recover": "implemented",
+        "transport": "implemented"
+      },
+      "reference_verified": false,
+      "profile": "Direct Table declaration and frozen logical data position",
+      "evidence_sources": [
+        "tests/query/sql/mutations.py",
+        "packages/zig/transit-storage/src/table_statement_test.zig",
+        "tests/interfaces/sql_sessions/truncate.py"
+      ]
     }
   ],
-  "sha256": "353002b063fd24bef52525e55d93a0733458923c4ac2d1ae9cfacc3e42d009fa",
+  "sha256": "f2bddb493e8ede53f43a80b301ff11eb74e4299d5d799c80ba9ef26e8ca1cdfb",
   "scope": "States describe public runtime entry points, not helper availability or ISO conformance. Physical codecs describe typed TableSchema admission; ENCODING syntax remains reference-only. An implemented feature covers only the stated deviations and fixtures.",
   "compiler_cases": [
     {
@@ -1340,7 +1368,8 @@
       "ASCII_CI",
       "EBCDIC_037_NOPAD",
       "EBCDIC_037_PAD",
-      "EBCDIC_1047_NOPAD"
+      "EBCDIC_1047_NOPAD",
+      "X-TABLE-TRUNCATE"
     ],
     "checks": [
       {
@@ -1680,6 +1709,27 @@
           {
             "source": "tests/interfaces/installation/server_managed_tables.py",
             "marker": "def run(cli, node, host, board, gateway):"
+          }
+        ]
+      },
+      {
+        "id": "table-truncate",
+        "task": "test::sql-sessions",
+        "boundary": "installed",
+        "profile": "Autocommit reset, original receipt after reinsertion and retained snapshots across gateway replacement.",
+        "claims": {
+          "X-TABLE-TRUNCATE": [
+            "parse",
+            "lower",
+            "execute",
+            "recover",
+            "transport"
+          ]
+        },
+        "cases": [
+          {
+            "source": "tests/interfaces/sql_sessions/truncate.py",
+            "marker": "installed_table_truncate"
           }
         ]
       }
