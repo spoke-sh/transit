@@ -41,7 +41,7 @@ fn key(self: Self, namespace: u8, ordinal: u8) T.Key {
 
 fn tableName(owner: u8) []const u8 {
     return switch (owner) {
-        'a' => "race_a",
+        'a', 't' => "race_a",
         'b' => "race_b",
         's' => "seed_rows",
         else => unreachable,
@@ -86,9 +86,9 @@ fn prepareTable(self: Self, target: []const u8, namespace: u8, ordinal: u8, id: 
     var fingerprint: [32]u8 = @splat(ordinal);
     fingerprint[0] = owner;
     var sql: [128]u8 = undefined;
-    var prepared = try c.DirectTablePreparedDml.prepare(a, self.client, 1, try std.fmt.bufPrint(&sql, "INSERT INTO {s} (k) VALUES ($1)", .{target}), .transit, null);
+    var prepared = try c.DirectTablePreparedDml.prepare(a, self.client, 1, if (owner == 't') "TRUNCATE TABLE race_a" else try std.fmt.bufPrint(&sql, "INSERT INTO {s} (k) VALUES ($1)", .{target}), .transit, null);
     defer prepared.deinit();
-    var intent = try prepared.bind(a, self.client, id, &.{.{ .signed = ordinal }}, .point, null);
+    var intent = try prepared.bind(a, self.client, id, if (owner == 't') &.{} else &.{.{ .signed = ordinal }}, .point, null);
     defer intent.deinit();
     return .{ .key = token, .fingerprint = fingerprint, .intent = .{ .table = try intent.stage(self.client, 1) } };
 }
@@ -299,9 +299,10 @@ fn discover(self: Self, saved: *const Saved) !T.Receipt {
     if (saved.winner.intent == .table) {
         const counts = found.table_result.?.committed;
         try t.expectEqualDeep(found.position, counts.position);
-        try t.expectEqual(1, counts.matched);
-        try t.expectEqual(1, counts.affected);
-        try t.expectEqual(1, counts.live_rows);
+        const n: u64 = if (saved.winner.intent.table.binding.action == .truncate) 0 else 1;
+        try t.expectEqual(n, counts.matched);
+        try t.expectEqual(n, counts.affected);
+        try t.expectEqual(n, counts.live_rows);
     } else try t.expect(found.table_result == null);
     return found;
 }
