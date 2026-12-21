@@ -13356,3 +13356,92 @@ test "client token combined decisions respect split reservations and independent
     try t.expectEqual(@as(u64, 9216), charge.bytes);
     try t.expectEqual(@as(u64, 3), try catalog.store.totalTokens());
 }
+
+fn stagedReset(catalog: *D, access: *Access, ordinal: u8) !c.DirectClientToken.Binding {
+    var view = (try catalog.resolve(t.allocator, 1, try .init("events"), access.policy())).?;
+    defer view.deinit();
+    const connection: c.DirectTableProtocol.Connection = .{ .scope = scope, .branch = 1, .audience = 3, .principal = 1, .role = null };
+    const schema = view.table.declaration.schema.schema;
+    var compiled = try c.fuze.TableDml.compile(t.allocator, "TRUNCATE TABLE events", "events", schema, null);
+    defer compiled.deinit();
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const scratch = try alloc.alloc(u8, c.fuze.TableDmlCodec.max_bytes);
+    const root = view.table.root;
+    var work: c.DirectTableProtocol.Statement = .{
+        .binding = .{
+            .definition = p.Growth.current_definition,
+            .identity = .{ .scope = scope, .principal = 1, .operation = 100 + @as(u64, ordinal) },
+            .target = root.interpretation.object,
+            .action = .truncate,
+            .expected_definition = root.interpretation,
+            .expected_data = .{ .partition = root.partition, .next_lsn = root.next_lsn },
+            .intent = @splat(0),
+        },
+        .interpretation = root.declared(),
+        .schema = try c.DirectTableProtocol.Binary.encode(alloc, try schema.encode(scratch)),
+        .plan = try c.DirectTableProtocol.Binary.encode(alloc, try c.fuze.TableDmlCodec.encode(alloc, compiled.plan, scratch)),
+    };
+    work.binding.intent = try work.digest(alloc);
+    var intent = try c.DirectTableIntent.create(t.allocator, connection, .{ .statement = work });
+    defer intent.deinit();
+    return .{ .key = .{ .definition = p.Growth.current_definition, .connection = connection, .account = @splat(9), .token = @splat(ordinal) }, .fingerprint = @splat(ordinal), .intent = .{ .table = try c.DirectTableIntentStore.stage(catalog.data_objects, &intent, 1) } };
+}
+
+test "client token truncate fences stale resets, quota and DELETE rights and preserves the original decision" {
+    var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+    defer wal.deinit();
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+    defer objects.deinit();
+    var access: Access = .{ .exclusive = true };
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    try catalog.initialize(access.policy());
+    const ddl = try creation(7, 1, "events");
+    _ = try catalog.admit(ddl, access.policy());
+    try finishTableDdl(&catalog, &access, ddl.binding);
+    const stale = try stagedReset(&catalog, &access, 1);
+    const insert = try stagedInsert(&catalog, &access, "events", 2, 1);
+    _ = try catalog.clientToken(.{ .commit_table = insert }, access.policy());
+    const refused = (try catalog.clientToken(.{ .commit_table = stale }, access.policy())).?;
+    try t.expectEqual(.data_changed, refused.table_result.?.rejected);
+    const winner = try stagedReset(&catalog, &access, 3);
+    const rival = try stagedReset(&catalog, &access, 4);
+    const before = catalog.store.root;
+    catalog.options.client_token_quota = 2;
+    try t.expectError(error.ClientTokenCapacity, catalog.clientToken(.{ .commit_table = winner }, access.policy()));
+    catalog.options.client_token_quota = 6;
+    access.denied_privileges = .{ .id = 107, .mask = a.delete };
+    try t.expectError(error.CatalogDenied, catalog.clientToken(.{ .commit_table = winner }, access.policy()));
+    access.denied_privileges = null;
+    try t.expect(try catalog.clientToken(.{ .lookup = winner.key }, access.policy()) == null);
+    const original = (try catalog.clientToken(.{ .commit_table = winner }, access.policy())).?;
+    try t.expectEqual(@as(u64, 1), original.table_result.?.committed.matched);
+    try t.expectEqual(@as(u64, 1), original.table_result.?.committed.affected);
+    try t.expectEqualDeep(before, catalog.store.root);
+    var corrupt = original;
+    corrupt.table_result.?.committed.affected = 0;
+    try t.expectError(error.InvalidClientToken, corrupt.validate());
+    corrupt = original;
+    corrupt.table_result.?.committed.live_rows = 1;
+    try t.expectError(error.InvalidClientToken, corrupt.validate());
+    const lost = (try catalog.clientToken(.{ .commit_table = rival }, access.policy())).?;
+    try t.expectEqual(.data_changed, lost.table_result.?.rejected);
+    const later = try stagedInsert(&catalog, &access, "events", 5, 1);
+    _ = try catalog.clientToken(.{ .commit_table = later }, access.policy());
+    try catalog.recover();
+    access.denied_privileges = .{ .id = 107, .mask = a.delete };
+    try t.expectError(error.CatalogDenied, catalog.clientToken(.{ .lookup = winner.key }, access.policy()));
+    access.denied_privileges = null;
+    try t.expectEqualDeep(original, (try catalog.clientToken(.{ .commit_table = winner }, access.policy())).?);
+    var conflict = later;
+    conflict.key = winner.key;
+    try t.expectError(error.ClientTokenConflict, catalog.clientToken(.{ .commit_table = conflict }, access.policy()));
+    const usage = (try catalog.store.clientUsage(catalog.store.root, winner.key)).?;
+    try t.expectEqual(@as(u64, 5), usage.operations);
+    try t.expectEqual(@as(u64, 0), usage.pending);
+    var view = (try catalog.resolve(t.allocator, 1, try .init("events"), access.policy())).?;
+    defer view.deinit();
+    try t.expectEqual(@as(u64, 1), view.table.root.live_rows);
+}

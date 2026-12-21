@@ -63,6 +63,7 @@ fn writePayload(plan: d.Plan, writer: *std.Io.Writer) !void {
             }
         },
         .delete => try writer.writeByte(3),
+        .truncate => try writer.writeByte(4),
     }
     if (plan.predicate) |program| {
         try writer.writeByte(1);
@@ -161,6 +162,7 @@ pub fn decodePayload(allocator: std.mem.Allocator, schema: s.Schema, name: []con
             break :blk .{ .update = assignments };
         },
         3 => .delete,
+        4 => .truncate,
         else => return error.InvalidMutationPlan,
     };
     switch (try reader.takeByte()) {

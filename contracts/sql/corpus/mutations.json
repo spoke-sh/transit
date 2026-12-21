@@ -163,6 +163,44 @@
       "kind": "int64",
       "sql": "DELETE FROM items WHERE id=NULL",
       "error": "UnsupportedNullComparison"
+    },
+    {
+      "sql": "TRUNCATE TABLE items"
+    },
+    {
+      "sql": "/* reset */ truncate table \"items\";"
+    },
+    {
+      "sql": "TRUNCATE items",
+      "syntax_error": true
+    },
+    {
+      "sql": "TRUNCATE TABLE",
+      "syntax_error": true
+    },
+    {
+      "sql": "TRUNCATE TABLE items, other",
+      "syntax_error": true
+    },
+    {
+      "sql": "TRUNCATE TABLE items CASCADE",
+      "syntax_error": true
+    },
+    {
+      "sql": "TRUNCATE TABLE items RESTART IDENTITY",
+      "syntax_error": true
+    },
+    {
+      "sql": "TRUNCATE TABLE items WHERE id=1",
+      "syntax_error": true
+    },
+    {
+      "sql": "TRUNCATE TABLE items RETURNING *",
+      "syntax_error": true
+    },
+    {
+      "sql": "TRUNCATE TABLE items; DELETE FROM items",
+      "syntax_error": true
     }
   ]
 }

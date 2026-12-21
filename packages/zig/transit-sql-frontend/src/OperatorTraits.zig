@@ -327,7 +327,7 @@ pub fn forTableDmlPlan(plan: @import("TableDml.zig").Plan) !Summary {
         summary.active_collations += 1;
     };
     if (summary.active_collations != 0) summary.collation_rule = .column_bound;
-    if (plan.action != .delete) for (plan.schema.integrity.checks) |check| {
+    if (plan.action != .delete and plan.action != .truncate) for (plan.schema.integrity.checks) |check| {
         const constraint = try forCheck(plan.schema, check);
         summary.effects = summary.effects.merge(constraint.effects);
         summary.deterministic = summary.deterministic and constraint.deterministic;

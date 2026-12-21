@@ -99,7 +99,7 @@ fn infer(self: *Self, location: ?*sql.Location) !void {
                 try self.register(site, schema.columns[index].type, location);
             }
         },
-        .delete => {},
+        .delete, .truncate => {},
     }
     if (self.syntax.predicate) |predicate| for (predicate.instructions) |instruction| {
         if (instruction != .atom or instruction.atom != .compare) continue;

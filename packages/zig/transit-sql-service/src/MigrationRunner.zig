@@ -175,6 +175,7 @@ fn classifyStatement(
         };
     }
 
+    if (tokenWord(full_text, first, "TRUNCATE")) return error.UnsupportedMigrationStatement;
     if (tokenWord(full_text, first, "INSERT") or tokenWord(full_text, first, "UPDATE") or tokenWord(full_text, first, "DELETE")) {
         const target = try f.TableDml.target(parse_alloc, stmt_sql);
         return .{
@@ -184,6 +185,7 @@ fn classifyStatement(
                 .insert => .insert_rows,
                 .update => .update_rows,
                 .delete => .delete_rows,
+                .truncate => return error.UnsupportedMigrationStatement,
             },
             .object_name = if (target.schema_name) |s| try std.fmt.allocPrint(allocator, "{s}.{s}", .{ s, target.name }) else try allocator.dupe(u8, target.name),
             .sql = try allocator.dupe(u8, stmt_sql),

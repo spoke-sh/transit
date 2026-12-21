@@ -1,7 +1,7 @@
 {
   "descriptor": {
     "key": {
-      "definition": "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7",
+      "definition": "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908",
       "connection": {
         "scope": {
           "realm": 42,
@@ -77,9 +77,9 @@
     },
     "namespace": 1,
     "evidence": {
-      "definition": "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7",
+      "definition": "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908",
       "poll": {
-        "definition": "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7",
+        "definition": "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908",
         "source": {
           "object": {
             "scope": {
@@ -443,7 +443,7 @@
   },
   "binding": {
     "key": {
-      "definition": "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7",
+      "definition": "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908",
       "connection": {
         "scope": {
           "realm": 42,
@@ -509,38 +509,38 @@
       ]
     },
     "fingerprint": [
-      56,
-      225,
-      182,
-      44,
-      95,
-      108,
-      6,
-      248,
-      200,
-      226,
-      205,
       174,
-      228,
-      67,
-      106,
-      116,
+      129,
+      119,
+      226,
+      56,
+      49,
+      88,
+      249,
+      9,
+      212,
+      179,
+      50,
       252,
-      72,
-      172,
-      76,
-      52,
-      38,
-      234,
-      244,
-      244,
-      236,
-      32,
-      4,
-      112,
-      169,
-      109,
-      1
+      62,
+      101,
+      49,
+      35,
+      238,
+      17,
+      5,
+      17,
+      237,
+      22,
+      193,
+      159,
+      34,
+      64,
+      222,
+      91,
+      41,
+      33,
+      129
     ],
     "intent": {
       "external": {
@@ -559,7 +559,7 @@
         "operation": 18446744073709551615,
         "record": {
           "scope": {
-            "definition": "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7",
+            "definition": "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908",
             "connection": {
               "scope": {
                 "realm": 42,
@@ -610,38 +610,38 @@
           "content": {
             "bytes": 4039,
             "sha256": [
-              56,
-              225,
-              182,
-              44,
-              95,
-              108,
-              6,
-              248,
-              200,
-              226,
-              205,
               174,
-              228,
-              67,
-              106,
-              116,
+              129,
+              119,
+              226,
+              56,
+              49,
+              88,
+              249,
+              9,
+              212,
+              179,
+              50,
               252,
-              72,
-              172,
-              76,
-              52,
-              38,
-              234,
-              244,
-              244,
-              236,
-              32,
-              4,
-              112,
-              169,
-              109,
-              1
+              62,
+              101,
+              49,
+              35,
+              238,
+              17,
+              5,
+              17,
+              237,
+              22,
+              193,
+              159,
+              34,
+              64,
+              222,
+              91,
+              41,
+              33,
+              129
             ]
           }
         }
@@ -656,5 +656,5 @@
       "bytes": 33554432
     }
   },
-  "chunk_key": "source-captures/f59d4f3aa7597be6d69927b36be2fd39c0b25c4aa0867c2d6e77d34e2ed49306.data"
+  "chunk_key": "source-captures/e27c31ffa09ba19877d8346d4e68c99021dc6f019af54e1bd57ef86509c95ec0.data"
 }

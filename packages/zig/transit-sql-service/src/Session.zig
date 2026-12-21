@@ -105,7 +105,8 @@ pub const Prepared = union(enum) {
         return switch (self.*) {
             .native => |value| switch (value.plan) {
                 .select, .relational, .kv_get => .read,
-                .ddl, .dml, .document_ddl, .kv_ddl, .kv_write, .namespace_change, .log_ddl, .log_append, .log_consume, .log_claim, .log_settlement, .log_offset => .operation,
+                .dml => if (value.kind() == .truncate) .unsupported else .operation,
+                .ddl, .document_ddl, .kv_ddl, .kv_write, .namespace_change, .log_ddl, .log_append, .log_consume, .log_claim, .log_settlement, .log_offset => .operation,
             },
             .managed => |value| if (value.statement == .program) .unsupported else .operation,
             .inspection, .source, .captured, .workload => .read,
