@@ -8,7 +8,7 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Restore reliable SET completion in the installed SQL session](#settings-completion-in-the-installed-sql-session).
+**Next delivery:** [Qualify SET completion in the installed SQL session](#settings-completion-in-the-installed-sql-session).
 Pressing Tab on `SET query.statement_t` should insert the one authorized
 setting and leave the statement unexecuted. The [last clean SQL run](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
 stopped at that edit before verifying that callers recover the original
@@ -1182,7 +1182,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) and [saved-run verifier](https://github.com/spoke-sh/transit/pull/516) merged | Isolate the [settings completion failure](#settings-completion-in-the-installed-sql-session) and determine which source pair can complete [local qualification](#local-qualification-of-table-recovery) |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) and [saved-run verifier](https://github.com/spoke-sh/transit/pull/516) merged | Verify [settings completion](#settings-completion-in-the-installed-sql-session) and select a matching source pair for [local qualification](#local-qualification-of-table-recovery) |
 | G.2 — `TRUNCATE TABLE` | [Reset implementation](https://github.com/spoke-sh/transit/pull/513) and [installed races](https://github.com/spoke-sh/transit/pull/514) merged | Qualify the four callers, retention, crash recovery and matching SDKs on one reset candidate |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1756,43 +1756,19 @@ requires both acquisition and fresh validation in
 has the smaller of one second and the connection timeout. The terminal
 test's ten-second observation window cannot extend either request.
 
-The first hypothesis is repeated persistence of an unchanged native
-observation floor. [Settings assistance](../../packages/zig/transit-query/src/SettingsAssistance.zig)
-walks the authorized registry to prove uniqueness. With [130 descriptors](../../contracts/configuration-settings-v1.json)
-and [eight rows per page](../../contracts/CONFIGURATION_V1.md#actions-and-responses),
-one complete walk needs 17 pages. [Configuration.execute](../../apps/transit-cli/server/Configuration.zig)
-saves a checkpoint after each of two authority checks per page. Two complete
-walks therefore issue 68 saves on this path. That is a count derived from
-the code. The failed edit's page count and time spent saving are unknown.
-
-- [ ] **1. Locate the cost and the failure.** Use [`259241144`](https://github.com/spoke-sh/transit/commit/259241144d6a16c96e2454c086df07c52ecd29b5)
-  as the merged control. In a separate diagnostic checkout, trace the
-  [terminal](../../apps/transit-cli/Terminal.zig) through the shared client's
-  `assist`, [SQL dispatch](../../packages/zig/transit-sql-service/src/Registry.zig),
-  [signed settings reads](../../packages/zig/transit-query/src/SettingsClient.zig)
-  and [configuration owner](../../apps/transit-cli/ConfigurationProbe.zig).
-  Distinguish initial fetch, validation and delivery. Count pages, identity
-  lookups, guard checks, unchanged and advancing positions, checkpoint
-  attempts and completed synchronizations. Record elapsed time and the
-  first failed stage in bounded test evidence. Exclude SQL text, values,
-  credentials and signed requests. Keep the real TLS terminal and installed
-  session sequence. Compare with the direct assistance request on the same
-  installation. If repeated saves do not contribute materially, keep the
-  persistence path intact and target the measured delay or error instead.
-  If the failure cannot be isolated, retain the diagnostics and leave the
-  cause open. An isolated pass alone cannot justify a runtime change.
-- [ ] **2. If unchanged saves drive the delay, avoid them on settings reads.**
-  Under the configuration owner's mutex, finish pending history first. Keep
-  fresh authorization before reading rows and before disclosure. At either
-  check reject a lower position and persist any advance before proceeding.
-  Skip a save only when this live owner has already confirmed the same
-  checkpoint and position durable. Start without that confirmation after
-  replacement, even on the same boot. Invalidate it on a checkpoint change
-  or failure. Keep the proof bounded to one owner. Reuse no authorization,
-  page or suggestion across requests. Preserve [file and directory synchronization](../../apps/transit-cli/server/Files.zig),
-  fail-closed writes, boot, reload publication, history repair and recovery
-  under the [configuration contract](../../contracts/CONFIGURATION_V1.md#application-and-storage).
-  Keep the current wire and stored definitions.
+- [x] **1. Locate the cost and the failure.** On the
+  [merged control](../history/qualification/verification.md#installed-settings-completion-timing--2026-12-21)
+  the first request timed out before validation. [Settings assistance](../../packages/zig/transit-query/src/SettingsAssistance.zig)
+  read 17 pages. Both native checks on every page observed an unchanged
+  position. Saving the checkpoint 34 times took 1,064 ms in total.
+- [x] **2. Avoid redundant saves on settings reads.** The
+  [configuration owner](../../apps/transit-cli/server/Configuration.zig)
+  keeps one confirmed checkpoint under its mutex. It still checks current
+  rights before work and before disclosure and persists every advance.
+  Replacement requires fresh confirmation, even on the same boot.
+  The [comparison](../history/qualification/verification.md#installed-settings-completion-timing--2026-12-21)
+  observed 68 guard checks across acquisition and validation, zero unchanged
+  saves and a completed edit. The wire and stored definitions are unchanged.
 - [ ] **3. Prove the edit and the durable boundary.** Add the
   [negative controls](#settings-completion-acceptance) alongside the
   terminal and configuration fixtures. Test a stable position and an
