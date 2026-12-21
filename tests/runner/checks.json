@@ -481,6 +481,16 @@
         ]
       },
       {
+        "id": "application-native-signing",
+        "phase": "tooling",
+        "command": [
+          "python3",
+          "-B",
+          "tests/runner/launch.py",
+          "tests/interfaces/installation/application_signing.py"
+        ]
+      },
+      {
         "id": "board-history-recovery",
         "phase": "tooling",
         "command": [
