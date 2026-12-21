@@ -9,6 +9,104 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table reset admission and disclosure — 2026-12-20
+
+[Transit #513](https://github.com/spoke-sh/transit/pull/513) merged as
+[`3aa8d583c`](https://github.com/spoke-sh/transit/commit/3aa8d583ca6b619bbf40619f6c4622dac291bf83).
+Its tree matches `193d5ceb56e2aa7a9f752a0b2d693d53e63ccec9`, including the
+read-only diagnostic fix. [SDK #7](https://github.com/spoke-sh/transit-sdks/pull/7)
+merged as [`ac87b2a2`](https://github.com/spoke-sh/transit-sdks/commit/ac87b2a2047081454de0cd865a1c733d6828f804).
+Its tree matches `ed7899995901a037b8472bc21bbdbca414e89832`. The
+[SDK lock](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/flake.lock)
+selects that Transit merge for the [current Table command](../../../contracts/TABLE_DML_V1.md).
+
+**SDK verification.** A clean checkout of `ed789999` ran `just prepare` without
+a revision override. VERSION (`0.0.1`), the two signed vectors and the fetched
+source hash `sha256-VsbbOs7cCj9GgdcUD+pmQ93qS7p4V/lL5Ql6AKAddp4=` matched.
+`just ci::checks` covered generated declarations and Node validators. The
+upstream ReleaseSafe operation fixture passed. The SDK ABI caller imported and
+exported both vectors and refused foreign definitions using both client builds.
+Local archive SHA-256 values were
+`bcbfd5c9ab3fd5930653842d880ce03b38ed077dcec311c9bd6ff753555b5f42` (Debug) and
+`f493d902589069cd742c82d199bcb8e6597c67620ff2348c56d53f9851abadcc` (ReleaseSafe).
+
+The [SDK qualification workflow](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451)
+used test merge `8bc0887a68c29d01f91859d7b337f92c4c057d61`. All four native
+builds and the installed checks passed. The
+[conformance](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397511)
+and [scripting](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397549)
+jobs passed. Systems and managed qualification were incomplete at this checkpoint.
+The SDK checks do not exercise the new SQL races.
+
+**Hosted Transit coverage.** The PR test merge
+`fd79d9b8d0d787f208a73fcd1faf993105ba48f6` passed the
+[SQL lane](https://github.com/spoke-sh/transit/actions/runs/50712798458/job/156487259136),
+including the earlier four-caller reset, integrity, history and transactions.
+[Core](https://github.com/spoke-sh/transit/actions/runs/50712798458/job/156487259220)
+failed both the Python signing check and the Zig native application test.
+The independent generator had the current definition but the stored command and
+read digests were stale. Regenerating the Station application fixture restored
+agreement with both implementations. All 50 Station application tests passed
+locally. This changed test data only.
+
+**Installed reset.** The [installed SQL proof](../../../tests/interfaces/sql_sessions/truncate.py)
+ran from clean `a7e11e830140e94d7b6f93b0ffbd5e07f891f55b`. The
+ReleaseSafe test node built from `985ba3091` adds an observation point inside
+the final disclosure check. The Catalog helper built from `8075be7b0` supplies
+an independent signed writer. The first run used the frozen Transit merge
+for the gateway, query host and console. These test-only helpers were rebuilt
+separately. The gateway never bypassed the authority.
+
+| Observed schedule | Result |
+| --- | --- |
+| Drop one accepted reset reply, insert another row and restart the gateway | Status by token and ID, exact retry and late cancellation agreed on 2 matched and 2 changed. The new row survived. Retained cuts returned two rows and zero rows. |
+| Commit an insert or a second reset between staging and publication | Three stale resets, including the empty race, retained `data_changed` on retry. Only the winner advanced the data frontier. The retained predecessor remained readable. |
+| Revoke DELETE on an independently owned Table before publication | Access denied, rows and position unchanged, no token decision or charge. SELECT remained available. |
+| Revoke DELETE after materialization and before the final policy observation | Submission and both status lookups denied disclosure. Restoring DELETE recovered the original two-row counts without a new decision. |
+| Run populated and empty resets through PostgreSQL, MySQL and the console | Command tags, affected rows and matched/changed counts agreed. A stale prepared command could not reset the replacement Table. |
+
+The [decision verifier](../../../tests/interfaces/sql_sessions/reset_decisions.py)
+matched 13 charged terminal SQL decisions, including the three stale rejections,
+to physical Table records. No corresponding split bind or settlement appeared
+in the request stream or Catalog log. Direct competing writes use independent
+operation IDs. An initial reader treated the separate rollback journal as
+a Table. The corrected reader requires its freeze and abort records and
+reconciles every non-native frame against the append trace.
+Eight fast controls exercise the verifier. The clean formal lane passed on `a7e11e830`, including
+41 lifecycle profiles and 30 negative controls. The focused runs on `8075be7b0` also passed
+eight storage and 19 Catalog cases, contract checks, SQL grammar, diagnostic
+grammar and wire types.
+
+A second run used the branch ReleaseSafe executable built from `985ba3091`
+with the same test helpers. Both runs used the final Python schedules at
+`a7e11e830` and returned the same counts. To repeat on the branch, run
+`nix develop .#sql-wire --command zig build test-sql-truncate -Doptimize=ReleaseSafe`.
+The observations establish local SQL admission and disclosure. They do not
+establish provider recovery or latency.
+
+| ReleaseSafe artifact | SHA-256 |
+| --- | --- |
+| Frozen merge gateway, host and console | `966dc0b5272a5c9f67811a4c7964b0777fde0dcb2a811cc7cbf2b5e114d8eabf` |
+| Branch gateway, host and console | `b3108d272eab486a8490cd39fa1a1831e7eebcf8b63d4ce4e1ea2b56ce67dd13` |
+| Test node and offline log reader | `97085b8abd8c4502fc9ffd1c6d6d4851f4aca676dc34c15c629b388270d9ad77` |
+| Catalog helper | `77052ced155958af1604e7632dfa6f9fe85f51b14c80a209c5fa6e1d7b93ba1f` |
+| Gateway provisioning helper | `7ba97a12e633efc2547f8345e2d8c06b5240cff0c208b97809dd2d76fb7064c6` |
+
+**Limits.** The [hosted latency gate](https://github.com/spoke-sh/transit/actions/runs/50712798458/job/156487258661)
+passed on the Transit test merge. On `3aa8d583c` the local pinned
+`ci-experience` gate completed five runs and exceeded 47 of 70 budgets
+(report SHA-256 `8228fe93f95578b54174b4a47e1982c943b5155802b1bb93b8f2a6f0e3980ded`).
+Other workloads shared the host. Neither result identifies a bottleneck or
+qualifies G.3. The [repeatability procedure](../../../tests/performance/README.md)
+keeps the first setup CREATE, first Table SELECT, warm reads and first reads
+after writes separate. The unloaded four-run comparison and diagnostic trace
+remain open. No latency target or durability setting changed.
+
+The [G.1b pair](#local-table-recovery-qualification--2026-12-20) remains separate.
+Its clean storage repeat passed local Catalog, direct Table service and direct KV,
+then timed out in `query-transactional` scenario 4. The SQL lane and local
+latency gate remain unresolved on that definition.
+
 ## Single-Table reset on local disk — 2026-12-20
 
 [Transit `8e003af9f`](https://github.com/spoke-sh/transit/commit/8e003af9f0adde2aef1132058a4ec276815ed601)
