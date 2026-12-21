@@ -48,6 +48,17 @@ class ResetDecisions(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'missing combined'):
             self.probe.check(self.token, self.operation, self.trace)
 
+    def test_missing_generated_token(self):
+        with self.assertRaisesRegex(AssertionError, 'missing adapter reset'):
+            with self.probe.adapter(lambda: (3, 1536, 0), 1, 0):
+                pass
+
+    def test_same_token_cannot_switch_connections(self):
+        changed = deepcopy(self.request)
+        changed['client_token']['commit_table']['key']['connection']['principal'] += 1
+        with self.assertRaisesRegex(AssertionError, 'changed staged reset'):
+            self.probe.before(changed)
+
     def test_second_decision(self):
         self.reply()
         self.disk[2, 2] = self.disk[2, 1]

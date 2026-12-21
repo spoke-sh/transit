@@ -1,4 +1,5 @@
 """Correlate staged SQL resets, signed replies, account usage and physical decisions."""
+from contextlib import contextmanager
 import os
 import threading
 
@@ -11,6 +12,7 @@ class Resets:
         self.receipts = {}
         self.combined = set()
         self.buffered = set()
+        self.generated = []
         self.failure = None
         self.hold = None
 
@@ -35,9 +37,18 @@ class Resets:
             if split:
                 assert self.selected(split['key']) is None, 'split reset'
         binding = request.get('commit_table')
-        if not binding or (token := self.selected(binding['key'])) is None:
+        if not binding or binding['key']['account'] != self.account:
             return
-        assert binding['intent']['table']['binding']['action'] == 'truncate'
+        token = bytes(binding['key']['token'])
+        reset = binding['intent']['table']['binding']['action'] == 'truncate'
+        if token not in self.expected:
+            if not reset:
+                return
+            # The adapters choose the token. The caller supplies the expected
+            # counts independently, before any combined request can arrive.
+            assert self.generated, 'unexpected adapter reset'
+            self.expected[token] = self.generated.pop(0)
+        assert reset
         assert self.bindings.setdefault(token, binding) == binding, 'changed staged reset'
         if self.hold and self.hold[0] == token:
             _, arrived, release = self.hold
@@ -70,14 +81,36 @@ class Resets:
         assert receipt['binding'] == self.bindings[token]
         assert self.receipts.setdefault(token, receipt) == receipt, 'changed reset receipt'
 
+    def usage(self, token, trace):
+        prefix = ['inspect', bytes(self.account).hex(), bytes(token).hex()]
+        return [tuple(map(int, row[3:])) for row in trace if row[:3] == prefix]
+
+    @contextmanager
+    def adapter(self, sample, *counts):
+        before = sample()
+        start = len(self.bindings)
+        self.generated = list(counts)
+        yield
+        if self.failure:
+            raise self.failure
+        assert not self.generated, 'missing adapter reset'
+        tokens = list(self.bindings)[start:]
+        assert len(tokens) == len(counts)
+        operations, size, pending = before
+        for token in tokens:
+            assert token in self.combined
+            operations += 1
+            size += self.bindings[token]['budget']['bytes']
+            assert self.receipts[token]['operation_id'] == operations
+        assert sample() == (operations, size, pending)
+
     def check(self, token, operation, trace):
         if self.failure:
             raise self.failure
         token = bytes(token)
         expected = self.expected[token]
         binding = self.bindings[token]
-        samples = [tuple(map(int, row[3:])) for row in trace
-                   if row[:3] == ['inspect', bytes(self.account).hex(), token.hex()]]
+        samples = self.usage(token, trace)
         assert len(samples) >= 2, samples
         operations, size, pending = samples[0]
         if expected == 'denied':

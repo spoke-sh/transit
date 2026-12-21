@@ -195,11 +195,17 @@ def run(root, port, postgres, mysql_options, restart, catalog, faults, binary, b
     first.close()
     restart()
     client = Client(root, port).open()
-    assert client.call(dict(status=dict(token=token)))['operation'] == original
+    def sample():
+        mark = len(events(root))
+        assert client.call(dict(status=dict(token=token)))['operation'] == original
+        return probe.usage(token, events(root)[mark:])[-1]
+
+    usage = sample()
     assert client.call(dict(status=dict(operation=original['identity'])))['operation'] == original
     assert client.execute(RESET, token)['operation'] == original
     assert client.call(dict(cancel=dict(operation=original['identity'])))['operation'] == original
     client.call(dict(execute=dict(sql='DELETE FROM reset_rows', token=token)), error='SqlTokenConflict')
+    assert sample() == usage
     query = 'SELECT id FROM reset_rows'
     assert rows(client, query)[0] == [[3]]
     for cut, expected in ((before, [[1], [2]]), (after, [])):
@@ -211,20 +217,21 @@ def run(root, port, postgres, mysql_options, restart, catalog, faults, binary, b
     command(client, 'ROLLBACK')
     client.call(dict(execute=dict(sql='INSERT INTO reset_rows VALUES (-1)', token=list(os.urandom(16)))),
                 error='CheckConstraintViolation')
-    with psycopg.connect(**postgres) as pg:
+    with probe.adapter(sample, 1, 0), psycopg.connect(**postgres) as pg:
         for n in (1, 0):
             cursor = pg.execute(RESET, prepare=True)
             assert cursor.pgresult.command_status == f'TRUNCATE TABLE {n}'.encode()
             assert cursor.description is None
     insert = 'INSERT INTO reset_rows VALUES (4), (5)'
     command(client, insert)
-    with mysql.connector.connect(**mysql_options) as my:
+    with probe.adapter(sample, 2, 0), mysql.connector.connect(**mysql_options) as my:
         with my.cursor(prepared=True) as cursor:
             for n in (2, 0):
                 cursor.execute(RESET)
                 assert cursor.rowcount == n and not cursor.with_rows
     command(client, insert)
-    console_reset(root, port, binary)
+    with probe.adapter(sample, 2, 0):
+        console_reset(root, port, binary)
     assert rows(client, query)[0] == []
 
     # A prepared handle freezes the object. Its first execution must see
@@ -242,8 +249,9 @@ def run(root, port, postgres, mysql_options, restart, catalog, faults, binary, b
         assert (b'1', b'') in pg.until(b'Z')
         execute = frame(b'B', b'\0reset\0' + bytes(6)) + frame(b'E', bytes(5)) + frame(b'S')
         command(client, 'INSERT INTO truncate VALUES (7)')
-        pg.sock.sendall(execute)
-        assert (b'C', b'TRUNCATE TABLE 1\0') in pg.until(b'Z')
+        with probe.adapter(sample, 1):
+            pg.sock.sendall(execute)
+            assert (b'C', b'TRUNCATE TABLE 1\0') in pg.until(b'Z')
         command(client, 'DROP TABLE truncate')
         command(client, 'CREATE TABLE truncate (id INT64 PRIMARY KEY)')
         command(client, 'INSERT INTO truncate VALUES (8)')
