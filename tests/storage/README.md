@@ -19,6 +19,7 @@ and recovery. Read the [storage reference](../../docs/handbook/reference/storage
 | Private Stream/KV capture publication, retained reads and cleanup across collection and replacement | [Exchange storage schedule](exchange_capture.py), [signed caller](../catalog/exchange_storage.zig); `just test::exchange-storage` |
 | Competing Table and Queue decisions, lost replies, paged history and account charges across restarts | [Schedule and WAL checks](tables/token_contention.py), [instrumented node](local/token_contention_node.zig), [signed caller](../catalog/tables/direct_token_contention.zig) · `just test::direct-table-service token-contention` |
 | Single-partition Table decision counts, including retries and rejections | [Signed and SQL checks](tables/token_decisions.py), [definition refusals and lost reply](tables/token_definitions.py), [stopped WAL decoder](local/table_decisions.zig) · `just test::direct-table-service token-decisions` |
+| Independent review of the pinned recovery captures | [Saved Table runs](#verify-saved-table-recovery-runs), [fast controls](tables/test_recovery_runs.py) |
 | Current token rights, final-slot races, account reservations and bounded recovery under pressure | [Installed schedules](tables/token_capacity.py), [evidence checks](tables/test_direct_table_service.py) · `just test::direct-table-service token-capacity` |
 | Interrupted Table writes, sync failures, damaged tails and token reconstruction before admission | [Disk checks](tables/append_interruption.py), [I/O barriers](local/append_interruption.zig) · `just test::direct-table-service append-interruption` |
 | Receipt recovery after checkpoint replacement, WAL trim, physical collection and reuse of a retired Table's name | [Signed service](tables/token_retention.py), [collector](local/direct_collection.zig) · `just test::direct-table-service token-retention` |
@@ -106,3 +107,26 @@ same file checks after the [test helper](local/installed_collection.zig)
 stages a block and segment in a stopped fixture. Component cases use controlled
 time and exact I/O stops. The installed case uses real time and normal automatic
 collection, with a shorter scheduler delay during traversal and sweep.
+
+## Verify saved Table recovery runs
+
+Use the [offline verifier](tables/recovery_runs.py) in a separate checkout
+with the Git object for `cc8817bccb5831254f79da4b1a797e35dbb060d0`. It reads
+the lane inventory and flake lock from that commit. For each successful
+`just ci clean --lane` run on the pin, keep the entire directory under
+`.cache/ci/clean/` containing `preparation.json`, `preparation/` and `runs/`.
+Pass the two directories in storage and SQL order from the repository root.
+
+```sh
+nix develop --command python3 -B tests/runner/launch.py \
+  tests/storage/tables/recovery_runs.py "$storage_capture" "$sql_capture"
+```
+
+The report identifies the verifier checkout separately from the tested
+source, contract definition, log digests and recorded binary identities.
+Exit zero requires both complete lanes, untruncated installed task logs and
+the [expected Table schedules](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#local-table-recovery-acceptance).
+Keep the original artifacts with the report. The verifier checks consistency
+within saved evidence. It cannot authenticate the archive, remeasure binaries,
+inspect a private WAL or establish the console, SDK or other milestone gates.
+The [fast tests](tables/test_recovery_runs.py) use synthetic captures.

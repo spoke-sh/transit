@@ -312,6 +312,16 @@
         ]
       },
       {
+        "id": "table-recovery-capture-controls",
+        "phase": "static",
+        "command": [
+          "python3",
+          "-B",
+          "tests/runner/launch.py",
+          "tests/storage/tables/test_recovery_runs.py"
+        ]
+      },
+      {
         "id": "fuze_sources",
         "phase": "static",
         "command": [

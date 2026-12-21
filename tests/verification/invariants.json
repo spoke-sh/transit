@@ -2402,6 +2402,8 @@
         "tests/storage/local/token_contention_node.zig",
         "tests/storage/local/table_decisions.zig",
         "tests/storage/tables/token_decisions.py",
+        "tests/storage/tables/recovery_runs.py",
+        "tests/storage/tables/test_recovery_runs.py",
         "tests/storage/tables/token_definitions.py",
         "tests/catalog/tables/direct_table_contract.py",
         "packages/zig/transit-catalog/src/fixtures/direct-commit-table-v1.json",
