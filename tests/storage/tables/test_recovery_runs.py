@@ -90,19 +90,32 @@ class RecoveryRuns(unittest.TestCase):
         self.assertEqual(report["cases"], ["installed-sql-table-decisions/False", "installed-sql-table-decisions/True"])
         self.assertEqual(report["sha256"]["002.log"], self.results[1]["diagnostics"]["artifact"]["sha256"])
 
-    def test_later_timeout_keeps_table_diagnostics_without_passing_the_lane(self):
-        failed = "test::later"
-        tasks = [*TASKS, failed]
-        inventory = dict(INVENTORY, lanes={LANE: tasks})
+    def fail_last_task(self):
         self.prep["completed"] = False
         self.prep["phases"][-1]["exit_code"] = 1
-        self.meta.update(completed=False, result_count=3, expected_tasks=tasks)
-        self.results.append(dict(stage(self.run, 3, b"timeout"), lane=LANE, task=failed,
-                                 command=["just", failed], exit_code=1))
+        self.meta["completed"] = False
+        self.results[-1]["exit_code"] = 1
         ci = self.root / "src/.cache/ci"
         ci.mkdir(parents=True)
         self.run.parent.rename(ci / "runs")
         self.run = ci / "runs" / self.run.name
+
+    def test_failed_session_cannot_contribute_cases_even_with_both_records(self):
+        self.fail_last_task()
+        report = self.verify()
+        self.assertFalse(report["completed"])
+        self.assertEqual(report["failed_task"], runs.SQL)
+        self.assertEqual(report["passed_tasks"], 1)
+        self.assertNotIn("cases", report)
+        self.assertNotIn("binaries", report)
+
+    def test_later_timeout_keeps_table_diagnostics_without_passing_the_lane(self):
+        failed = "test::later"
+        tasks = [*TASKS, failed]
+        inventory = dict(INVENTORY, lanes={LANE: tasks})
+        self.meta.update(result_count=3, expected_tasks=tasks)
+        self.results.append(dict(stage(self.run, 3, b"timeout"), lane=LANE, task=failed, command=["just", failed]))
+        self.fail_last_task()
         report = self.verify(inventory)
         self.assertFalse(report["completed"])
         self.assertEqual(report["failed_task"], failed)
