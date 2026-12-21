@@ -25,11 +25,22 @@ const State = struct {
     origins: []const R.Origin,
     configured_origins: []const R.Origin,
     pending: ?Retained,
+
+    fn checkpoint(self: *const State) Checkpoint {
+        return .{ .boot = self.boot, .generation = self.generation, .revision = self.revision, .position = self.position };
+    }
 };
+// The sole writer serializes publication under mutex. Each boot changes the
+// generation, and every reload (even a rejection) advances the history revision.
+// Between publications only the native observation floor can move.
+const Checkpoint = struct { boot: [16]u8, generation: u64, revision: u64, position: u64 };
 init: std.process.Init,
 deployment: Deployment,
 mutex: std.Io.Mutex = .init,
 failed: bool = false,
+// A replacement can see a rename whose directory sync never completed. Only
+// this live owner's successful save can establish durability for later reads.
+confirmed: ?Checkpoint = null,
 
 pub fn checkRetained(init: std.process.Init, path: []const u8, binding: C.Binding) !void {
     const manager: Self = .{ .init = init, .deployment = .{ .path = path, .binding = binding } };
@@ -79,10 +90,22 @@ fn read(self: Self, a: std.mem.Allocator) !State {
     return state;
 }
 fn save(self: *Self, a: std.mem.Allocator, state: State) !void {
+    self.confirmed = null;
     Files.jsonBounded(self.init.io, a, self.deployment.path, state, C.max_bytes) catch |err| {
         self.failed = true;
         return err;
     };
+    if (state.pending == null) self.confirmed = state.checkpoint();
+}
+fn observe(self: *Self, a: std.mem.Allocator, state: *State, position: u64, action: C.Action) !void {
+    if (position < state.position) return error.AuthorityRollback;
+    if (action == .settings and position == state.position) {
+        if (self.confirmed) |confirmed| {
+            if (std.meta.eql(confirmed, state.checkpoint())) return;
+        }
+    }
+    state.position = position;
+    try self.save(a, state.*);
 }
 fn history(self: Self, a: std.mem.Allocator) ![]const u8 {
     return std.fmt.allocPrint(a, "{s}/configuration-history", .{std.fs.path.dirname(self.deployment.path).?});
@@ -97,6 +120,7 @@ fn ordinalPath(self: Self, a: std.mem.Allocator, ordinal: u64) ![]const u8 {
 /// are completed before another operation can be accepted, including on restart.
 fn finish(self: *Self, a: std.mem.Allocator, state: *State) !void {
     const pending = state.pending orelse return;
+    self.confirmed = null;
     errdefer self.failed = true;
     try Files.jsonBounded(self.init.io, a, try self.operationPath(a, pending.request.operation), pending, C.max_bytes);
     try Files.json(self.init.io, a, try self.ordinalPath(a, pending.outcome.ordinal), pending.outcome);
@@ -119,22 +143,18 @@ pub fn execute(self: *Self, a: std.mem.Allocator, wire: *q.wire.Client, signed: 
     _ = try signed.validate(a, self.deployment.binding);
     var state = try self.read(a);
     try self.finish(a, &state);
-    var observed = try wire.call(q.protocol.Growth.Response, "/v1/query", signed.authority);
-    if (observed.position < state.position) return error.AuthorityRollback;
-    state.position = observed.position;
-    // Persist the observed authority floor even for reads. Storage cannot confer
-    // rights: every request still goes through a fresh native guard check.
-    try self.save(a, state);
     const request = signed.configuration;
+    // The checkpoint never conveys rights. Check the signed guard both before
+    // reading and before disclosure, even when neither requires a new write.
+    var observed = try wire.call(q.protocol.Growth.Response, "/v1/query", signed.authority);
+    try self.observe(a, &state, observed.position, request.action);
     const result: @FieldType(C.Response, "result") = switch (request.action) {
         .settings => |action| .{ .settings = try rows(a, state, action) },
         .reloads => |action| .{ .reloads = try self.outcomes(a, state, action) },
         .reload => .{ .reload = try self.apply(a, wire, &state, signed) },
     };
     observed = try wire.call(q.protocol.Growth.Response, "/v1/query", signed.authority);
-    if (observed.position < state.position) return error.AuthorityRollback;
-    state.position = observed.position;
-    try self.save(a, state);
+    try self.observe(a, &state, observed.position, request.action);
     return .{ .definition = q.protocol.Growth.current_definition, .binding = state.binding, .policy_revision = observed.body.authorization.revision, .result = result };
 }
 fn rows(a: std.mem.Allocator, state: State, action: @FieldType(C.Action, "settings")) !@FieldType(@FieldType(C.Response, "result"), "settings") {
