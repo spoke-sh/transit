@@ -9,6 +9,135 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Pinned Table recovery runs — 2026-12-21
+
+The [local recovery check](../../../tests/storage/README.md#verify-saved-table-recovery-runs)
+examined the [Table receipt](../../handbook/reference/tables.md) evidence
+for [Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0),
+selected by [SDK `0df844c0`](#installed-sdk-checks-for-table-recovery--2026-12-20).
+The tested definition was
+`b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7`
+and the flake lock SHA-256 was
+`f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3`.
+The [earlier formal and core results](#local-table-recovery-qualification--2026-12-20)
+remain separate. The [hosted logs](#installed-table-recovery-on-the-pr-test-merge--2026-12-20)
+come from another revision.
+
+**Storage and query.** `nix develop --command just ci clean --lane storage-query`
+used a persistent work root on local disk. The first 15 of 34 tasks passed.
+Growing Station wrote in 174.986 seconds within its 240-second deadline and
+passed recovery and resume. The direct Table task recorded all four owner
+races, eight interruptions, one retention history, six authorization and
+capacity cases and one signed decision history. The 11 decisions matched
+the original counts and duplicate-key rejection. Foreground Catalog appends
+and retry appends were both zero.
+
+Task 16, `query-transactional`, timed out at 180 seconds in scenario 4.
+Its worker reported successful steps, but the helper emitted no progress
+before timeout. The last completed job in that run is unknown. The final
+18 tasks did not run.
+
+**Isolated query diagnostic.** In a separate checkout of the pin,
+`nix develop --command just test::query-transactional` reused the failed
+run's server and Query host binaries. The helper printed elapsed times on
+standard error after each completed step. Inputs, assertions and deadlines
+stayed fixed. The first attempt stopped in scenario 1 with
+`AuthorityUnavailable`. A fresh installation passed the isolated task.
+
+| Scenario 4 observation | Seconds from start |
+| --- | ---: |
+| Jobs 401, 402 and 403 enqueued | 21.896, 40.472, 61.504 |
+| Terminal states observed, including one unique pin for the self-join | 130.205, 138.343, 164.592 |
+| All three replies verified | 168.439 |
+| Result rows verified for each job | 170.090, 172.180, 173.620 |
+| Revoked SELECT on the empty join source | 174.914 |
+| Result open and page both denied | 175.256, 175.463 |
+| Open succeeded after restoring SELECT | 176.237 |
+
+This trace leaves little margin under the helper deadline. It cannot
+identify the cause of the earlier timeout or complete the failed lane.
+
+**SQL interfaces.** Two `nix develop --command just ci clean --lane interfaces-sql`
+runs stopped with exit 143 during allocation checks and session startup.
+A missing Nix derivation also prevented one launch. After rebuilding the
+shell, the next clean run passed TLS, allocations and the wire gateway.
+The fourth task, `sql-sessions`, stopped at the [interactive SET check](../../../tests/interfaces/sql_sessions/native.py).
+Earlier in that installation native assistance had returned
+`query.statement_timeout` for `SET query.statement_t` in 838.875 ms. On the
+terminal path Tab reported completion unavailable and the expected text
+did not appear within ten seconds. The original private installation was
+retained. The Table decision task within `sql-sessions` and the last four
+lane tasks had no result from this run.
+
+**Isolated SQL checks.** In the second retained checkout,
+`just test::sql-sessions` passed interactive completion, then stopped before
+the decision checks because Nix could not recreate the SQL shell derivation.
+Re-evaluating the pinned shell with the evaluation cache disabled and
+repeating the task passed both parts. Ordinary and parameterized SQL each
+recovered 11 lost replies, settled one unrelated pending CREATE and
+recorded zero foreground Catalog, background Table settlement and retry
+appends. `just test::sql-transactions` also passed, including MySQL
+transaction status and attachment after gateway replacement. The private
+installation for the [prior uncertain MySQL start](#local-table-recovery-qualification--2026-12-20)
+was unavailable. Its outcome remains unknown.
+
+On a fresh installation a diagnostic copy of the [SQL proxy](../../../tests/interfaces/sql_sessions/faults.py)
+observed the first MySQL `START TRANSACTION` in the transaction fixture.
+The signed bind returned the exact original binding and a positive account
+operation ID. The outer operation and frozen child BEGIN identities
+differed. The subsequent call used the same outer key and the returned
+cut named that child. MySQL reported an active transaction and the update,
+private read, rollback and public read checks passed. The diagnostic used
+the retained binaries and logged comparisons without recording tokens.
+It did not replay or resolve the earlier start.
+
+**Independent check.** From clean verifier `cdd8c8cfab9b9d9a9f548410537b6c421ea9c1d4`,
+the [saved-run command](../../../tests/storage/README.md#verify-saved-table-recovery-runs)
+returned exit 1. It found 15 of 34 successful storage tasks and three
+of eight successful SQL tasks. The 20 direct records came from a completed
+task. The same case checker matched both SQL records in the isolated log.
+They cannot supply the missing records in the clean lane.
+
+**Console.** `nix develop .#ci-experience --command just test console-latency-gate`
+ran after the lanes with exclusive proof disk admission and synchronous
+durability. A separate Zig build was visible on the host. The budget,
+startup and five statement transcript digests matched the completed report.
+The gate failed 44 of 70 comparisons. The [previous local run](#local-table-recovery-qualification--2026-12-20)
+failed 49. These two observations do not establish a performance trend.
+
+| Observation | Previous local run | This run |
+| --- | ---: | ---: |
+| Fresh readiness, limit 6,660.726 ms | 23,664.656 ms | 12,115.172 ms |
+| Startup comparisons over budget | 4 | 2 |
+| Statement classes over budget | 9 | 9 |
+| Individual statements over budget | 35 | 33 |
+| Cycle PSS growth ratio, limit 1.15 | 1.1732 | 1.1441 |
+
+Warm Table reads took 19 ms against 37.8 ms. Reads requiring refresh
+took 291 ms against 99.6 ms and Table writes took 211 ms against 127.2 ms.
+No resource comparison failed. Both clean lanes and the latency gate remain
+open for [matching-definition qualification](../../roadmap/06-streams-queues-and-durable-runtime.md#matching-definition-qualification).
+
+| Local artifact | SHA-256 |
+| --- | --- |
+| Storage task results | `d2963575a822681a9c79e7560644bdcfd0a1b3afc38e91920140aa9218784231` |
+| Direct Table log | `38cddd4248cf10e67a85fba78ad1d663533dc2d57a7556b0af433e9238a07d61` |
+| Direct node | `5c5dd9b9c67e33809ceb93fd3db5e7a247ee606ef2aff26190a9b6ccddd903ab` |
+| Direct caller | `0468435cde8646bcaa953c799881a9c8bebdba4f65065a74a26cf150d75fafd5` |
+| Query timeout log | `1cd96ccee46f3e90eb7a4b915a4861532391e26d8acc5e50e5e897e8d910a7e6` |
+| Isolated query failure log | `766a941f1529aa634fc0c3f8b0cdb5217b265a3641e9fdd10168ed35794c9778` |
+| Isolated query repeat log | `84ea076a67371342d4e0b059f8080ad1b780b48c224a56f39a23c933b2c9e715` |
+| SQL task results | `35d6a5d854a1e6a959eeeb6958c05e1e8de32bf622981a53dd70e63f4be8d0c8` |
+| SQL session failure log | `5a5dff169cda03a096f6fd52334dafbc56037d4dd11575f2ec222992d0646333` |
+| Isolated SQL session repeat log | `1bc540e01980b45e5e5d9331e60d20717dffa177fac46a080efec5a14e4d926e` |
+| Isolated SQL node | `bb45acb72dd661acdf6eff5018ae36f42bdf50d2ccb61c59e8275d5189aaa9ce` |
+| Isolated SQL gateway | `94aa4c9d3398e94a25a2e099fd92c5a5c9937f4daecda73a62bd9ec1c3dfa0c1` |
+| Isolated transaction log | `b35980f5ab26f9d1c22ce4320b639518acff0e0898dc2ec532885ecbf8852955` |
+| Fresh transaction diagnostic log | `5dddf1e78c47008958208a9f7ad3c459f1d2ec984244a1add990567b04a4d871` |
+| Verifier report for the two failed lanes | `b7ecf74bf25853dc348e26f52a7c90c2a0a0240722f44b013c8f27bf6b2102bf` |
+| Console budgets | `d3fcbdc583e6e445d9c840aa7e51b91712597242aa28bc13e0b51d7fe8f3db67` |
+| Console report with all six transcript digests | `d65eff6e35279355abd288dccfc95f54a5564faffbcdf188fd12691f3d982ef3` |
+
 ## Table reset admission and disclosure — 2026-12-20
 
 [Transit #513](https://github.com/spoke-sh/transit/pull/513) merged as

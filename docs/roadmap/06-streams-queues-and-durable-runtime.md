@@ -24,13 +24,16 @@ can stage the public Station replacement now, with activation gated by
 [H](#h-qualify-one-final-revision-and-close-milestone-6) requires both,
 including the synchronous-durability latency targets and deployment proofs.
 
-**Planning review target:** 2026-12-21 (proposed).
+**Planning review target:** 2026-12-23 (proposed).
 
-Review the two lane results, console report and any unresolved original
-operation. Decide whether the pinned build can close G.1b or needs a fix
-and a new qualification run. Reassess the [seven remaining reviews](#delivered-units-and-remaining-effort)
-against available measurement time and M7's Document handoff. Publish a
-completion forecast or name the unresolved dependencies and next review date.
+The [December 21 review](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+keeps G.1b open. Both clean lanes stopped and the console missed 44 budgets.
+All 22 installed records matched across separate checks on the pin.
+The [seven remaining reviews](#delivered-units-and-remaining-effort) still
+depend on reproducible local measurements and M7's Document handoff.
+At the next review assess whether isolated runs reproduce the Query and
+completion failures, decide whether a new source pair is needed, and
+revisit the completion forecast.
 
 ## Design
 
@@ -1665,10 +1668,10 @@ explains how to recover after a lost reply.
   covered all 22 installed records on the PR test merge. On the exact pin,
   [local formal and core](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
   passed. The storage and SQL repeats and a passing console gate remain open.
-- [ ] **6. Publish the recovery guidance and decide closure.** Explain the
-  difference between a split binding and a terminal Table receipt in
-  [Tables](../handbook/reference/tables.md) and [caller recovery](../handbook/reference/callers.md).
-  Show what to save before submission, how to inspect an uncertain write with
+- [ ] **6. Decide closure.** [Tables](../handbook/reference/tables.md) explains
+  how to distinguish a split binding from a terminal Table receipt.
+  [Caller recovery](../handbook/reference/callers.md#recovering-a-table-write)
+  covers what to save before submission, how to inspect an uncertain write with
   current rights and when to resume with the original build. Record both
   revisions, the lock, artifact identities, commands, failures and scope in
   [qualification history](../history/qualification/verification.md). Link the
@@ -1684,36 +1687,32 @@ covers `formal` and `core`. The [four installed SDK lanes](../history/qualificat
 cover the matching consumer tree. Use the [hosted run](../history/qualification/verification.md#installed-table-recovery-on-the-pr-test-merge--2026-12-20)
 as a comparison only. It ran on a different commit.
 
-- [ ] **Verify the saved runs independently.** Add a read-only check beside
-  the [Table schedules](../../tests/storage/tables/token_decisions.py) that
-  runs outside the frozen checkout. Use [capture verification](../../tests/runner/capture.py)
-  for completion, exit codes and artifact hashes. Check `preparation.json`,
-  `meta.json` and `results.json` against the clean revision, lock digest and
-  [pinned task order](https://github.com/spoke-sh/transit/blob/cc8817bccb5831254f79da4b1a797e35dbb060d0/tests/runner/suite.json).
-  Read the full `direct-table-service` and `sql-sessions` logs and match each
-  [expected case](#local-table-recovery-acceptance) once by profile and
-  schedule. Report the verifier revision, tested binary hashes and any missing
-  or conflicting observations. Keep the verifier independent of the runtime.
-  Add [fast controls](../../tests/storage/tables/test_direct_table_service.py)
-  for a wrong source or definition, omitted log bytes, a duplicate replacing
-  a missing case, a changed count and an extra retry append.
+- [x] **Build an independent check for saved runs.** The [read-only verifier](../../tests/storage/README.md#verify-saved-table-recovery-runs)
+  checks preparation, artifact hashes, source, lock and task order against
+  the pin. It matches each [expected case](#local-table-recovery-acceptance)
+  by profile and schedule. [Fast controls](../../tests/storage/tables/test_recovery_runs.py)
+  cover conflicting identities, incomplete or damaged logs, duplicate and
+  missing schedules, changed counts and extra retry appends. A failed lane
+  can report completed Table cases but cannot pass.
 - [ ] **Complete storage and query execution.** Run
   `nix develop --command just ci clean --lane storage-query` from a clean
   checkout of the pin. Keep a persistent work root and an idle proof disk.
-  The [latest attempt](../history/qualification/verification.md#table-reset-admission-and-disclosure--2026-12-20)
-  timed out in [Query scenario 4](../../tests/query/execution/query_transactional.py).
-  Earlier attempts exceeded the Growing Station write deadline. If scenario 4
-  stalls, isolate `just test::query-transactional` with the same inputs. Identify the last
-  completed step for [jobs 401–403](../../tests/query/execution/query_transactional.zig)
-  across enqueue, terminal observation, replies, result reads and revocation.
-  Verify the self-join shares one pin and revoking access to the empty join
-  source denies both result opening and page reads.
-  Keep the original deadlines and require the full lane to finish.
-- [ ] **Resolve uncertain SQL starts.** Run
+  The [repeat](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+  passed Growing Station and the 20 direct records, then timed out again in
+  [Query scenario 4](../../tests/query/execution/query_transactional.py).
+  The isolated trace reached all three terminal observations and verified
+  the self-join pin, replies, rows and both revocation checks. Compare
+  enqueue and terminal timings for [jobs 401–403](../../tests/query/execution/query_transactional.zig)
+  on an idle disk. Keep the original deadlines and require the full lane to finish.
+- [ ] **Complete SQL sessions and transactions.** Run
   `nix develop --command just ci clean --lane interfaces-sql` separately.
-  Isolate [interactive SET completion](../../tests/interfaces/sql_sessions/native.py)
-  with `just test::sql-sessions` and the [MySQL transaction start](../../tests/interfaces/sql_sessions/transactions.py)
-  with `just test::sql-transactions`.
+  [Isolated sessions and transactions](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+  passed. In the clean run native assistance returned the setting, then
+  [interactive SET completion](../../tests/interfaces/sql_sessions/native.py)
+  reported unavailable. Trace the same request through terminal refresh,
+  native assistance and response delivery before changing the implementation.
+  The earlier [MySQL transaction start](../../tests/interfaces/sql_sessions/transactions.py)
+  remains unresolved without its original installation.
   For a lost start reply, preserve the [private installation and binaries](../../tests/interfaces/sql_wire/gateway.py).
   Correlate the outer account token and operation ID with the frozen
   [child BEGIN](../../contracts/DIRECT_TABLE_V1.md#durable-transaction-caller-commands).
@@ -1724,15 +1723,16 @@ as a comparison only. It ran on a different commit.
   work. Resume only the original accepted call and explicitly settle an open
   test transaction through its [recovered handle](../../contracts/SQL_SESSION_V1.md#table-transactions-and-recovery).
   Verify cleanup and release of its reservation. If the original identity
-  is unavailable, leave that attempt unresolved. Trace the signed bind in
-  the [test proxy](../../tests/interfaces/sql_sessions/faults.py) on a fresh
-  diagnostic installation. Never issue a fresh BEGIN to test the old one's fate.
+  is unavailable, leave that attempt unresolved. The [fresh diagnostic](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+  matched the signed bind to the child BEGIN on a separate installation.
+  Never issue a fresh BEGIN to test the old one's fate.
 - [ ] **Run the console gate alone.** After the lanes finish, run
   `nix develop .#ci-experience --command just test console-latency-gate`
   on the pin without competing builds, faults or benchmarks. Preserve the
   budget digest, startup transcript, five statement transcripts and report.
-  Compare startup, statement timings and memory growth with the
-  [prior 49 budget violations](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20).
+  The [repeat](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+  passed the memory growth budget but still missed two startup, nine
+  statement class and 33 individual statement budgets.
   Keep synchronous durability and all budgets fixed. G.3 owns the separate
   matched latency experiment.
 
