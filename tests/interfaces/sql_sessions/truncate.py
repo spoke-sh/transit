@@ -8,6 +8,7 @@ import psycopg
 
 from interfaces.sql_sessions.native import Client
 from interfaces.sql_sessions.transactions import command, rows
+from interfaces.sql_wire.faults import PostgreSQL, frame
 from runner.capture import provenance
 from runner.paths import ROOT
 
@@ -61,6 +62,7 @@ def run(root, port, postgres, mysql_options, restart, catalog, faults, binary):
     assert client.call(dict(status=dict(token=token)))['operation'] == original
     assert client.call(dict(status=dict(operation=original['identity'])))['operation'] == original
     assert client.execute(RESET, token)['operation'] == original
+    assert client.call(dict(cancel=dict(operation=original['identity'])))['operation'] == original
     client.call(dict(execute=dict(sql='DELETE FROM reset_rows', token=token)), error='SqlTokenConflict')
     query = 'SELECT id FROM reset_rows'
     assert rows(client, query)[0] == [[3]]
@@ -88,7 +90,35 @@ def run(root, port, postgres, mysql_options, restart, catalog, faults, binary):
     command(client, insert)
     console_reset(root, port, binary)
     assert rows(client, query)[0] == []
+
+    # A prepared handle freezes the object. Its first execution must see
+    # inserts made after prepare, but never a new object using the old name.
+    command(client, 'CREATE TABLE truncate (id INT64 PRIMARY KEY)')
+    handle = client.call(dict(prepare=dict(sql='TRUNCATE TABLE public.truncate')))['described']
+    assert handle['parameters'] == []
+    client.call(dict(execute=dict(statement=handle['statement'])), error='SqlAdmissionTokenRequired')
+    client.call(dict(execute=dict(statement=handle['statement'], token=list(os.urandom(16)))),
+                error='SqlTokenRequiresText')
+    client.call(dict(release=handle['statement']))
+    pg = PostgreSQL(postgres)
+    try:
+        pg.sock.sendall(frame(b'P', b'reset\0TRUNCATE TABLE public.truncate\0\0\0') + frame(b'S'))
+        assert (b'1', b'') in pg.until(b'Z')
+        execute = frame(b'B', b'\0reset\0' + bytes(6)) + frame(b'E', bytes(5)) + frame(b'S')
+        command(client, 'INSERT INTO truncate VALUES (7)')
+        pg.sock.sendall(execute)
+        assert (b'C', b'TRUNCATE TABLE 1\0') in pg.until(b'Z')
+        command(client, 'DROP TABLE truncate')
+        command(client, 'CREATE TABLE truncate (id INT64 PRIMARY KEY)')
+        command(client, 'INSERT INTO truncate VALUES (8)')
+        pg.sock.sendall(execute)
+        replies = pg.until(b'Z')
+        assert any(tag == b'E' and b'C42501\0' in payload for tag, payload in replies), replies
+        assert not any(tag == b'C' for tag, _ in replies)
+        assert rows(client, 'SELECT id FROM truncate')[0] == [[8]]
+    finally:
+        pg.close()
     client.close()
     print(json.dumps(dict(profile='installed_table_truncate', source=provenance(ROOT), lost_replies=1,
                           original_counts=[2, 2], retained_rows=[2, 0], recovered_rows=[[3]],
-                          postgres=True, mysql=True, console=True)), flush=True)
+                          postgres=True, mysql=True, console=True, stale_handle_rejected=True)), flush=True)
