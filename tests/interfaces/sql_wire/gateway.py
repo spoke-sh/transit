@@ -231,12 +231,16 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                             requester['url'] = session_faults.url
                             requester_path.write_text(json.dumps(requester))
                         source_processes[name] = [start(host, root/f'session-{name}-{role}.json') for role in ('source', 'requester', 'courier')]
-                def restart_sessions(peer=False, wire=True, session_lease_ms=None, transaction_limits=None, *, replacement=None):
+                def restart_sessions(peer=False, wire=True, session_lease_ms=None, transaction_limits=None, *, replacement=None, settings_url=None):
                     nonlocal server
                     server.kill()
                     server.wait(timeout=10)
                     call(ledger, 'fence')
                     configure(replacement)
+                    if settings_url is not None:
+                        configuration = json.loads((root/'sql-gateway.json').read_text())
+                        configuration['settings']['url'] = settings_url
+                        (root/'sql-gateway.json').write_text(json.dumps(configuration))
                     if transaction_limits is not None:
                         configuration = json.loads((root/'sql-gateway.json').read_text())
                         account = configuration['accounts'][0]

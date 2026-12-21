@@ -1,7 +1,7 @@
 """Independent HTTPS client for the native session and durable admission contract."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 import hashlib
 import hmac
 import http.client
@@ -200,6 +200,64 @@ def header_deadline(root, port):
     print('Native TLS: fragmented incomplete headers close within their original deadline.', flush=True)
 
 
+def settings_completion_faults(root, port, restart):
+    """Inject faults on the settings hop only after the direct TLS terminal proof."""
+    from interfaces.sql_sessions.faults import Faults
+    upstream = json.loads((root/'sql-gateway.json').read_text())['settings']['url']
+    with closing(Faults(upstream)) as proxy:
+        restart(wire=False, settings_url=proxy.url)
+        with closing(Client(root, port).open()) as client:
+            request = dict(assist=dict(text='SET query.statement_t', cursor=21))
+            for stage, code, expected in (
+                    ('page', 'HttpCapacity', 'AuthorityUnavailable'),
+                    ('continuation', 'ConfigurationSnapshotChanged', 'ConfigurationSnapshotChanged'),
+                    ('continuation', 'AccessDenied', 'AccessDenied')):
+                proxy.arm_settings(stage, code, after=True)
+                try:
+                    refused = client.call(request, error=expected)['err']
+                    assert refused['retry'] == 'never' and refused['operation'] is None, refused
+                finally:
+                    records = proxy.disarm_settings()
+                assert len(records) == 1 and records[0]['failed'], records
+            # Supply individually valid pages whose combined evidence is
+            # inconsistent, then a nonterminating cursor after the sole match.
+            for change in ('generation', 'policy', 'repeat'):
+                pages = 0
+                def alter(response, cursor):
+                    nonlocal pages
+                    pages += 1
+                    if cursor is None:
+                        return
+                    page = response['result']['settings']
+                    if change == 'generation':
+                        page['generation'] += 1
+                        page['next']['revision'] = page['generation']
+                        for row in page['rows']:
+                            row['generation'] = page['generation']
+                    elif change == 'policy':
+                        response['policy_revision'] += 1
+                    elif any(row['name'] == 'query.statement_timeout' for row in page['rows']):
+                        page['next'] = cursor
+                proxy.settings_page = alter
+                try:
+                    if change == 'repeat':
+                        limited = client.call(request)['assistance']
+                        assert pages == 128 and limited['coverage'] == 'limited', (pages, limited)
+                        assert [item['text'] for item in limited['items']] == ['query.statement_timeout']
+                    else:
+                        client.call(request, error='ConfigurationSnapshotChanged')
+                        assert pages == 2, (change, pages)
+                finally:
+                    proxy.settings_page = None
+            broad = client.call(dict(assist=dict(text='SHOW ', cursor=5)))['assistance']
+            assert broad['coverage'] == 'limited' and len(broad['items']) == 8, broad
+            # Only a new explicit request can establish a complete suggestion.
+            result = client.call(request)['assistance']
+            assert result['coverage'] == 'complete' and result['status'] == 'ready', result
+            assert [item['text'] for item in result['items']] == ['query.statement_timeout'], result
+    print('Native settings assistance: page failure, changed continuation and denial surfaced without retry.', flush=True)
+
+
 def run(root, port, postgres, restart, console, authorize, select_source, source_pin, sources=None, faults=None, service_pid=None, authorize_reads=None):
     header_deadline(root, port)
     first, second = Client(root, port).open(), Client(root, port).open()
@@ -232,6 +290,9 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
         assert result['profile'] == profile and result['status'] == 'ready', (text, result)
         assert expected in [item['text'] for item in result['items']], (text, result)
         assert result['coverage'] in ('complete', 'limited') and len(result['items']) <= 8
+        if text == 'SET query.statement_t':
+            assert result['coverage'] == 'complete' and len(result['items']) == 1, result
+            assert result['range'] == dict(start=4, end=cursor, quoted=False), result
     result = first.call(dict(assist=dict(text="SELECT 'private", cursor=15)))['assistance']
     assert result['status'] == 'inside_text' and not result['items'], result
     for text, cursor, start, end, expected in (
@@ -583,8 +644,16 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
         terminal.expect('transit> SELECT "value" FROM native_sessions', timeout=10)
         terminal.send('\x03')
         terminal.expect('transit> ')
+        from interfaces.cli.console_multiline import Screen, expect_draft
+        terminal.display = Screen()
+        terminal.display.feed(terminal.screen)
+        draft = 'transit> SET query.statement_t'
+        complete = 'transit> SET query.statement_timeout'
         terminal.send('SET query.statement_t\t')
-        terminal.expect('transit> SET query.statement_timeout', timeout=10)
+        expect_draft(terminal, [complete], (0, len(complete)))
+        assert b'\n> ' not in ANSI.sub(b'', terminal.screen), terminal.screen
+        terminal.send('\x1a')
+        expect_draft(terminal, [draft], (0, len(draft)))
     finally:
         terminal.close()
     print('Native console completion: CREATE advances to TABLE without a menu flash; partial words, undo, catalog and settings passed over TLS.', flush=True)
@@ -607,6 +676,7 @@ def run(root, port, postgres, restart, console, authorize, select_source, source
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(console_read, range(2)))
     if faults is not None:
+        settings_completion_faults(root, port, restart)
         restart(wire=False, session_lease_ms=1000)
         leased = Client(root, port).open()
         for _ in range(6):

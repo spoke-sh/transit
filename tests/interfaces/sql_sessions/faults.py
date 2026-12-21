@@ -50,6 +50,7 @@ class Faults:
         self.rejections = []
         self.settings_fault = None
         self.settings_records = []
+        self.settings_page = None
         self.lock = threading.Lock()
         owner = self
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -269,6 +270,10 @@ class Faults:
                 if lose_pin:
                     status, body = 409, b'{"err":"Conflict"}'
                     content_type = 'application/json'
+                if status == 200 and stage in ('page', 'continuation') and owner.settings_page is not None:
+                    page = json.loads(body)
+                    owner.settings_page(page, action['settings']['cursor'])
+                    body = json.dumps(page).encode()
                 if settings_failure is not None:
                     code = settings_failure['code']
                     status = {'HttpCapacity': 503, 'AccessDenied': 403, 'ConfigurationSnapshotChanged': 409}[code]
