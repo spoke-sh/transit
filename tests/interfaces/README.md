@@ -63,6 +63,9 @@ The [disk checks](../storage/README.md#collection-recovery) match each pending
 deletion to its allocation, check absence and verify FIFO cleanup. Reopen the
 server and compare native identity, signed Table reads, physical rows, original
 receipts and both history intervals. Release one segment pin and recheck the
-remaining readers under current privileges. Failed runs keep their private
-fixture directory under `/var/tmp`. This case measures neither default-cadence
+remaining readers under current privileges. The log identifies the executable,
+staging helper, driver and installed definition. If a pass fails, compare its
+last verified cut, phase and pending allocation with the separately observed
+FIFO cursor. Failed runs keep their private fixture directory under
+`/var/tmp`. This case measures neither default-cadence
 performance nor remote object storage.
