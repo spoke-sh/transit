@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from unittest import TestCase
 
 
 def run(binary):
@@ -176,17 +177,68 @@ def run(binary):
             table_rows(directory, 0, next_segment=3 if initialize == "compact-init" else 1)
             return [f"stage-sync-{i}" for i in range(1, count + 1)]
 
+        # The one-frame-per-file WAL recovers a complete synced frame even
+        # when publication of the new metadata was interrupted.
+        synced = ("accept-sync-1", "accept-sync-2", "accept-sync-3",
+                  "accept-publish", "accept-sync-4", "ack")
+        acceptance_points = ["before-accept", "accept-write", *synced]
+
+        def flush_state(accepted):
+            # The first insert, pin and later insert occupy LSNs 0, 1 and 2.
+            # A physical placement change adds no logical receipt.
+            first = dict(id=1, operation=1, kind="wal", position=0)
+            second = dict(id=2, operation=2, kind="wal", position=2)
+            if accepted:
+                first.update(kind="segment", position=1)
+            receipts = [dict(position=dict(partition=17, next_lsn=lsn), matched=1,
+                             affected=1, live_rows=rows) for lsn, rows in [(1, 1), (3, 2)]]
+            return dict(tail=3 + accepted, next_segment=1 + accepted, changed_lsn=3,
+                        history_floor=0, scanned=3 + accepted, receipts=receipts,
+                        pinned=1, pin_lsn=0, current=[second, first] if accepted else [first, second],
+                        pending=2 - accepted, complete=True, oldest=2 if accepted else 0)
+
+        def check_flush(observed, accepted):
+            expected = flush_state(accepted)
+            assert observed == expected, ("wrong flush coverage", observed, expected)
+
+        # The values alone cannot distinguish a later cut, duplicate acceptance
+        # or treating a staged segment as an accepted replacement.
+        check = TestCase()
+        later = flush_state(True)
+        later["current"][0].update(kind="segment", position=1)
+        later.update(pending=0, oldest=None)
+        duplicate = dict(flush_state(True), tail=5, next_segment=3, scanned=5)
+        staged = dict(flush_state(False), current=flush_state(True)["current"])
+        for invalid, accepted in [(later, True), (duplicate, True), (staged, False)]:
+            with check.assertRaisesRegex(AssertionError, "wrong flush coverage"):
+                check_flush(invalid, accepted)
+
+        flush_staging = staging_points("flush")
+        for point in [*flush_staging, *acceptance_points, "deny-accept"]:
+            directory = root / f"table-flush-{point}"
+            assert call(directory, "table-init") == {"tail": 3}
+            if point == "deny-accept":
+                assert call(directory, "table-flush", point) == dict(denied=True, tail=3)
+            else:
+                kill(directory, "table-flush", point)
+            # A recovered tail can lead the published frontier. Read the
+            # metadata before opening a new owner or issuing a retry.
+            published = point in ("accept-publish", "accept-sync-4", "ack")
+            wal = metadata(directory / "wal")
+            assert wal == dict(writer=1, policy=1, floor=0, frontier=3 + published, cleaned=0), (point, wal)
+            accepted = point in synced
+            check_flush(call(directory, "table-flush-inspect"), accepted)
+            for moved in (int(not accepted), 0):
+                assert call(directory, "table-flush") == dict(moved=moved, tail=4), point
+                check_flush(call(directory, "table-flush-inspect"), True)
+
         archive_staging = staging_points("archive")
-        archive_points = [*archive_staging,
-                          "before-accept", "accept-write", "accept-sync-1",
-                          "accept-sync-2", "accept-sync-3", "accept-publish",
-                          "accept-sync-4", "ack"]
+        archive_points = [*archive_staging, *acceptance_points]
         for point in archive_points:
             directory = root / f"table-archive-{point}"
             assert call(directory, "table-init") == {"tail": 3}
             kill(directory, "table-archive", point)
-            accepted = int(point in {"accept-sync-1", "accept-sync-2", "accept-sync-3",
-                                    "accept-publish", "accept-sync-4", "ack"})
+            accepted = int(point in synced)
             table_rows(directory, accepted)
             assert metadata(directory / "wal")["floor"] == 0
             assert call(directory, "table-archive-all") == {"archived": 3}
@@ -209,15 +261,12 @@ def run(binary):
         # Staging and WAL acceptance have separate fault selectors.
         # Keep the last two staging barriers before any acceptance frame exists.
         compact_staging = staging_points("compact", "compact-init")
-        compact_points = [*compact_staging, "before-accept", "accept-write",
-                          "accept-sync-1", "accept-sync-2", "accept-sync-3",
-                          "accept-publish", "accept-sync-4", "ack"]
+        compact_points = [*compact_staging, *acceptance_points]
         for point in compact_points:
             directory = root / f"table-compact-{point}"
             assert call(directory, "table-compact-init") == {"tail": 3}
             kill(directory, "table-compact", point)
-            accepted = int(point in {"accept-sync-1", "accept-sync-2", "accept-sync-3",
-                                    "accept-publish", "accept-sync-4", "ack"})
+            accepted = int(point in synced)
             expected = dict(archived=0, tail=3 + accepted, rows=2, pinned=1,
                             receipt=1, history=2, current=[1, 2], next_segment=3 + accepted)
             observed = call(directory, "table-compact-inspect")
@@ -228,15 +277,12 @@ def run(binary):
             assert call(directory, "table-compact") == dict(next_segment=4, rows=0)
             assert call(directory, "table-compact-inspect") == expected
         checkpoint_staging = staging_points("checkpoint")
-        checkpoint_points = [*checkpoint_staging, "before-accept",
-                             "accept-write", "accept-sync-1", "accept-sync-2",
-                             "accept-sync-3", "accept-publish", "accept-sync-4", "ack"]
+        checkpoint_points = [*checkpoint_staging, *acceptance_points]
         for point in checkpoint_points:
             directory = root / f"table-checkpoint-{point}"
             assert call(directory, "table-init") == {"tail": 3}
             kill(directory, "table-checkpoint", point)
-            accepted = int(point in {"accept-sync-1", "accept-sync-2", "accept-sync-3",
-                                    "accept-publish", "accept-sync-4", "ack"})
+            accepted = int(point in synced)
             expected = dict(archived=0, tail=3 + accepted, rows=2, pinned=1, receipt=1,
                             history=2, current=[1, 2], checkpoint=3 if accepted else 0,
                             replayed=1 if accepted else 3)
@@ -261,18 +307,15 @@ def run(binary):
                                 if 1 <= steps <= 3 else None),
                         completed=3 if steps == 4 else 0)
 
-        maintenance_points = ["before-accept", "accept-write", "accept-sync-1",
-                              "accept-sync-2", "accept-sync-3", "accept-publish",
-                              "accept-sync-4", "ack"]
         for stage in range(4):
-            for point in maintenance_points:
+            for point in acceptance_points:
                 directory = root / f"table-maintenance-{stage}-{point}"
                 assert call(directory, "table-compact-init") == {"tail": 3}
                 for step in range(stage):
                     assert call(directory, "table-maintenance") == dict(worked=True, tail=4 + step)
                 assert call(directory, "table-maintenance-inspect") == maintenance_state(stage)
                 kill(directory, "table-maintenance", point)
-                accepted = int(point not in {"before-accept", "accept-write"})
+                accepted = int(point in synced)
                 steps = stage + accepted
                 assert call(directory, "table-maintenance-inspect") == maintenance_state(steps)
                 while steps < 4:
@@ -294,14 +337,14 @@ def run(binary):
                         checkpoint=5 if steps >= 3 else 0)
 
         for stage in (0, 3):
-            for point in maintenance_points:
+            for point in acceptance_points:
                 directory = root / f"table-archive-maintenance-{stage}-{point}"
                 assert call(directory, "table-init") == {"tail": 3}
                 for step in range(stage):
                     assert call(directory, "table-archive-maintenance") == dict(worked=True, tail=4 + step)
                 assert call(directory, "table-archive-maintenance-inspect") == archive_state(stage)
                 kill(directory, "table-archive-maintenance", point)
-                steps = stage + int(point not in {"before-accept", "accept-write"})
+                steps = stage + int(point in synced)
                 assert call(directory, "table-archive-maintenance-inspect") == archive_state(steps)
                 while steps < 4:
                     steps += 1
@@ -311,10 +354,12 @@ def run(binary):
                 assert call(directory, "table-archive-maintenance-inspect") == archive_state(4)
                 assert metadata(directory / "wal")["floor"] == 0
     # Both small and multi-chunk object publication schedules are required.
-    assert schedules == 173 + len(archive_staging) + len(compact_staging) + len(checkpoint_staging), schedules
+    flush_stops = len(flush_staging) + len(acceptance_points)
+    assert schedules == 181 + len(flush_staging) + len(archive_staging) + len(compact_staging) + len(checkpoint_staging), schedules
     print(f"Local storage: {schedules} SIGKILL schedules preserve acknowledged WAL data, "
           "fences, resumable trim, complete object descriptors, exact immutable retries "
-          "and Table archival/compaction/checkpoints, including automatic targets and skip progress, "
+          f"and Table flush ({flush_stops} stops plus guard denial), archival, compaction and "
+          "checkpoints, including automatic targets and skip progress, "
           "with original receipts, snapshots and logical history.")
 
 
