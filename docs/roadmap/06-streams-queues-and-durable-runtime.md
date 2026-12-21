@@ -8,15 +8,13 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Complete the [G.1b acceptance matrix](#g1b-acceptance)
-on the [pinned Transit and SDK pair](#matching-definition-qualification).
-All four [installed SDK lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
-passed. Complete the clean storage and SQL lanes on the pinned Transit
-commit and resolve the [local console gate](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
-on that definition. In parallel, qualify
-[G.2](#g2-and-g3-complete-table-commands-and-measure-latency) with its
-own matching SDK pin. The [local reset checks](../history/qualification/verification.md#single-table-reset-on-local-disk--2026-12-20)
-cover both retained snapshots and recovery after reply loss.
+**Next delivery:** [Qualify Table recovery locally](#local-qualification-of-table-recovery)
+for G.1b. A caller that loses a write reply must recover the original counts
+or rejection even after another write to the same key. Verify all five
+[recovery groups](#g1b-acceptance) on the build selected by the installed SDKs.
+The clean storage and SQL lanes and the console regression gate remain open.
+The separate [G.2 reset build](#g2-and-g3-complete-table-commands-and-measure-latency)
+can continue qualification in parallel on its own definition.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -28,12 +26,11 @@ including the synchronous-durability latency targets and deployment proofs.
 
 **Planning review target:** 2026-12-21 (proposed).
 
-The earlier December 11 target preceded E6. Assess the
-[remaining reviews](#execution-checkpoints) against available capacity,
-the [decision counts](#table-decision-counts) and M7's integration
-forecast. A completion date depends on recovery feasibility, the Document
-handoff and measurement capacity.
-If these remain unresolved, record the blockers and next review date.
+Review the two lane results, console report and any unresolved original
+operation. Decide whether the pinned build can close G.1b or needs a fix
+and a new qualification run. Reassess the [seven remaining reviews](#delivered-units-and-remaining-effort)
+against available measurement time and M7's Document handoff. Publish a
+completion forecast or name the unresolved dependencies and next review date.
 
 ## Design
 
@@ -1179,8 +1176,8 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510) and [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) merged | Complete the [local recovery matrix](#matching-definition-qualification) on the source selected by the installed SDKs |
-| G.2 — `TRUNCATE TABLE` | G.1 fixes receipt and retention semantics | Four callers report exact counts. An original-token retry leaves a later insert intact |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510) and [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) merged | [Verify the local runs](#local-qualification-of-table-recovery) against the pinned inventory and decide closure |
+| G.2 — `TRUNCATE TABLE` | [Reset implementation](https://github.com/spoke-sh/transit/pull/513) and [installed races](https://github.com/spoke-sh/transit/pull/514) merged | Qualify the four callers, retention, crash recovery and matching SDKs on one reset candidate |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
 | F.2 — remaining consumers | F.1 fixes the shared caller contract | Installed SDKs, examples, launchers and read-only Board paths exercise the staged replacement. Track Document consumers through F.3 |
@@ -1678,9 +1675,73 @@ explains how to recover after a lost reply.
   SDK evidence. Close G.1b and [account-wide decision recovery](#completion-evidence)
   only when the pair passes. A missing, skipped or failed check leaves them open.
 
-G.2 proceeds in parallel on a separate definition. G.1b remains open on its original pair. G.3 latency,
-Station replacement, deployment qualification and release publication remain
-outside this slice.
+##### Local qualification of Table recovery
+
+For [steps 5 and 6](#matching-definition-qualification), keep Transit `cc8817bcc` and
+[SDK `0df844c0`](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/flake.lock)
+fixed. The [local record](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
+covers `formal` and `core`. The [four installed SDK lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
+cover the matching consumer tree. Use the [hosted run](../history/qualification/verification.md#installed-table-recovery-on-the-pr-test-merge--2026-12-20)
+as a comparison only. It ran on a different commit.
+
+- [ ] **Verify the saved runs independently.** Add a read-only check beside
+  the [Table schedules](../../tests/storage/tables/token_decisions.py) that
+  runs outside the frozen checkout. Use [capture verification](../../tests/runner/capture.py)
+  for completion, exit codes and artifact hashes. Check `preparation.json`,
+  `meta.json` and `results.json` against the clean revision, lock digest and
+  [pinned task order](https://github.com/spoke-sh/transit/blob/cc8817bccb5831254f79da4b1a797e35dbb060d0/tests/runner/suite.json).
+  Read the full `direct-table-service` and `sql-sessions` logs and match each
+  [expected case](#local-table-recovery-acceptance) once by profile and
+  schedule. Report the verifier revision, tested binary hashes and any missing
+  or conflicting observations. Keep the verifier independent of the runtime.
+  Add [fast controls](../../tests/storage/tables/test_direct_table_service.py)
+  for a wrong source or definition, omitted log bytes, a duplicate replacing
+  a missing case, a changed count and an extra retry append.
+- [ ] **Complete storage and query execution.** Run
+  `nix develop --command just ci clean --lane storage-query` from a clean
+  checkout of the pin. Keep a persistent work root and an idle proof disk.
+  The [latest attempt](../history/qualification/verification.md#table-reset-admission-and-disclosure--2026-12-20)
+  timed out in [Query scenario 4](../../tests/query/execution/query_transactional.py).
+  Earlier attempts exceeded the Growing Station write deadline. If scenario 4
+  stalls, isolate `just test::query-transactional` with the same inputs. Identify the last
+  completed step for [jobs 401–403](../../tests/query/execution/query_transactional.zig)
+  across enqueue, terminal observation, replies, result reads and revocation.
+  Verify the self-join shares one pin and revoking access to the empty join
+  source denies both result opening and page reads.
+  Keep the original deadlines and require the full lane to finish.
+- [ ] **Resolve uncertain SQL starts.** Run
+  `nix develop --command just ci clean --lane interfaces-sql` separately.
+  Isolate [interactive SET completion](../../tests/interfaces/sql_sessions/native.py)
+  with `just test::sql-sessions` and the [MySQL transaction start](../../tests/interfaces/sql_sessions/transactions.py)
+  with `just test::sql-transactions`.
+  For a lost start reply, preserve the [private installation and binaries](../../tests/interfaces/sql_wire/gateway.py).
+  Correlate the outer account token and operation ID with the frozen
+  [child BEGIN](../../contracts/DIRECT_TABLE_V1.md#durable-transaction-caller-commands).
+  If the WAL requires recovery, stop the writers, preserve the files and
+  [reopen with the matching build](../../contracts/TRANSIT_STORAGE_V1.md#local-wal-persistence)
+  before trusting the frontier. Under current rights compare native status
+  with the original cut or typed refusal. Status cannot advance or attach
+  work. Resume only the original accepted call and explicitly settle an open
+  test transaction through its [recovered handle](../../contracts/SQL_SESSION_V1.md#table-transactions-and-recovery).
+  Verify cleanup and release of its reservation. If the original identity
+  is unavailable, leave that attempt unresolved. Trace the signed bind in
+  the [test proxy](../../tests/interfaces/sql_sessions/faults.py) on a fresh
+  diagnostic installation. Never issue a fresh BEGIN to test the old one's fate.
+- [ ] **Run the console gate alone.** After the lanes finish, run
+  `nix develop .#ci-experience --command just test console-latency-gate`
+  on the pin without competing builds, faults or benchmarks. Preserve the
+  budget digest, startup transcript, five statement transcripts and report.
+  Compare startup, statement timings and memory growth with the
+  [prior 49 budget violations](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20).
+  Keep synchronous durability and all budgets fixed. G.3 owns the separate
+  matched latency experiment.
+
+For a recurring failure, capture the first divergent observation and add
+a regression test with the owning fixture. Keep diagnostic changes off the
+pinned checkout. Preserve the failed result. A fix to the tested build
+requires a new matching source pair and fresh affected evidence under the
+[qualification procedure](#matching-definition-qualification). A G.2 run
+cannot fill a gap in G.1b.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -1722,11 +1783,18 @@ outside this slice.
      The [installed qualification](../history/qualification/verification.md#table-reset-admission-and-disclosure--2026-12-20)
      matched 13 charged SQL decisions to the Table logs, including three stale
      rejections. Denial before publication left the account and Table unchanged.
-   - [ ] **Consumers and evidence.** Compare native, console, PostgreSQL and
-     MySQL completions, including zero counts. Regenerate the affected
-     schemas and fixtures, reject incompatible saved inputs, pin the new
-     candidate in the SDK repository and record results for the matching
-     sources before closing G.2.
+   - [ ] **Consumers and evidence.** [SDK #7](https://github.com/spoke-sh/transit-sdks/pull/7)
+     pins Transit `3aa8d583c`. The [four-caller and SDK checks](../history/qualification/verification.md#table-reset-admission-and-disclosure--2026-12-20)
+     span several revisions. Select a clean reset candidate including the
+     corrected Station signing fixture and [installed reset proof](../../tests/interfaces/sql_sessions/README.md).
+     Align the SDK lock with it, verify regenerated schemas and fixtures,
+     reject incompatible saved inputs and repeat the installed SDK checks.
+     Reconcile the later PostgreSQL BEGIN failure
+     separately from the successful Queue lease controls. Repeat the
+     [interruption and retention schedules](../history/qualification/verification.md#single-table-reset-on-local-disk--2026-12-20)
+     and verify populated and empty counts through all four callers, 13 charged
+     SQL decisions, three stale rejections and both DELETE revocation points.
+     Record the clean lane and console results for that pair before closure.
 
 - [ ] **Read-after-write refinement and matched `19 ms` / `10–20 ms` latency qualification (`G.3`):**
    Eliminate remaining redundant cohosted control/cut overhead while preserving
@@ -2336,6 +2404,29 @@ checks to use that revision.
   Report physical syncs and immutable publications separately. Repeat the
   publication negative controls for every changed barrier. Record latency
   separately for [G.3](#g2-and-g3-complete-table-commands-and-measure-latency).
+
+#### Local Table recovery acceptance
+
+- [ ] Verify all 34 storage and query tasks and eight SQL tasks on the pin.
+  Require the 20 direct records and two SQL records below, alongside the
+  [five groups' full assertions](#g1b-acceptance). A total count alone
+  cannot establish coverage.
+
+  | Installed schedule | Required records |
+  | --- | --- |
+  | Contention | One each for `aq`, `qa`, `ab` and `ba`, with one winner and no retry append |
+  | Append interruption | One each for `before`, `partial`, `written`, `synced`, `temporary`, `replaced`, `returned` and `fail_sync`. Only the first two find no decision before retry |
+  | Retention | One history through collection and name reuse, with the original receipt and all 65 inventory entries |
+  | Authorization and capacity | One each for `memory`, `account`, `connect`, `table`, `aq` and `qa` |
+  | Decision counts | Signed direct, ordinary SQL and parameterized SQL each match the [11 expected outcomes](https://github.com/spoke-sh/transit/blob/cc8817bccb5831254f79da4b1a797e35dbb060d0/tests/storage/tables/token_decisions.py). Each SQL run loses 11 replies and settles one unrelated pending CREATE |
+
+- [ ] Verify all 70 console comparisons pass. Reconcile the remaining
+  [required checks](#validation-required-for-review-and-implementation)
+  with the source pair and publish the commands, artifact digests, failures
+  and limits in [qualification history](../history/qualification/verification.md).
+  Close G.1b and [account-wide decision recovery](#completion-evidence)
+  together only after every required result is present and passing. Keep
+  G.2, G.3, Station replacement and final deployment qualification separate.
 
 ### Batch 9 — qualify one revision and promote supported behavior
 
