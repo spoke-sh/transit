@@ -272,7 +272,7 @@ pub fn step(allocator: std.mem.Allocator, turn: *Turn, request: Request) !Write.
             break :blk switch (request.plan.action) {
                 .update => |assignments| .{ .update = .{ .identity = row.identity, .cells = try schema.schema.update(row.cells, assignments, &cells) } },
                 .delete => .{ .delete = row.identity },
-                .insert => unreachable,
+                .insert, .truncate => unreachable,
             };
         },
     };
