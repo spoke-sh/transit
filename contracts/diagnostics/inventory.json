@@ -9343,7 +9343,7 @@
         "TableBatchTooLarge": 1,
         "TableDefinitionChanged": 1,
         "TablePayloadTooLarge": 1,
-        "UnsupportedTransactionStatement": 1
+        "UnsupportedStatement": 1
       },
       "outcomes": {
         "Work": [

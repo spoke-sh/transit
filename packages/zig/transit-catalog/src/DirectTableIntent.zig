@@ -107,7 +107,7 @@ pub fn create(allocator: std.mem.Allocator, connection: w.Connection, work: Work
 pub fn fromDml(allocator: std.mem.Allocator, connection: w.Connection, metadata: w.Definition, operation_id: u64, plan: c.fuze.TableDml.Plan, ingestion: c.storage.TablePartition.Ingestion) !Self {
     const f = c.fuze;
     try plan.validate();
-    if (plan.action == .truncate and metadata.workspace != null) return error.UnsupportedTransactionStatement;
+    if (plan.action == .truncate and metadata.workspace != null) return error.UnsupportedStatement;
     const prepared = try c.DirectTableBinding.init(connection, metadata);
     if (!std.mem.eql(u8, plan.name, metadata.name.slice()) or !std.mem.eql(u8, &try plan.schema.fingerprint(), &metadata.interpretation.schema_fingerprint)) return error.TableDefinitionChanged;
     const original: d.Binding = .{
