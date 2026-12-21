@@ -282,6 +282,16 @@
         ]
       },
       {
+        "id": "sql-reset-decision-controls",
+        "phase": "static",
+        "command": [
+          "python3",
+          "-B",
+          "tests/runner/launch.py",
+          "tests/interfaces/sql_sessions/test_reset_decisions.py"
+        ]
+      },
+      {
         "id": "direct-service-cleanup-controls",
         "phase": "static",
         "command": [
