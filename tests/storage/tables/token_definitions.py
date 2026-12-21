@@ -12,7 +12,7 @@ from interfaces.http.serving import Key, compact
 from storage.tables.token_contention import events, frames
 
 
-RETIRED = "cd12a1e21afce782c2926a900dfe473fe96bcee962a98cb8670d06dfbed3aa89"
+RETIRED = "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
 
 
 def sign(request, signer):
