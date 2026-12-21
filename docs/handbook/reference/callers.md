@@ -127,13 +127,20 @@ execution mode. A prepared handle expires with its session.
 `client_token.lookup` with the original key or SQL `status` with the token.
 Save the account operation ID when available and check that lookup by ID
 agrees. A denial leaves the outcome unknown. Restore access before inspecting
-again. Absence can race acceptance, so any retry must use the original
-request and token. Changing the token can apply a second write.
+again. If the owner reports an uncertain append, allow it to recover before
+relying on an absence answer. Absence can still race an in-flight acceptance.
+Any retry must use the original request and token. Changing the token can
+apply a second write.
 
 **On recovery**, distinguish [acceptance from a terminal Table result](tables.md).
 For example, a repeated delete may report one changed row after another writer
 has reinserted the key. The count belongs to the first delete. The new row
-survives. SQL status observes work without advancing it.
+survives. SQL `status` observes work without advancing it. For an accepted
+Table operation in `ready`, use `resume` with the original operation identity
+to request progress on the published intent. For `terminal`, read the
+recorded counts or rejection. If you lost the token and ID, page the account's
+`operations` history and identify the operation explicitly. Similar SQL text
+alone cannot establish which write you sent.
 
 The same rule applies to [TRUNCATE TABLE](tables.md#clearing-a-table).
 A recovered native `truncate` command returns the original removed-row
