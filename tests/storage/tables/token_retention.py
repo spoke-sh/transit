@@ -218,7 +218,6 @@ def exercise(node, caller, url, proxy, profile, root, fault, reopen):
     call("retain-pin")
     second = archive(root, definition, reopen)
     assert first["recovery"]["next_lsn"] < decision <= second["recovery"]["next_lsn"]
-    sweeps = [collect(root, reopen, definition)]
     verify("maintained")
     predecessor = table_roots(root, definition)[2]
     call("retain-truncate")
@@ -228,7 +227,10 @@ def exercise(node, caller, url, proxy, profile, root, fault, reopen):
     call("retain-pin-reset")
     third = archive(root, definition, reopen)
     assert third["recovery"]["next_lsn"] > reset["next_lsn"]
-    sweeps.append(collect(root, reopen, definition))
+    # Protect both sides of the reset in the same live-Table sweep. The
+    # second sweep below checks both pins again after the name is reused.
+    verify("cleared")
+    sweeps = [collect(root, reopen, definition)]
     verify("cleared")
     for action, stage in (("rename", "renamed"), ("drop", "dropped"), ("reuse", "reused")):
         call("retain-" + action)
