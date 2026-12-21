@@ -50,6 +50,7 @@ class RecoveryRuns(unittest.TestCase):
         self.root = Path(tmp.name)
         self.run = self.root / "runs" / (LANE + "-example")
         self.run.mkdir(parents=True)
+        (self.run.parent / "zig-dependencies-example").mkdir()
         prep = self.root / "preparation"
         prep.mkdir()
         shell = ["nix", "develop", ".#default", "--option", "eval-cache", "false", "--command"]
@@ -75,18 +76,44 @@ class RecoveryRuns(unittest.TestCase):
         content += b"".join(json.dumps(row).encode() + b"\n" for row in self.rows)
         self.results[1].update(stage(self.run, 2, content))
 
-    def verify(self):
+    def verify(self, inventory=INVENTORY):
         capture.write_json(self.root / "preparation.json", self.prep)
         capture.write_json(self.run / "meta.json", self.meta)
         capture.write_json(self.run / "results.json", self.results)
-        return runs.verify_lane(self.root, LANE, INVENTORY, LOCK)
+        return runs.inspect_lane(self.root, LANE, inventory, LOCK)
 
     def test_complete(self):
         report = self.verify()
-        self.assertEqual(report["tasks"], 2)
+        self.assertTrue(report["completed"])
+        self.assertEqual(report["passed_tasks"], 2)
         self.assertEqual(report["binaries"][1], self.rows[0]["gateway"])
         self.assertEqual(report["cases"], ["installed-sql-table-decisions/False", "installed-sql-table-decisions/True"])
         self.assertEqual(report["sha256"]["002.log"], self.results[1]["diagnostics"]["artifact"]["sha256"])
+
+    def test_later_timeout_keeps_table_diagnostics_without_passing_the_lane(self):
+        failed = "test::later"
+        tasks = [*TASKS, failed]
+        inventory = dict(INVENTORY, lanes={LANE: tasks})
+        self.prep["completed"] = False
+        self.prep["phases"][-1]["exit_code"] = 1
+        self.meta.update(completed=False, result_count=3, expected_tasks=tasks)
+        self.results.append(dict(stage(self.run, 3, b"timeout"), lane=LANE, task=failed,
+                                 command=["just", failed], exit_code=1))
+        ci = self.root / "src/.cache/ci"
+        ci.mkdir(parents=True)
+        self.run.parent.rename(ci / "runs")
+        self.run = ci / "runs" / self.run.name
+        report = self.verify(inventory)
+        self.assertFalse(report["completed"])
+        self.assertEqual(report["failed_task"], failed)
+        self.assertEqual(report["passed_tasks"], 2)
+        self.assertEqual(len(report["cases"]), 2)
+        (self.run / "003.log").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            self.verify(inventory)
+        self.results[-1]["exit_code"] = 0
+        with self.assertRaisesRegex(ValueError, "failed task"):
+            self.verify(inventory)
 
     def test_capture_identity_and_preparation(self):
         for record, field, value, reason in [
@@ -118,6 +145,11 @@ class RecoveryRuns(unittest.TestCase):
         self.meta["expected_tasks"] = TASKS[::-1]
         self.results.reverse()
         with self.assertRaisesRegex(ValueError, "inventory"):
+            self.verify()
+
+    def test_two_attempts_cannot_supply_one_lane(self):
+        (self.run.parent / (LANE + "-second")).mkdir()
+        with self.assertRaisesRegex(ValueError, "exactly one"):
             self.verify()
 
     def test_ambiguous_fields(self):

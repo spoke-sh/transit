@@ -46,7 +46,8 @@ def check_source(source, lock):
 def check_preparation(root, lane, environment, lock):
     preparation = read_record(root / "preparation.json")
     check_source(preparation, lock)
-    require(preparation["completed"] is True and preparation["selection"] == lane and
+    complete = preparation["completed"]
+    require(type(complete) is bool and preparation["selection"] == lane and
             preparation["shell"] == environment["shell"], "incomplete or mismatched preparation")
     phases = preparation["phases"]
     steps = ["clone", "checkout", "shell", *["dependencies"] * len(environment["prepare"]), "checks"]
@@ -61,38 +62,64 @@ def check_preparation(root, lane, environment, lock):
         require(args[:len(shell) + 1] == [*shell, "env"] and args[len(shell) + 1].startswith("TMPDIR=") and
                 args[len(shell) + 2:] == command, "wrong preparation command")
     for index, phase in enumerate(phases, 1):
-        require(phase["completed"] is True and phase["exit_code"] == 0, "failed preparation phase")
+        success = phase["phase"] != "checks" or complete
+        require(phase["completed"] is True and type(phase["exit_code"]) is int and
+                (phase["exit_code"] == 0) == success, "failed preparation phase or conflicting status")
         name = f"{index:03}.log"
         require(phase["log"] == name and phase["diagnostics"]["artifact"] ==
                 capture.identity(root / "preparation" / name), "damaged preparation log")
+    return complete
 
 
-def installed_log(root, lane, inventory, lock):
-    check_preparation(root, lane, inventory["environments"][lane], lock)
-    runs = list((root / "runs").iterdir())
-    require(len(runs) == 1 and runs[0].name.startswith(lane + "-"), f"expected exactly one {lane} capture")
+def inspect_lane(root, lane, inventory, lock):
+    require(__debug__, "verification requires Python assertions")
+    complete = check_preparation(root, lane, inventory["environments"][lane], lock)
+    # ci_clean copies successful runs out of the checkout. A stopped run
+    # remains in place and can only supply diagnostics about its prefix.
+    ci = root if complete else root / "src/.cache/ci"
+    # Dependency preparation has its own sibling directory under runs/.
+    runs = list((ci / "runs").glob(lane + "-*"))
+    require(len(runs) == 1, f"expected exactly one {lane} capture")
     run = runs[0]
     meta = read_record(run / "meta.json")
     check_source(meta, lock)
-    require(meta["completed"] is True and meta["tier"] == lane and meta["selection"] is None and
-            meta["run_directory"] == str(run.relative_to(root)), "incomplete, wrong or scoped lane")
+    require(meta["completed"] is complete and meta["active_task"] is None and meta["tier"] == lane and
+            meta["selection"] is None and meta["run_directory"] == str(run.relative_to(ci)),
+            "incomplete, wrong or scoped lane")
     tasks = inventory["lanes"][lane]
     require(meta["expected_tasks"] == tasks, "wrong task inventory")
     # capture.verify also handles check-module reports. Only accept its CI path here.
     require(not (run / "report.json").exists(), "unexpected check report in lane")
-    capture.verify(run)
     results = read_record(run / "results.json")
-    for index, (task, row) in enumerate(zip(tasks, results, strict=True), 1):
+    if complete:
+        capture.verify(run)
+    else:
+        require(0 < len(results) == meta["result_count"] <= len(tasks) and
+                results[-1]["exit_code"] != 0 and all(r["exit_code"] == 0 for r in results[:-1]),
+                "expected an executed prefix ending in one failed task")
+    files = [root / "preparation.json", run / "meta.json", run / "results.json"]
+    passed = len(results) if complete else len(results) - 1
+    report = {"completed": complete, "expected_tasks": len(tasks), "passed_tasks": passed}
+    for index, row in enumerate(results, 1):
+        task = tasks[index - 1]
         require(row["completed"] is True and row["lane"] == lane and row["command"] == ["just", task] and
+                row["task"] == task and type(row["exit_code"]) is int and
                 row["log"] == row["diagnostics"]["artifact"]["path"] == f"{index:03}.log",
                 f"wrong task or log for {task}")
-    result = results[tasks.index(TASKS[lane])]
-    log = result["diagnostics"]
-    require(log["omitted_bytes"] == 0 and log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
-            f"incomplete {TASKS[lane]} log")
-    hashes = {path.name: capture.identity(path)["sha256"] for path in
-              (root / "preparation.json", run / "meta.json", run / "results.json", run / result["log"])}
-    return run / result["log"], hashes
+        log = row["diagnostics"]
+        path = run / row["log"]
+        if not complete:
+            require(capture.identity(path) == log["artifact"], f"damaged {task} log")
+        if row["exit_code"] != 0:
+            report.update(failed_task=task, exit_code=row["exit_code"])
+            files.append(path)
+        elif task == TASKS[lane]:
+            require(log["omitted_bytes"] == 0 and log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
+                    f"incomplete {task} log")
+            report.update(check_cases(path, task, lock))
+            files.append(path)
+    report["sha256"] = {path.name: capture.identity(path)["sha256"] for path in files}
+    return report
 
 
 def check_decisions(row, sql):
@@ -278,13 +305,6 @@ def check_cases(path, task, lock):
     return {"binaries": binaries, "cases": observed}
 
 
-def verify_lane(root, lane, inventory, lock):
-    require(__debug__, "verification requires Python assertions")
-    path, hashes = installed_log(root, lane, inventory, lock)
-    return {"tasks": len(inventory["lanes"][lane]), "sha256": hashes,
-            **check_cases(path, TASKS[lane], lock)}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("storage", type=Path, help="saved clean storage-query directory")
@@ -298,7 +318,10 @@ def main():
     report["flake_lock_sha256"] = lock
     for lane, root in (("storage-query", args.storage), ("interfaces-sql", args.sql)):
         try:
-            report["lanes"][lane] = verify_lane(root, lane, inventory, lock)
+            result = inspect_lane(root, lane, inventory, lock)
+            report["lanes"][lane] = result
+            if not result["completed"]:
+                report["errors"][lane] = f"{result['failed_task']} failed with exit {result['exit_code']}"
         except AssertionError:
             report["errors"][lane] = "incomplete, failed or damaged CI capture"
         except (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError) as error:

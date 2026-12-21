@@ -116,6 +116,10 @@ the lane inventory and flake lock from that commit. For each successful
 `just ci clean --lane` run on the pin, keep the entire directory under
 `.cache/ci/clean/` containing `preparation.json`, `preparation/` and `runs/`.
 Pass the two directories in storage and SQL order from the repository root.
+For a failed task, supply the retained work directory containing
+`preparation.json` and `src/.cache/ci/`. The report names the first failed
+task and checks the records of an earlier successful Table task if present.
+This diagnostic always exits nonzero.
 
 ```sh
 nix develop --command python3 -B tests/runner/launch.py \
