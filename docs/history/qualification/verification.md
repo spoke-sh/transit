@@ -103,8 +103,12 @@ record were still pending. Neither failure established rejection. The original
 requests were not resubmitted. A fresh installation of `3aa8d583c` ran
 `just test::sql-transactions` under exclusive local proof disk admission.
 Both BEGIN calls completed, the expired receipt was rejected and expiry
-before commit aborted the transaction. This separate run neither recovers
-the earlier calls nor establishes the cause of their failure.
+before commit aborted the transaction. The suite then failed during a later
+PostgreSQL BEGIN. The node again reported a cancelled append and required
+WAL recovery. The offline reader decoded 826 Catalog frames. The final
+transaction call had a non-pending record, which alone does not establish
+its result. The local suite failed. No original request was replayed and
+the cause remains unresolved.
 
 **Limits.** The [hosted latency gate](https://github.com/spoke-sh/transit/actions/runs/50712798458/job/156487258661)
 passed on the Transit test merge. On `3aa8d583c` the local pinned
