@@ -1,6 +1,7 @@
 """Installed automatic collection across owner loss with retained Table history."""
 from contextlib import contextmanager
 import ctypes
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -77,6 +78,7 @@ class Pass:
         self.target = None
         self.progress = (0, 0)
         self.intent = False
+        self.pending = None
         self.phase = None
         self.started = time.monotonic()
         self.item.verify(self.root)
@@ -115,13 +117,26 @@ class Pass:
         if rank != self.progress[0]:
             assert rank == self.progress[0] + 1, 'Missed collection phase'
             print(f'{self.item.owner} {phase} after {time.monotonic() - self.started:.2f}s', flush=True)
-        self.phase, self.progress = phase, (rank, position)
         pending = state['pending']
         if pending and pending['cursor'] == self.cursor:
             assert pending['allocation'] == self.item.allocation, 'Wrong pending deletion'
             self.intent = True
         if phase == 'complete':
             assert self.intent, 'Missed candidate intent'
+        self.phase, self.progress, self.pending = phase, (rank, position), pending
+
+    def failure_note(self):
+        # Sweep counters can miss a lost acknowledgement. Keep the actual
+        # inventory observation distinct from the last verified checkpoint.
+        try:
+            _, tail, _ = metadata(self.queue, self.definition, 0)
+            cursor, _, _ = inventory(self.queue, self.item.owner, self.definition, tail - 1)
+        except Exception as error:
+            cursor = f'unavailable ({type(error).__name__})'
+        cut = self.target and (self.target['cut']['position'], self.target['cut']['storage_epoch'],
+                               self.target['inventory_end'])
+        return (f'{self.item.owner} last verified cut={cut} phase={self.phase} progress={self.progress} '
+                f'pending={self.pending}, candidate={self.cursor}, observed FIFO cursor={cursor}')
 
     def check_grace(self):
         assert self.phase == 'wait'
@@ -168,7 +183,6 @@ def await_phase(child, passes, label, ready, seconds, poll):
 
 def collect(fixture, history, helper):
     native = history.data / 'native'
-    maintenance = fixture.config['storage']['maintenance']
     settings(fixture, HIGH)
     fixture.stop(kill=True)
     for owner in ('native', 'data'):
@@ -180,7 +194,18 @@ def collect(fixture, history, helper):
     independent = Allocation(history.definition, seed['epoch'], 'table/untouched.data', b'independent owner bytes')
     independent.verify(native)
     passes = [Pass(history, seed, item) for item in (block, segment)]
+    try:
+        run_passes(fixture, history, passes)
+        independent.verify(native)
+        fixture.reopen()
+    except Exception as error:
+        for owner in passes:
+            error.add_note(owner.failure_note())
+        raise
 
+
+def run_passes(fixture, history, passes):
+    maintenance = fixture.config['storage']['maintenance']
     maintenance['collection_every_records'] = 1
     fixture.reopen()
     settings(fixture, 1)
@@ -190,7 +215,7 @@ def collect(fixture, history, helper):
     for owner in passes:
         owner.observe()
         assert owner.phase == 'mark'
-        owner.item.verify(native)
+        owner.item.verify(owner.root)
 
     # Shorten only the delay between bounded steps. Original cuts, time
     # samples, signed authority, syncs and per-step timeouts are unchanged.
@@ -215,17 +240,19 @@ def collect(fixture, history, helper):
         await_phase(node, passes, 'sweep', Pass.settled, 600, .01)
     for owner in passes:
         owner.verify()
-    independent.verify(native)
-    fixture.reopen()
 
 
 def run(cli, helper):
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
     helper = Path(helper).resolve()
+    for name, path in (('executable', cli), ('helper', helper), ('driver', __file__)):
+        with Path(path).open('rb') as stream:
+            print(f'{name} SHA-256 {hashlib.file_digest(stream, "sha256").hexdigest()}', flush=True)
 
     def collection(fixture):
         key = ExistingKey(fixture.root, fixture.installation / 'caller.seed')
         record = fixture.record()
+        print(f"Installed definition {record['definition']}", flush=True)
         identity = caller_identity(fixture, record, key)
         history, bounds = prepare_history(fixture)
         collect(fixture, history, helper)

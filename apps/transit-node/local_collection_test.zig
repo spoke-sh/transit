@@ -102,6 +102,51 @@ test "local storage observation retains bounded maintenance failures without cha
     try t.expectEqual(allocated, f.owner.allocated);
 }
 
+// Exercise the actual scheduler with a durable intent, after both time fences.
+// Regranting authority may append new allocations, but it cannot advance the
+// consumed prefix or change the pass that owns this deletion.
+fn checkPendingDeletion(
+    comptime direct: bool,
+    f: *Fixture,
+    directory: std.Io.Dir,
+    config: Maintenance.Config,
+    grant: g.Grant,
+    object_key: []const u8,
+) !void {
+    var collector: if (direct) Direct else backend.StorageCollection = .{ .backend = &f.owner };
+    const queue = if (direct) &f.owner.data_allocations else &f.owner.allocations;
+    const saved = (try collector.current()).?;
+    const pending = saved.pending.?;
+    const selected: Work.Cursor = .{ .next = if (direct) .direct else .native };
+    var buffer: [128]u8 = undefined;
+    const expected = (try f.owner.objects.objectStore().getObject(object_key, &buffer)).?;
+    try t.expectEqualDeep(pending.allocation.meta, expected);
+    try t.expectEqual(pending.cursor, (try queue.current()).cursor);
+    f.close();
+    try f.open(directory, false);
+
+    for ([_]anyerror{ error.FixtureClockUnavailable, error.Forbidden }) |failure| {
+        var cursor = selected;
+        if (failure == error.Forbidden) try f.root(.{ .revoke = grant.subject }) else f.clock_failed = true;
+        const position = f.engine.head.position;
+        try t.expectError(failure, f.step(&cursor, config));
+        try t.expectEqual(position, f.engine.head.position);
+        try t.expectEqualDeep(saved, (try collector.current()).?);
+        try t.expectEqual(pending.cursor, (try queue.current()).cursor);
+        try t.expectEqualDeep(expected, (try f.owner.objects.objectStore().getObject(object_key, &buffer)).?);
+        if (failure == error.Forbidden) try f.root(.{ .grant = grant }) else f.clock_failed = false;
+    }
+    var cursor = selected;
+    try t.expect(try f.step(&cursor, config));
+    const resumed = (try collector.current()).?;
+    try t.expectEqualDeep(saved.cut, resumed.cut);
+    try t.expectEqual(saved.inventory_end, resumed.inventory_end);
+    try t.expectEqual(saved.source_activity, resumed.source_activity);
+    try t.expect(resumed.phase == .sweep and resumed.pending == null);
+    try t.expectEqual(pending.cursor + 1, (try queue.current()).cursor);
+    try t.expect(try f.owner.objects.objectStore().head(object_key) == null);
+}
+
 test "automatic local collection resumes both owners, rechecks privilege and clock, and reaches idle" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
@@ -125,6 +170,8 @@ test "automatic local collection resumes both owners, rechecks privilege and clo
     var cursor: Work.Cursor = .{};
     var restarted = false;
     var exhausted = false;
+    var checked_native = false;
+    var checked_direct = false;
     var units: usize = 0;
     while (true) : (units += 1) {
         try t.expect(units < 4096);
@@ -178,11 +225,26 @@ test "automatic local collection resumes both owners, rechecks privilege and clo
         if (restarted) {
             if (n.?.phase == .wait) f.now = @max(f.now, n.?.grace_until_ms + 1);
             if (d.?.phase == .wait) f.now = @max(f.now, d.?.grace_until_ms + 1);
+            if (n.?.pending) |pending| {
+                if (std.mem.eql(u8, &pending.allocation.address, &orphan.location)) {
+                    try t.expect(!checked_native);
+                    try checkPendingDeletion(false, &f, tmp.dir, config, grant, native_key);
+                    checked_native = true;
+                }
+            }
+            if (d.?.pending) |pending| {
+                if (std.mem.eql(u8, pending.allocation.object_key.slice(), direct_key)) {
+                    try t.expect(!checked_direct);
+                    try checkPendingDeletion(true, &f, tmp.dir, config, grant, direct_key);
+                    checked_direct = true;
+                }
+            }
         }
         if (restarted and !worked and n.?.phase == .complete and d.?.phase == .complete) break;
     }
     try t.expect(restarted);
     try t.expect(exhausted);
+    try t.expect(checked_native and checked_direct);
     try t.expect(f.admission.collection.peak.load(.acquire) > 0);
     try t.expect(try f.owner.objects.objectStore().head(native_key) == null);
     try t.expect(try f.owner.objects.objectStore().head(direct_key) == null);
