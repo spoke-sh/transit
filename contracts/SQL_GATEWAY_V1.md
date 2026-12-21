@@ -586,3 +586,13 @@ shared failed-state rules require explicit rollback or rollback to a savepoint.
 Disconnect does not promise abort; recover the original native handle and command
 identity through the native SQL interface. Neither adapter recreates uncertain
 SQL as a new transaction.
+
+## Table reset reporting
+
+The native and console callers expose the [original counts](SQL_RESULTS_V1.md#table-reset-completion).
+The PostgreSQL CommandComplete tag is `TRUNCATE TABLE <n>` with the decimal
+removed-row count. This is a Transit extension. Drivers may leave rowcount
+unknown for this tag. Inspect the raw command status for the exact value.
+MySQL returns an OK packet with affected rows `n`. Neither protocol returns
+a result set or a reusable native recovery token. Connection loss leaves an
+uncertain command. Never resubmit SQL automatically or infer rollback.

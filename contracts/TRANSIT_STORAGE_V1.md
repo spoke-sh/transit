@@ -418,7 +418,7 @@ metadata encodes binding, original stored declaration, ingestion, mandatory
 `work` (`rows` or `statement`) and `u16` change count. The complete object fits
 4 MiB and is addressed by its SHA-256 at `table-intents/<digest>.data`.
 Statement work requires zero concrete changes and bulk ingestion. Its remaining
-bytes are one complete FDM1 typed UPDATE/DELETE plan under the original schema;
+bytes are one complete FDM1 typed UPDATE/DELETE/TRUNCATE plan under the original schema;
 the expected data frontier is mandatory. Row work contains ordered changes.
 Each ordered change is either tag `1`, an expectation
 byte (`0` absent, `1` present, `2` any), little-endian `u32` row length and typed
@@ -2439,3 +2439,21 @@ Part hashes and span bounds are storage obligations. A span asserts coordinates,
 not successful parsing or semantic agreement between the raw bytes and a node.
 Profile readers must establish grammar completion separately before submitting
 a parsed document. Constructed values may omit spans; storage never invents one.
+
+## Table reset
+
+A successful `truncate` is one TACCEPT1 mutation under an exact Table definition
+and logical data position. Only bulk statement work is valid. Reject a concrete
+row list, row payload, private transaction or non-Table target. The owner
+checks the frozen partition and logical frontier under the publication fence.
+Physical-only maintenance can advance the WAL without changing that frontier.
+
+The predecessor's live count supplies both counts. The successor sets live
+rows to zero and clears the row, scan, order, identity and physical schema
+roots. Its changed LSN equals the new exclusive WAL position even when both
+counts are zero. The allocation sequence, declaration, column origins, pins,
+archive coverage and prior outcomes survive. Receipt and maintenance metadata
+follow the usual mutation transition. Replay checks predecessor counts,
+successor shape and position. Historical traversal records the reset action,
+without expanding it into row tombstones. Collection still needs independent
+retention authority and must trace retained predecessors.
