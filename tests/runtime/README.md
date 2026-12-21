@@ -55,9 +55,10 @@ power-loss or distributed authority qualification.
 then runs [http_transactional.py](effects/http_transactional.py) against a real
 `transit server` with `external.courier: false`, a receipt-dropping / secret-auditing
 HTTP proxy and an independent HTTPS/TLS peer. During object provisioning only,
-the proxy can forward the identical signed bytes up to three times on a typed
-`HttpCapacity`, `ControlCapacity` or `AuthorityUnavailable` response. It withholds
-one real acceptance and verifies that the duplicate returns the same receipt.
+the [shared proxy](effects/transactional_proxy.py) can forward identical signed
+bytes up to three times on an HTTP 503 with a typed `HttpCapacity`,
+`ControlCapacity` or `AuthorityUnavailable` response. It withholds one real
+acceptance and verifies that the duplicate returns the same receipt.
 The worker journeys retain their own reply-loss and recovery checks.
 The internal transactional caller
 commits more than four state mutations (five KV keys plus one `BYTEA` Table row)
@@ -78,7 +79,12 @@ retirement.
 then runs [grpc_transactional.py](effects/grpc_transactional.py) against a real
 `transit server` with `external.courier: false`, a receipt-dropping / secret-auditing
 HTTP proxy and an independent TLS `grpcio` peer across fresh disk installations
-for each schedule group. The internal transactional caller commits five KV keys,
+for each schedule group. Each installation repeats the [HTTP provisioning
+check](#installed-transactional-http) with its own original command receipt.
+The driver reports the recovered groups and retry counts. The
+[proxy controls](effects/test_transactional_proxy.py) check changed receipts,
+exhausted retries, secret detection and single forwarding outside setup.
+The internal transactional caller commits five KV keys,
 one `BYTEA` Table row, a 1,024-byte value, inbox `ACK`, journal, correlated
 `Wait.Record` and immutable gRPC outbox intent in one `DirectTransaction`. The
 schedule covers pre-commit caller `SIGKILL` rollback, all four gRPC shapes

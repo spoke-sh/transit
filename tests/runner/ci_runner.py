@@ -293,7 +293,10 @@ def main():
     assert {".cache/ci/runs/", ".cache/checks/runs/"} <= set(artifacts["with"]["path"].splitlines())
     assert ".cache/native-artifacts/" in artifacts["with"]["path"].splitlines()
     gate = workflow["jobs"]["foundation-and-protocol"]
-    assert gate["if"] == "always()" and gate["needs"] == ["plan", "console-latency", "checks", "documentation"]
+    # Only a cancelled ordinary push can omit the aggregate. In particular a
+    # cancelled lane on a live run still reaches the shell checks below.
+    assert gate["if"] == "${{ !cancelled() || github.event_name != 'push' || inputs.release_qualification }}"
+    assert gate["needs"] == ["plan", "console-latency", "checks", "documentation"]
     assert workflow["jobs"]["documentation"]["if"] == "needs.plan.outputs.documentation == 'true'"
     assert workflow["jobs"]["checks"]["if"] == "needs.plan.outputs.checks == 'true'"
     assert "transit-docs::check" in LANES["installation-ui"]

@@ -57,7 +57,11 @@ Clean clones have different build outputs but can share the same physical
 installation deadlines. The launcher takes an exclusive advisory lock before
 running the console gate, installed performance scenarios, server logging,
 single-executable startup, both Managed Tables drivers, installed collection,
-the growing authority disk proof and direct Table maintenance. The growing
+standalone and transactional HTTP and gRPC workers, server activation, the
+growing authority disk proof and direct Table maintenance. The connector
+drivers acquire the lock before provisioning and hold it across worker and
+server restarts. Competing disk writes can otherwise consume the time available
+for capture or observation before reconciliation closes. The growing
 proof uses checkout-local disk, which can share a device with `/var/tmp`.
 The collection and maintenance cases
 retain the two-second maintenance deadline. The latter keeps its writer,
@@ -107,6 +111,12 @@ explicitly; the fast check has no frontend dependency installation.
 `just ci clean --check fast` and `just ci clean --check contracts` repeat those
 scopes from committed HEAD without workspace outputs. Use `--lane NAME` for CI
 inventory qualification; neither a check scope nor a single lane is full CI.
+
+The [required CI job](../../.github/workflows/ci.yml) checks every selected
+result. When a newer push to main cancels a previous run, the cancelled
+workflow skips the aggregate. A cancelled lane in a live run still fails
+the gate. Pull requests, merge groups and release qualification retain
+the gate even when the workflow is cancelled.
 
 Each check or CI invocation keeps a private, unique directory under
 `.cache/checks/runs/` or `.cache/ci/runs/`. The top-level profile/lane JSON points

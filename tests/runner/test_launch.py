@@ -21,6 +21,11 @@ class Launch(unittest.TestCase):
                      'interfaces/installation/server_board_package.py',
                      'interfaces/installation/server_direct_collection.py',
                      'storage/providers/growing.py',
+                     'runtime/effects/grpc_transactional.py',
+                     'runtime/effects/grpc_worker.py',
+                     'runtime/effects/http_transactional.py',
+                     'runtime/effects/http_worker.py',
+                     'runtime/station/server_activation.py',
                      'interfaces/installation/server_managed_tables.py'):
             self.assertTrue((ROOT / 'tests' / path).is_file())
             self.assertEqual(driver_mode(path, []), 'exclusive')
