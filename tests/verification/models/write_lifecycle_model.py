@@ -308,6 +308,23 @@ def main():
                 else:
                     mode = "TokenIsolation" if guard == "CheckAccount" else "TokenConflict"
                     token_traces[guard] = [mode, *actions]
+        resets = {
+            "CheckResetFrontier": ("empty", "ResetFrontier"),
+            "CheckBasis": ("normal", "FrozenSelection"),
+            "CheckSavedCounts": ("normal", "TruthfulCounts"),
+        }
+        for guard, (variant, invariant) in resets.items():
+            name = f"truncate-{guard}"
+            local = destination / name
+            config = configure("WriteLifecycle", Kind="truncate", Variant=variant, Path="combined", **{guard: False})
+            code, output = run_tlc("WriteLifecycle", config, local, args.seconds)
+            actions = counterexample(code, output, invariant)
+            (local / "counterexample.json").write_text(json.dumps({"violation": invariant, "actions": actions,
+                "implementation_replay": True}, indent=2) + "\n")
+            evidence["checks"].append({"name": name, "status": "detected", "invariant": invariant})
+            traces[name] = ["EmptyTruncate" if variant == "empty" else "Truncate", *actions]
+        traces["reset-reopen"] = ["Truncate", "Init", "Freeze", "Commit", "LaterInsert", "Cleanup",
+                                  "Crash", "Recover", "Retry", "Observe"]
         # These expected projections are independent, fixed fixture oracles.
         # The replay does not execute a second implementation of the TLA model.
         committed = {"rows": [2, 2, 0], "decision": "committed", "matched": 2, "changed": 2}
@@ -318,6 +335,11 @@ def main():
                              "last_error": "StaleWriterEpoch" if key == "CheckFence" else "PermissionDenied"}
         expected["CheckDisclosure"] = {"rows": [1, 1, 0], "decision": "not_observed", "matched": 0,
                                        "changed": 0, "last_error": "PermissionDenied"}
+        expected["truncate-CheckResetFrontier"] = dict(rows=[0, 0, 0], decision="committed", matched=0,
+                                                       changed=0, advanced=True, retained_rows=0, lost_reply=True)
+        expected["truncate-CheckBasis"] = expected["CheckBasis"]
+        expected["truncate-CheckSavedCounts"] = expected["reset-reopen"] = dict(
+            rows=[0, 0, 1], decision="committed", matched=2, changed=2, lost_reply=True)
         expected_tokens = {
             "CheckScope": {"replies": [1, 3], "unique_tokens": 1, "last_error": "ClientTokenConflict"},
             "CheckFingerprint": {"replies": [1, 3], "unique_tokens": 1, "last_error": "ClientTokenConflict"},
@@ -333,7 +355,7 @@ def main():
             for field, value in expected[guard].items():
                 if actual[field] != value:
                     raise AssertionError(f"{guard} replay {events}: {actual} != {expected[guard]}")
-            if actual["retained_rows"] != 2:
+            if actual["retained_rows"] != expected[guard].get("retained_rows", 2):
                 raise AssertionError("retained snapshot changed")
         for (guard, events), actual in zip(token_traces.items(), replayed_tokens, strict=True):
             for field, value in expected_tokens[guard].items():
@@ -341,13 +363,13 @@ def main():
                     raise AssertionError(f"{guard} token replay {events}: {actual} != {expected_tokens[guard]}")
         (destination / "replay-results.json").write_text(json.dumps(replayed, indent=2) + "\n")
         evidence["implementation_replay"] = {"routing": replay, "selected_lifecycle_counterexamples": len(traces),
-                                              "tokens": len(token_traces), "truncate": False, "finite_edge_correspondence": False}
+                                              "tokens": len(token_traces), "truncate": len(resets) + 1, "finite_edge_correspondence": False}
         evidence["binary_sha256"] = hashlib.sha256(Path(args.binary).read_bytes()).hexdigest()
         evidence["config_sha256"] = {cfg.parent.name: hashlib.sha256(cfg.read_bytes()).hexdigest()
                                      for cfg in sorted(destination.glob("*/model.cfg"))}
         evidence["status"] = "passed"
         print(f"Write lifecycle TLC: {len(profiles) + len(token_profiles) + 2 * len(ROUTING_PROFILES)} finite profiles exhausted; "
-              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(ROUTING_GUARDS)} negative controls detected. Combined Table receipts replayed on disk. TRUNCATE remains a proposal.")
+              f"{len(GUARDS) + len(TOKEN_GUARDS) + len(ROUTING_GUARDS) + len(resets)} negative controls detected. Combined Table receipts replayed on disk. Table resets replayed against TablePartition.")
         print(f"Evidence: {destination.relative_to(ROOT)}")
     finally:
         (destination / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
