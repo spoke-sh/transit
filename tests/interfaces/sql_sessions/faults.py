@@ -51,6 +51,7 @@ class Faults:
         self.settings_fault = None
         self.settings_records = []
         self.settings_page = None
+        self.guard_position = None
         self.lock = threading.Lock()
         owner = self
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -270,6 +271,10 @@ class Faults:
                 if lose_pin:
                     status, body = 409, b'{"err":"Conflict"}'
                     content_type = 'application/json'
+                if status == 200 and stage == 'authorize' and owner.guard_position is not None:
+                    observed = json.loads(body)
+                    observed['position'] = owner.guard_position()
+                    body = json.dumps(observed).encode()
                 if status == 200 and stage in ('page', 'continuation') and owner.settings_page is not None:
                     page = json.loads(body)
                     owner.settings_page(page, action['settings']['cursor'])
