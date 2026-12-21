@@ -135,6 +135,14 @@ For example, a repeated delete may report one changed row after another writer
 has reinserted the key. The count belongs to the first delete. The new row
 survives. SQL status observes work without advancing it.
 
+The same rule applies to [TRUNCATE TABLE](tables.md#clearing-a-table).
+A recovered native `truncate` command returns the original removed-row
+count in both fields. The console shows both counts. PostgreSQL clients
+receive the Transit command tag `TRUNCATE TABLE <n>`. Read the raw status
+if a driver does not extract this count. MySQL exposes `n` as affected rows.
+A dropped wire connection can leave the outcome unknown. Neither adapter
+supplies a native recovery token. Do not automatically repeat the command.
+
 **If definitions differ**, preserve the installation and original saved work.
 Use the [matching build](versioning.md#durable-data-and-pending-operations)
 to reconcile outstanding operations. Editing a definition, signing new work

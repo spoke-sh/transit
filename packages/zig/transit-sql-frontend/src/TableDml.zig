@@ -11,7 +11,7 @@ const Reference = @import("SqlReference.zig");
 const SqlPredicate = @import("SqlLogicalPredicate.zig");
 pub const max_rows = 1024;
 pub const max_intent_bytes = 4 * 1024 * 1024;
-pub const Action = union(enum) { insert: []const []const Cell, update: []const s.Assignment, delete };
+pub const Action = union(enum) { insert: []const []const Cell, update: []const s.Assignment, delete, truncate };
 pub const Plan = struct {
     name: []const u8,
     schema: s.Schema,
@@ -37,6 +37,7 @@ pub const Plan = struct {
                 try self.schema.validateAssignments(assignments);
             },
             .delete => {},
+            .truncate => if (self.predicate != null) return error.InvalidMutationPlan,
         }
         if (self.predicate) |program| {
             var fields: [s.max_columns]t.Field = undefined;
@@ -74,6 +75,7 @@ pub const Plan = struct {
                 }
             },
             .delete => try intent.part(&.{3}),
+            .truncate => try intent.part(&.{4}),
         }
         try intent.part(&.{@intFromBool(self.predicate != null)});
         if (self.predicate) |program| {
@@ -188,6 +190,9 @@ fn header(parser: *Parser) !Target {
     } else if (try parser.takeWord("UPDATE")) .update else if (try parser.takeWord("DELETE")) blk: {
         try parser.requireWord("FROM");
         break :blk .delete;
+    } else if (try parser.takeWord("TRUNCATE")) blk: {
+        try parser.requireWord("TABLE");
+        break :blk .truncate;
     } else return error.UnsupportedStatement;
     const source = try Reference.source(parser, .source);
     return .{ .kind = kind, .schema_name = source.qualifier, .name = source.name, .span = source.span, .qualifier_span = source.qualifier_span };
@@ -270,7 +275,7 @@ const Assignment = struct { column: Reference, value: Value };
 pub const Syntax = struct {
     subject: Target,
     subject_span: Parser.Literal.Span,
-    action: union(enum) { insert: struct { columns: ?[]const Reference, rows: []const Row }, update: []const Assignment, delete },
+    action: union(enum) { insert: struct { columns: ?[]const Reference, rows: []const Row }, update: []const Assignment, delete, truncate },
     predicate: ?SqlPredicate.Syntax = null,
     pub fn bind(self: Syntax, allocator: std.mem.Allocator, name: []const u8, schema: s.Schema, location: ?*sql.Location) !Plan {
         return self.bindParameters(allocator, name, schema, location, null);
@@ -367,6 +372,7 @@ pub const Syntax = struct {
                 break :blk .{ .update = assignments };
             },
             .delete => .delete,
+            .truncate => .truncate,
         };
         if (self.predicate) |predicate| {
             var fields: [s.max_columns]t.Field = undefined;
@@ -396,8 +402,9 @@ pub fn syntax(parser: *Parser, hints: ?s.Schema) !Syntax {
         .insert => .{ .insert = try insertValues(parser, hints) },
         .update => .{ .update = try update(parser, hints, subject.name) },
         .delete => .delete,
+        .truncate => .truncate,
     };
-    if (subject.kind != .insert and try parser.takeWord("WHERE")) {
+    if ((subject.kind == .update or subject.kind == .delete) and try parser.takeWord("WHERE")) {
         var fields: [s.max_columns]t.Field = undefined;
         result.predicate = try SqlPredicate.syntax(parser, if (hints) |schema| try schema.rowType(&fields) else null, subject.name, error.UnsupportedMutationPredicate);
     }

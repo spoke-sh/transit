@@ -41,7 +41,7 @@ fn key(self: Self, namespace: u8, ordinal: u8) T.Key {
 
 fn tableName(owner: u8) []const u8 {
     return switch (owner) {
-        'a' => "race_a",
+        'a', 't' => "race_a",
         'b' => "race_b",
         's' => "seed_rows",
         else => unreachable,
@@ -86,9 +86,9 @@ fn prepareTable(self: Self, target: []const u8, namespace: u8, ordinal: u8, id: 
     var fingerprint: [32]u8 = @splat(ordinal);
     fingerprint[0] = owner;
     var sql: [128]u8 = undefined;
-    var prepared = try c.DirectTablePreparedDml.prepare(a, self.client, 1, try std.fmt.bufPrint(&sql, "INSERT INTO {s} (k) VALUES ($1)", .{target}), .transit, null);
+    var prepared = try c.DirectTablePreparedDml.prepare(a, self.client, 1, if (owner == 't') "TRUNCATE TABLE race_a" else try std.fmt.bufPrint(&sql, "INSERT INTO {s} (k) VALUES ($1)", .{target}), .transit, null);
     defer prepared.deinit();
-    var intent = try prepared.bind(a, self.client, id, &.{.{ .signed = ordinal }}, .point, null);
+    var intent = try prepared.bind(a, self.client, id, if (owner == 't') &.{} else &.{.{ .signed = ordinal }}, .point, null);
     defer intent.deinit();
     return .{ .key = token, .fingerprint = fingerprint, .intent = .{ .table = try intent.stage(self.client, 1) } };
 }
@@ -299,9 +299,10 @@ fn discover(self: Self, saved: *const Saved) !T.Receipt {
     if (saved.winner.intent == .table) {
         const counts = found.table_result.?.committed;
         try t.expectEqualDeep(found.position, counts.position);
-        try t.expectEqual(1, counts.matched);
-        try t.expectEqual(1, counts.affected);
-        try t.expectEqual(1, counts.live_rows);
+        const n: u64 = if (saved.winner.intent.table.binding.action == .truncate) 0 else 1;
+        try t.expectEqual(n, counts.matched);
+        try t.expectEqual(n, counts.affected);
+        try t.expectEqual(n, counts.live_rows);
     } else try t.expect(found.table_result == null);
     return found;
 }
@@ -485,7 +486,7 @@ fn checkPin(self: Self, snapshot: Snapshot, populated: bool) !void {
     try t.expectEqual(@as(usize, @intFromBool(populated)), seen);
 }
 
-fn checkName(self: Self, name: []const u8, object: ?u64) !void {
+fn checkName(self: Self, name: []const u8, object: ?u64, cleared: bool) !void {
     const lookup = try self.client.call(.{ .lookup = .{ .namespace = 1, .name = name } });
     defer lookup.deinit();
     const current = lookup.value.result.lookup orelse return t.expect(object == null);
@@ -494,6 +495,7 @@ fn checkName(self: Self, name: []const u8, object: ?u64) !void {
     const response = try self.client.call(.{ .observe = .{ .namespace = 1, .interpretation = current.interpretation.interpretation, .rows = .{} } });
     defer response.deinit();
     const page = response.value.result.observation.page.?;
+    if (cleared) return t.expect(!page.more and page.rows.len == 0);
     try t.expect(!page.more and page.rows.len == 1);
     const a = self.init.arena.allocator();
     var schema = try c.fuze.TableSchema.decode(a, try current.schema.decode(a, c.fuze.TableSchema.max_bytes));
@@ -515,13 +517,25 @@ fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
         try t.expectEqualDeep(later, receipt.binding);
         try t.expectEqual(5, receipt.operation_id);
         try t.expect(receipt.table_result == null);
-    } else if (std.mem.eql(u8, action, "pin")) {
+    } else if (std.mem.eql(u8, action, "truncate")) {
+        // Preserve the account-wide token inventory. This signed direct
+        // decision has an independent data operation and no account token.
+        const work = try self.prepare('t', account, 98, 750007);
+        const response = try client.call(.{ .commit_saved = work.intent.table });
+        defer response.deinit();
+        const result = response.value.result.rows.committed.outcome;
+        try t.expectEqual(1, result.matched);
+        try t.expectEqual(1, result.affected);
+        try t.expectEqual(0, result.live_rows);
+        try self.write("reset.json", work.intent.table);
+    } else if (std.mem.eql(u8, action, "pin") or std.mem.eql(u8, action, "pin-reset")) {
+        const cleared = std.mem.eql(u8, action, "pin-reset");
         const lookup = try client.call(.{ .lookup = .{ .namespace = 1, .name = "race_a" } });
         defer lookup.deinit();
         const object = saved.snapshots[0].object;
-        const pin = try client.call(.{ .pin = .{ .object = object, .owner = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 750002 }, .expected = lookup.value.result.lookup.?.position } });
+        const pin = try client.call(.{ .pin = .{ .object = object, .owner = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = if (cleared) 750008 else 750002 }, .expected = lookup.value.result.lookup.?.position } });
         defer pin.deinit();
-        try self.write("populated.json", Snapshot{ .object = object, .handle = pin.value.result.pin });
+        try self.write(if (cleared) "cleared.json" else "populated.json", Snapshot{ .object = object, .handle = pin.value.result.pin });
     } else if (std.mem.eql(u8, action, "rename")) {
         try tables.ddl("ALTER TABLE race_a RENAME TO retired_a", 750003, null);
     } else if (std.mem.eql(u8, action, "drop")) {
@@ -540,7 +554,7 @@ fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
         try t.expectError(error.Conflict, submit(client, saved.rival));
         try t.expectEqualDeep(receipt, try submit(client, saved.winner));
     } else if (std.mem.startsWith(u8, action, "check-")) {
-        const stage = std.meta.stringToEnum(enum { suffix, maintained, renamed, dropped, reused, grown }, action[6..]) orelse return error.UnknownRetentionStage;
+        const stage = std.meta.stringToEnum(enum { suffix, maintained, cleared, renamed, dropped, reused, grown }, action[6..]) orelse return error.UnknownRetentionStage;
         const receipt = try self.discover(saved);
         try self.write("observed.json", receipt);
         try t.expectEqualDeep(try self.read([3]T.Progress, "prior.json"), try self.prior());
@@ -553,12 +567,22 @@ fn retention(self: Self, saved: *const Saved, action: []const u8) !void {
         } else try self.history(&inputs, false);
         try self.checkPin(saved.snapshots[0], false);
         if (stage != .suffix) try self.checkPin(try self.read(Snapshot, "populated.json"), true);
+        if (stage != .suffix and stage != .maintained) try self.checkPin(try self.read(Snapshot, "cleared.json"), false);
+        if (stage == .cleared) {
+            const reset = try self.read(c.DirectTableIntent.Reference, "reset.json");
+            const observed = try reset.operation(client, .inspect, 1);
+            defer observed.deinit();
+            const outcome = observed.value.result.rows.committed.outcome;
+            try t.expectEqual(1, outcome.matched);
+            try t.expectEqual(1, outcome.affected);
+            try t.expectEqual(0, outcome.live_rows);
+        }
         try self.checkName("race_a", switch (stage) {
-            .suffix, .maintained => 900,
+            .suffix, .maintained, .cleared => 900,
             .renamed, .dropped => null,
             .reused, .grown => 903,
-        });
-        try self.checkName("retired_a", if (stage == .renamed) 900 else null);
+        }, stage == .cleared);
+        try self.checkName("retired_a", if (stage == .renamed) 900 else null, true);
         try self.queueEffects(saved, false);
     } else return error.UnknownRetentionPhase;
 }

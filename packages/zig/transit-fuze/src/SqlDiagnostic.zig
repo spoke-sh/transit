@@ -125,7 +125,7 @@ pub fn query(text: []const u8, cause: anyerror, inspection: bool) ?Self {
     };
     const semantic = switch (cause) {
         error.InvalidColumnCount => "Check the column count allowed by this source profile.",
-        error.InvalidMutationPlan => "Supply a valid schema-bound typed INSERT, UPDATE or DELETE plan within the statement and value bounds.",
+        error.InvalidMutationPlan => "Supply a valid schema-bound typed INSERT, UPDATE, DELETE or TRUNCATE TABLE plan within the statement and value bounds.",
         error.UnknownSource => "Use .sources and SHOW TABLES in the console to inspect available sources and use the exact name.",
         error.UnknownColumn, error.UnknownQualifier => "Use .schema and .sources in the console to check exact column names and the source qualifier.",
         error.DuplicateProjection, error.InvalidProjection, error.InvalidOutputNames => "Select one to 128 output positions with distinct result names. Use explicit AS names when selecting an input column more than once.",
@@ -213,7 +213,7 @@ pub fn query(text: []const u8, cause: anyerror, inspection: bool) ?Self {
     };
     var location: sql.Location = .{};
     var result: Self = undefined;
-    if (word(text, first, "INSERT") or word(text, first, "UPDATE") or word(text, first, "DELETE")) {
+    if (word(text, first, "INSERT") or word(text, first, "UPDATE") or word(text, first, "DELETE") or word(text, first, "TRUNCATE")) {
         validateTableSyntax(text, .mutation, &location) catch |err| {
             if (err != error.OutOfMemory) return parseFailure(text, err, location, mutation_hint, .mutation);
             // Exhausting presentation scratch cannot establish malformed SQL.
@@ -527,7 +527,7 @@ pub fn writeCompiler(text: []const u8, cause: anyerror, route: Route, binding: s
     result.route = route;
     if (cause == error.UnsupportedStatement or (route == .declaration and cause == error.UnsupportedDeclaration)) {
         result.kind = .unsupported;
-        result.summary = if (route == .declaration) "This offline compiler requires a supported KV or Document declaration" else "This writer compiler requires a supported INSERT, UPDATE or DELETE statement";
+        result.summary = if (route == .declaration) "This offline compiler requires a supported KV or Document declaration" else "This writer compiler requires a supported INSERT, UPDATE, DELETE or TRUNCATE TABLE statement";
         result.hint = if (route == .declaration) "Use CREATE KV or CREATE DOCUMENT for offline definitions. Table schema changes use the Table DDL compiler and authorized catalog route." else mutation_hint;
     }
     return result;

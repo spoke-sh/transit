@@ -14,8 +14,9 @@ DELETE FROM people;
 WHERE uses the same typed scalar comparisons, exact state tests and bounded
 NOT/AND/OR predicate program as [UPDATE](update.md). Omitting WHERE selects all
 rows at the frozen source basis. Exact complete primary-key equality can use
-the key index; other predicates use a finite scan. USING, RETURNING, joins and
-TRUNCATE are unsupported.
+the key index; other predicates use a finite scan. USING, RETURNING and joins
+are unsupported. To clear the entire Table in autocommit without scanning
+rows, use [TRUNCATE TABLE](../tables.md#clearing-a-table).
 
 The owner freezes selection and stages one complete successor. Row removal,
 index changes and the terminal matched/changed counts publish together. Every

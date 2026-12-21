@@ -454,3 +454,10 @@ terminal result. Exact terminal reconciliation precedes current-head reads and
 retains the original failure even after its conflicting data changes. Old heads
 continue to decode against their own immutable schema and root under current
 read authority. New work bound to a superseded schema rejects instead of rebinding.
+
+## Direct Table reset
+
+The [direct Table reset](TRANSIT_STORAGE_V1.md#table-reset) operates on
+TablePartition roots. The Station candidate overlay, single-row block tags
+and turn-based statement builder above do not accept this action. An actor
+cannot turn an empty change list into a reset.

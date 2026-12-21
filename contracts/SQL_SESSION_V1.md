@@ -123,7 +123,7 @@ returns a temporary statement handle, result schema and parameter descriptors;
 `describe` rechecks authority. `release` closes a prepared handle. `execute`
 accepts SQL directly or a prepared handle, and typed bound parameters. Native
 mutations require an admission token and SQL text so retries remain meaningful
-after a session disappears. INSERT, UPDATE and DELETE attempt foreground
+after a session disappears. INSERT, UPDATE, DELETE and TRUNCATE attempt foreground
 completion within the request's existing budgets. An `operation` response may
 already be terminal with verified owner counts. Single-partition autocommit
 Table DML accepts the token and terminal result together. Interrupted execution retains the same accepted operation
@@ -466,7 +466,7 @@ SQL text equivalence is never inferred.
 
 Each positive operation ID orders accepted work within the account across
 Catalog and Table decisions. The WAL position remains specific to the owner.
-For fully staged single-partition autocommit INSERT, UPDATE and DELETE,
+For fully staged single-partition autocommit INSERT, UPDATE, DELETE and TRUNCATE,
 [`client_token.commit_table`](DIRECT_TABLE_V1.md#durable-client-token-bindings)
 publishes the token and terminal outcome together. A successful retry returns
 the original counts even after intervening writes. A duplicate key can be a
@@ -694,3 +694,15 @@ Their metadata observation is independent, not a data snapshot. EXPLAIN resolves
 and validates the proposal without selecting identities, reserving, registering,
 staging or dispatching. Metadata reports `execution_supported=false`,
 `never_run`, and absent poll/publication positions.
+
+## Autocommit Table reset
+
+[TRUNCATE TABLE](TABLE_DML_V1.md#truncate-table) requires a writable
+autocommit session. Migration steps and explicit transaction work refuse.
+Preparation fixes the object and definition. Execution freezes the data
+position. A prepared handle cannot follow a replacement object. Native
+token submission requires the original SQL text. After reply loss use
+status by token or operation ID, preserving the original request. The
+[direct decision](DIRECT_TABLE_V1.md#single-table-reset) survives gateway
+replacement. Cancellation cannot reverse it. Current disclosure checks
+also apply to cached terminal results.

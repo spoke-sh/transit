@@ -218,8 +218,20 @@ def exercise(node, caller, url, proxy, profile, root, fault, reopen):
     call("retain-pin")
     second = archive(root, definition, reopen)
     assert first["recovery"]["next_lsn"] < decision <= second["recovery"]["next_lsn"]
-    sweeps = [collect(root, reopen, definition)]
     verify("maintained")
+    predecessor = table_roots(root, definition)[2]
+    call("retain-truncate")
+    reset = table_roots(root, definition)[2]
+    assert reset["next_lsn"] == reset["changed_lsn"] == predecessor["next_lsn"] + 1
+    assert reset["live_rows"] == 0 and reset["interpretation"] == predecessor["interpretation"]
+    call("retain-pin-reset")
+    third = archive(root, definition, reopen)
+    assert third["recovery"]["next_lsn"] > reset["next_lsn"]
+    # Protect both sides of the reset in the same live-Table sweep. The
+    # second sweep below checks both pins again after the name is reused.
+    verify("cleared")
+    sweeps = [collect(root, reopen, definition)]
+    verify("cleared")
     for action, stage in (("rename", "renamed"), ("drop", "dropped"), ("reuse", "reused")):
         call("retain-" + action)
         reopen()
@@ -238,7 +250,8 @@ def exercise(node, caller, url, proxy, profile, root, fault, reopen):
     assert saved == read("inputs")
     print(json.dumps(dict(profile="installed-token-retention", source=provenance(ROOT),
                           binaries=[identity(Path(path)) for path in (node, caller)], definition=definition,
-                          decision=decision, checkpoints=[item["recovery"]["next_lsn"] for item in (first, second)],
+                          decision=decision, checkpoints=[item["recovery"]["next_lsn"] for item in (first, second, third)],
+                          truncate_position=reset["next_lsn"],
                           trim_floor=wal(root, definition)[0], sweeps=sweeps, rejected_opens=rejected,
                           stages=comparisons, inventory=inventory, owners=len(inputs) - 3,
                           operations=len(inputs), pending=2, passed=True)), flush=True)

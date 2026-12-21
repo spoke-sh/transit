@@ -14,7 +14,7 @@ from catalog.tables import table_schema
 from interfaces.http.serving import Key
 
 root = ROOT
-definition = "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+definition = "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
 raw = sys.stdin.buffer.read()
 schema = json.loads(raw)
 jsonschema.Draft202012Validator.check_schema(schema)

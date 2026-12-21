@@ -33,6 +33,9 @@ typed schema validator. Their exact supported combinations follow the
 [schema contract](../TABLE_SCHEMA_V1.md); declaring them does not enable an
 unimplemented expression or transport.
 
+The `mutationStatement` rule includes [TRUNCATE TABLE](../TABLE_DML_V1.md#truncate-table)
+with one qualified name. Its typed action has no predicate or row input.
+
 The reference grammar covers finite SELECT, general typed Table DDL/DML and
 administrative extension syntax. `TransitExtensions.g4` is the checked reference;
 generated Python/ANTLR files stay in `.cache/verification/sql`, outside production.

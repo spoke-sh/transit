@@ -223,7 +223,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         raise ValueError("Unknown direct service proof mode")
     if mode == "append-interruption":
         from storage.tables import append_interruption
-        assert len(artifacts) == 1 and artifacts[0] in append_interruption.POINTS
+        assert len(artifacts) == 1 and artifacts[0].removeprefix("truncate-") in append_interruption.POINTS
     elif mode == "token-capacity":
         from storage.tables import token_capacity
         assert len(artifacts) == 1 and artifacts[0] in token_capacity.CASES
@@ -841,7 +841,8 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                     authority = start() if ready else launch()
                     return authority
 
-                append_interruption.exercise(node, caller, url, profile, root, artifacts[0], kill_node, open_node)
+                append_interruption.exercise(node, caller, url, profile, root, artifacts[0].removeprefix("truncate-"),
+                                             kill_node, open_node, reset=artifacts[0].startswith("truncate-"))
                 return
             if mode == "station-transaction":
                 from runtime.station.transactional import exercise
@@ -1769,8 +1770,9 @@ def main_with_callers(peers=None):
     # fault-schedule journals are unrelated to this reachability proof.
     if sys.argv[3:] == ["append-interruption"]:
         from storage.tables.append_interruption import POINTS
-        for point in POINTS:
-            run(sys.argv[1], sys.argv[2], "append-interruption", point)
+        for prefix in ("", "truncate-"):
+            for point in POINTS:
+                run(sys.argv[1], sys.argv[2], "append-interruption", prefix + point)
         return
     if sys.argv[3:] == ["token-capacity"]:
         from storage.tables import token_capacity

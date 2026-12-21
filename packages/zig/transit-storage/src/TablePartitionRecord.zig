@@ -125,7 +125,7 @@ pub const Operation = struct {
             self.basis.changed_lsn > self.basis.position.next_lsn or
             (self.phase == .rejected) != (self.reason != .none)) return error.InvalidTableOperation;
         switch (self.binding.action) {
-            .insert, .update, .delete => {},
+            .insert, .update, .delete, .truncate => {},
             else => return error.InvalidTableOperation,
         }
     }
@@ -174,6 +174,13 @@ pub const Record = struct {
         try self.root.validate();
         if (self.root.next_lsn != try std.math.add(u64, lsn, 1)) return error.InvalidTableHistory;
         if (self.action == .declaration and self.root.changed_lsn != self.root.next_lsn) return error.InvalidTableHistory;
+        if (self.action == .mutation and self.action.mutation.binding.action == .truncate) {
+            const reset = self.action.mutation;
+            if (reset.transaction != null or reset.ingestion != .bulk or self.root.kind != .table or
+                self.root.live_rows != 0 or reset.outcome.matched != reset.outcome.affected or
+                self.root.changed_lsn != self.root.next_lsn or
+                !std.meta.eql(reset.binding.expected_definition, @as(?d.Definition, self.root.interpretation))) return error.InvalidTableHistory;
+        }
         if (self.action == .mutation) if (self.action.mutation.transaction) |tx| {
             try tx.prepared.validate();
             try tx.decision.validate();
@@ -221,6 +228,7 @@ pub const Record = struct {
 };
 
 pub fn encode(record: Record, rows: []const u8, output: []u8) ![]const u8 {
+    if (record.action == .mutation and record.action.mutation.binding.action == .truncate and rows.len != 0) return error.InvalidTableHistory;
     if (output.len < header_bytes) return error.RecordTooLarge;
     var writer: std.Io.Writer = .fixed(output[header_bytes..][0..@min(max_metadata_bytes, output.len - header_bytes)]);
     try std.json.Stringify.value(record, .{}, &writer);
@@ -251,6 +259,7 @@ pub fn decode(allocator: std.mem.Allocator, bytes: []const u8, lsn: u64) !Decode
     const parsed = try std.json.parseFromSlice(Record, allocator, bytes[header_bytes..][0..length], .{});
     defer parsed.deinit();
     try parsed.value.validate(lsn);
+    if (parsed.value.action == .mutation and parsed.value.action.mutation.binding.action == .truncate and bytes.len != header_bytes + length) return error.InvalidTableHistory;
     return .{ .record = parsed.value, .rows = bytes[header_bytes + length ..] };
 }
 

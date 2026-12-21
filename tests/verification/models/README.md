@@ -458,9 +458,12 @@ compiler. No-op, empty and invalid-work profiles distinguish matched from change
 counts and complete rejection from partial publication.
 
 Twenty safety profiles cover INSERT/UPDATE/DELETE/TRUNCATE under separate
-acceptance and candidate combined acceptance. TRUNCATE is a **proposed** atomic
+acceptance and candidate combined acceptance. TRUNCATE is an atomic
 empty successor that preserves object/definition identity and advances the data
-frontier even when empty. It has no runtime adapter. The combined profile
+frontier even when empty. Three additional controls suppress the empty reset frontier,
+substitute the latest basis or count the remaining rows at retry. Replay
+each counterexample against TablePartition. A fourth trace loses the reply,
+inserts a row, checkpoints and reopens before retry and observation. The combined profile
 abstracts one terminal Table decision. The routing adapter below exercises
 that path for staged inserts. The model alone cannot justify removing a sync.
 

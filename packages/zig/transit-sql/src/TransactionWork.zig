@@ -96,7 +96,8 @@ pub fn build(allocator: std.mem.Allocator, io: std.Io, config: g.DatabaseAccount
                     result.work = .{ .savepoint = .{ .key = owner, .request = try Lifecycle.prepareSavepoint(current, operation, value.action) } };
                 } else {
                     switch (value.statement.plan) {
-                        .dml, .kv_write, .log_offset => {},
+                        .dml => if (value.statement.kind() == .truncate) return error.UnsupportedTransactionStatement,
+                        .kv_write, .log_offset => {},
                         .log_append => if (value.statement.output != null) return error.UnsupportedTransactionStatement,
                         .log_settlement => if (value.statement.kind() != .ack) return error.UnsupportedTransactionStatement,
                         else => return error.UnsupportedTransactionStatement,

@@ -529,6 +529,20 @@ pub const features = [_]l.FeatureDescriptor{
         .profile = "Single-Table CREATE VIEW and DROP VIEW RESTRICT through native SQL; current or historical SELECT/DESCRIBE/EXPLAIN over accepted views",
         .evidence_sources = &.{ "packages/zig/transit-query-direct/src/DirectView.zig", "tests/interfaces/sql_sessions/history.py", "packages/zig/transit-sql-frontend/src/ViewDdl.zig", "tests/interfaces/installation/server_sql_types.py" },
     },
+    .{
+        .id = "X-TABLE-TRUNCATE",
+        .standard = .transit_extension_v1,
+        .edition_clause = "TABLE_DML_V1 §TRUNCATE TABLE",
+        .title = "Single-Table TRUNCATE with authoritative removed-row counts",
+        .owner = "packages/zig/transit-sql-frontend/src/TableDml.zig",
+        .dependencies = &.{"F031-F034"},
+        .deviations = "One ordinary Table in autocommit. No identity options, lists, predicates or cascades. Both counts equal the predecessor row count.",
+        .corpus_sources = &.{"contracts/sql/corpus/mutations.json"},
+        .states = .{ .parse = .implemented, .lower = .implemented, .execute = .implemented, .recover = .implemented, .transport = .implemented },
+        .reference_verified = false,
+        .profile = "Direct Table declaration and frozen logical data position",
+        .evidence_sources = &.{ "tests/query/sql/mutations.py", "packages/zig/transit-storage/src/table_statement_test.zig", "tests/interfaces/sql_sessions/truncate.py" },
+    },
 };
 
 pub const compiler_cases = [_]l.CompilerCase{

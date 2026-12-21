@@ -48,7 +48,7 @@ def directory(binaries):
 
 def run(node, catalog, ledger, host, gateway, configuration_host, console, slice="all", repeat="5", instrumentation="", *, parameterized=False):
     session_slices = ('sessions', 'sessions-basic', 'sessions-log', 'sessions-wait', 'sessions-kv',
-                      'sessions-table', 'sessions-integrity', 'sessions-decisions', 'sessions-history', 'transactions')
+                      'sessions-table', 'sessions-integrity', 'sessions-truncate', 'sessions-decisions', 'sessions-history', 'transactions')
     assert slice in session_slices or slice in ('all', 'types', 'faults', 'controls', 'cli', 'settings',
                                                 'lifecycle', 'benchmark', 'schema', 'console-statements')
     assert instrumentation in ('', '--instrument')
@@ -309,6 +309,11 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                 if slice == 'sessions-history':
                     from interfaces.sql_sessions.history import run as history
                     history(root, session_port, *client_options(root, sql_port, mysql_port), restart_sessions, lambda mode, *args: call(catalog, mode, *args), session_faults, select_source)
+                    return
+                if slice == 'sessions-truncate':
+                    from interfaces.sql_sessions.truncate import run as truncate
+                    truncate(root, session_port, *client_options(root, sql_port, mysql_port), restart_sessions,
+                             lambda mode, *args: call(catalog, mode, *args), session_faults, str(Path(console).resolve()))
                     return
                 if slice == 'sessions-integrity':
                     from interfaces.sql_sessions.integrity import run as integrity

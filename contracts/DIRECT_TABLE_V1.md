@@ -113,7 +113,7 @@ refuses new work. The frozen data operation retains its own identity.
   acceptance and `table_result` is null. Execute or resume only the accepted
   intent. Its data owner establishes completion separately.
 - `commit_table` takes the same binding shape for a fully staged, single-partition
-  Table insert, update or delete. Under exclusive local Catalog access, the
+  Table insert, update, delete or truncate. Under exclusive local Catalog access, the
   owner verifies the saved work and decides the token and DML in one Table WAL
   append. Its position names that decision. The result is `committed` with
   the original position, matched, affected and live row counts, or `rejected`
@@ -1748,13 +1748,13 @@ saved work owns its schema/default bytes. Loading that work neither resolves a
 name again nor admits it. Conditional no-ops retain the complete proposed SQL
 text and dialect commitment, including clauses that are not installed.
 
-`DirectTablePreparedDml` prepares INSERT, UPDATE and DELETE through Fuze's shared
+`DirectTablePreparedDml` prepares INSERT, UPDATE, DELETE and TRUNCATE through Fuze's shared
 typed template compiler. It checks the exact definition and requested mutation
 right before and after compilation. Binding rechecks that identity, validates
 typed parameters and returns independent `DirectTableIntent` bytes without
 admission. Numbered Transit/PostgreSQL parameters and MySQL positional parameters
 use the existing dialect rules. INSERT derives row identities from the new
-operation; UPDATE/DELETE freeze the observed logical basis through its accepted
+operation; UPDATE/DELETE/TRUNCATE freeze the observed logical basis through its accepted
 frontier. Parameter binding never becomes a recovery operation.
 
 `DirectTableValues.Reference` and `PreparedBinding` are lossless host
@@ -1938,7 +1938,7 @@ uses the existing canonical native catalog intent digest. The storage owner
 also retains and compares the complete immutable admitted payload.
 
 `admit_statement` carries `binding`, the exact `interpretation`, FTS1 `schema`
-and an FDM1 `plan` as canonical binary fields. It admits typed UPDATE or DELETE;
+and an FDM1 `plan` as canonical binary fields. It admits typed UPDATE, DELETE or TRUNCATE.
 INSERT uses the concrete row operation. A data-frontier expectation is mandatory.
 Its intent digest uses `transit.table.direct.statement.v1`, a zero byte and
 canonical JSON of `interpretation`, `schema`, `plan` in that order. The retained
@@ -2584,3 +2584,18 @@ Current rights are checked before disclosure. Metadata and names returned by the
 shared caller are owned by its output arena, independent of transport scratch.
 Foreign definitions, altered original content and mismatched response identities
 reject before use. No declaration, read, replay or EXPLAIN dispatches HTTP.
+
+## Single-Table reset
+
+The `truncate` binding uses the current DELETE right on the exact Table,
+including the normal database and namespace checks. Its required definition
+and data cut fence publication. A changed logical basis rejects. Keep the
+current CHECK and staged NOT ENFORCED foreign key definitions intact. No
+referential action runs. There is no cross-object write participant.
+
+A complete eligible intent goes through `commit_table`. Its one terminal
+decision includes the client index entry, one account charge, original
+operation ID and [reset outcome](TRANSIT_STORAGE_V1.md#table-reset). A retry
+resolves that receipt before considering current names. A mismatched request
+under the same account token conflicts. Current inspection rights still gate
+disclosure, including after later inserts or a name replacement.

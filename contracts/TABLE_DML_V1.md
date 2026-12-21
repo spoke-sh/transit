@@ -1,6 +1,6 @@
 # Typed Table DML compiler v1
 
-`TableDml` compiles finite INSERT/UPDATE/DELETE against an explicitly supplied
+`TableDml` compiles finite INSERT/UPDATE/DELETE/TRUNCATE against an explicitly supplied
 Table name and [complete schema](TABLE_SCHEMA_V1.md). It returns owned typed rows,
 stable column assignments and a shared logical predicate. This is a compiler
 contract, not catalog resolution, authorization or native SQL admission. Its
@@ -48,12 +48,12 @@ This additional typed-caller bound does not change SQL's 1 MiB text limit.
 ## Schema-bound plan payload
 
 `TableDmlCodec` encodes `FDM1`, the 32-byte full schema fingerprint, a u8-length
-UTF-8 Table name, and action tag INSERT=1, UPDATE=2 or DELETE=3. Names contain
+UTF-8 Table name, and action tag INSERT=1, UPDATE=2, DELETE=3 or TRUNCATE=4. Names contain
 1–255 bytes without NUL. Integers are little-endian. INSERT adds row count:u16
 and each complete structured row as length:u32 plus canonical bound cell bytes.
 UPDATE adds assignment count:u16 and each stable column ID:u64 followed by
 DEFAULT=0 or value=1; a value uses length:u32 and bound bytes under that column.
-DELETE has no action payload.
+DELETE and TRUNCATE have no action payload.
 
 Every action ends with predicate presence:u8. A present predicate has instruction
 count:u8 and tags atom=0, NOT=1, AND=2, OR=3. Atoms encode all=0; state=1 followed
@@ -138,9 +138,23 @@ runtime or recovery guarantees.
 
 ## Typed templates
 
-`TableDmlPrepared` owns schema-bound INSERT/UPDATE/DELETE templates and accepts
+`TableDmlPrepared` owns schema-bound INSERT/UPDATE/DELETE/TRUNCATE templates and accepts
 ordered typed operands, including SQL NULL, through the shared binder. Parameters
 occupy complete values or right comparison operands. Preparation and binding are
 pure; catalog identity and current permissions belong to the caller. See
 [catalog Table preparation](SQL_PARAMETERS_V1.md#catalog-table-preparation) for
 placeholder profiles, bounds, ownership and recovery.
+
+## TRUNCATE TABLE
+
+`TRUNCATE TABLE [schema.]name` binds one ordinary Table. The typed action
+`truncate` has no operands. Both standalone FDM1 and its embedded payload use
+action byte 4 followed by predicate-presence byte 0. Its fingerprint uses the
+same distinct action tag. A predicate, list, identity option, referential
+action, alias, RETURNING clause or trailing statement rejects. Identifier
+quoting and folding follow the other Table commands. The word `truncate`
+remains available as an identifier in identifier positions.
+
+Only the direct Table owner can publish the [reset](TRANSIT_STORAGE_V1.md#table-reset).
+The empty successor has its own logical position even when DELETE would match
+no rows. There is no per-key change list.

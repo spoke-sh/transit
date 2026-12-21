@@ -13,7 +13,10 @@ on the [pinned Transit and SDK pair](#matching-definition-qualification).
 All four [installed SDK lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
 passed. Complete the clean storage and SQL lanes on the pinned Transit
 commit and resolve the [local console gate](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
-before [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
+on that definition. In parallel, qualify
+[G.2](#g2-and-g3-complete-table-commands-and-measure-latency) with its
+own matching SDK pin. The [local reset checks](../history/qualification/verification.md#single-table-reset-on-local-disk--2026-12-20)
+cover both retained snapshots and recovery after reply loss.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -416,13 +419,13 @@ W3/W7 qualification remains open alongside W5/W6 publication batching and a
 combined single-partition commit. Startup and recovery-triggered pending scans,
 separate Catalog acceptance/settlement, cold snapshot replacement and first-publication work still
 cost time. The 190 ms then 19 ms INSERT targets and 10–20 ms warm SELECT target
-are not met by these samples. No runtime TRUNCATE support is added.
+are not met by these samples. These measurements predate Table resets.
 
-#### Proposed TRUNCATE contract for implementation
+#### TRUNCATE contract and qualification
 
-TRUNCATE remains unsupported by the current SQL execution contract. Its modeled
-operation fixes the following implementation direction before grammar/runtime
-work and the required current-v1 cutover:
+The [executable SQL profile](../handbook/reference/tables.md#clearing-a-table)
+covers one autocommit Table. G.2 requires the following properties on a
+matching Transit and SDK definition before qualification can close.
 
 - Publish an empty successor of the existing Table. Preserve object, definition,
   schema, grants and original operation receipts; never implement it as DROP and
@@ -1675,14 +1678,14 @@ explains how to recover after a lost reply.
   SDK evidence. Close G.1b and [account-wide decision recovery](#completion-evidence)
   only when the pair passes. A missing, skipped or failed check leaves them open.
 
-The next review can then take up `TRUNCATE TABLE` in G.2. G.3 latency,
+G.2 proceeds in parallel on a separate definition. G.1b remains open on its original pair. G.3 latency,
 Station replacement, deployment qualification and release publication remain
 outside this slice.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
 - [ ] **Executable `TRUNCATE TABLE` (`G.2`):**
-   Implement the [modeled `TRUNCATE` contract](#proposed-truncate-contract-for-implementation)
+   Qualify the [`TRUNCATE` contract](#truncate-contract-and-qualification)
    across grammar, `transit-sql`, `DirectCatalog`, `TablePartition`,
    `SQL_RESULTS_V1` and the native SQL, console, PostgreSQL and MySQL callers
    under a coordinated `Growth.current_definition` cutover.
@@ -1695,6 +1698,33 @@ outside this slice.
    `INSERT` through the original native token. Preserve the
    [gateway's lost-reply semantics](../../contracts/SQL_GATEWAY_V1.md)
    without transparent SQL resubmission.
+
+   Review the following work together for one current-v1 cutover. Keep
+   [G.1b qualification](#matching-definition-qualification) on its pinned
+   sources. A later build cannot supply a missing result for that pair.
+
+   - [x] **Contract and controls.** Specify one qualified Table name in
+     autocommit, current DELETE authority, exact object and definition,
+     frozen data position and a distinct reset action. Reject unsupported
+     options, non-Table targets and private transaction use before admission.
+     Exercise empty and nonempty resets, stale data and original-token
+     replay against the write lifecycle model.
+   - [x] **Storage and recovery.** Derive both counts from predecessor
+     metadata. Clear the live indexes without a scan or per-key tombstones.
+     Check the empty reset's frontier during publication and replay alongside
+     a no-op UPDATE control. Preserve definitions, receipts, grants, leases,
+     operation identities and retained predecessors through collection.
+   - [ ] **Admission and completion.** Use the fenced account token and one
+     Table decision. Race a concurrent writer, revoke access before publication
+     and after buffering, lose the terminal reply and recover by token and ID.
+     Verify the original counts after reinsertion and reject attempts to
+     retarget a prepared command after name reuse.
+   - [ ] **Consumers and evidence.** Compare native, console, PostgreSQL and
+     MySQL completions, including zero counts. Regenerate the affected
+     schemas and fixtures, reject incompatible saved inputs, pin the new
+     candidate in the SDK repository and record results for the matching
+     sources before closing G.2.
+
 - [ ] **Read-after-write refinement and matched `19 ms` / `10–20 ms` latency qualification (`G.3`):**
    Eliminate remaining redundant cohosted control/cut overhead while preserving
    `#356`/`#359` snapshot capture, policy-epoch fencing and first-publication
@@ -2650,7 +2680,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) on one matching definition, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) on its pinned definition alongside G.2, then measure G.3 with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 

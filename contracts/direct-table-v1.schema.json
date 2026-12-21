@@ -75,7 +75,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -2815,7 +2815,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T72": {
@@ -9005,7 +9006,7 @@
         "T327": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T328": {
@@ -9095,7 +9096,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T332": {
@@ -18137,7 +18139,7 @@
                 "definition": {
                   "type": "string",
                   "enum": [
-                    "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                    "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                   ]
                 },
                 "realm": {
@@ -20180,7 +20182,7 @@
                                                     "definition": {
                                                       "type": "string",
                                                       "enum": [
-                                                        "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                                                        "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                                                       ]
                                                     },
                                                     "realm": {
@@ -20943,7 +20945,7 @@
                                         "definition": {
                                           "type": "string",
                                           "enum": [
-                                            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                                            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                                           ]
                                         },
                                         "interpretation": {
@@ -21947,7 +21949,7 @@
                                                         "definition": {
                                                           "type": "string",
                                                           "enum": [
-                                                            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                                                            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                                                           ]
                                                         },
                                                         "realm": {
@@ -24968,7 +24970,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -27673,7 +27675,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T76": {
@@ -35990,7 +35993,7 @@
         "T424": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T425": {
@@ -36028,7 +36031,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T427": {
@@ -38981,7 +38985,7 @@
         "T551": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T552": {
@@ -39378,7 +39382,7 @@
         "T574": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T575": {
@@ -43656,7 +43660,7 @@
         "T745": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T746": {
@@ -43668,7 +43672,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T747": {
@@ -47088,7 +47093,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -47380,7 +47385,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T14": {
@@ -49821,7 +49827,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T3": {
@@ -50593,7 +50599,7 @@
         "T3": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T4": {
@@ -51456,7 +51462,7 @@
         "T6": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T7": {
@@ -52210,7 +52216,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T3": {
@@ -52808,7 +52814,7 @@
         "T3": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T4": {
@@ -54016,7 +54022,7 @@
         "T5": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T6": {
@@ -55172,7 +55178,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -55567,7 +55573,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -55798,7 +55804,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T11": {
@@ -56588,7 +56595,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -58624,7 +58631,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -58822,7 +58829,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T11": {
@@ -59225,7 +59233,7 @@
         "T1": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T2": {
@@ -59755,7 +59763,7 @@
         "T6": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T7": {
@@ -67274,6 +67282,18 @@
                   "$ref": "#/$defs/HostAction/$defs/T2"
                 }
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "truncate"
+              ],
+              "properties": {
+                "truncate": {
+                  "$ref": "#/$defs/HostAction/$defs/T2"
+                }
+              }
             }
           ]
         },
@@ -67840,7 +67860,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T291": {
@@ -68416,7 +68437,7 @@
           ],
           "x-transit-defaults": {
             "version": 1,
-            "definition": "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7",
+            "definition": "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908",
             "max_columns": 128,
             "max_rows": 1024,
             "max_sql_bytes": 1048576,
@@ -68436,7 +68457,7 @@
         "T4": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T5": {
@@ -70458,7 +70479,7 @@
                 "definition": {
                   "type": "string",
                   "enum": [
-                    "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                    "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                   ]
                 },
                 "realm": {
@@ -72535,7 +72556,7 @@
                                                     "definition": {
                                                       "type": "string",
                                                       "enum": [
-                                                        "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                                                        "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                                                       ]
                                                     },
                                                     "realm": {
@@ -73316,7 +73337,7 @@
                                         "definition": {
                                           "type": "string",
                                           "enum": [
-                                            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                                            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                                           ]
                                         },
                                         "interpretation": {
@@ -74323,7 +74344,7 @@
                                                         "definition": {
                                                           "type": "string",
                                                           "enum": [
-                                                            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+                                                            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
                                                           ]
                                                         },
                                                         "realm": {
@@ -82370,7 +82391,7 @@
         "T317": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T318": {
@@ -83182,7 +83203,8 @@
             "drop",
             "insert",
             "update",
-            "delete"
+            "delete",
+            "truncate"
           ]
         },
         "T357": {
@@ -84543,7 +84565,7 @@
         "T2": {
           "type": "string",
           "enum": [
-            "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+            "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
           ]
         },
         "T3": {

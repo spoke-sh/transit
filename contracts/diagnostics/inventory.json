@@ -6452,7 +6452,7 @@
         "ClientTokenConflict": 3,
         "DataIdentityConflict": 4,
         "IncompatibleDefinition": 1,
-        "InvalidClientToken": 24,
+        "InvalidClientToken": 25,
         "InvalidDocumentSourceState": 2,
         "InvalidOwnedRecord": 2,
         "InvalidSourceCaptureState": 2,
@@ -9342,7 +9342,8 @@
         "InvalidTableIntent": 6,
         "TableBatchTooLarge": 1,
         "TableDefinitionChanged": 1,
-        "TablePayloadTooLarge": 1
+        "TablePayloadTooLarge": 1,
+        "UnsupportedStatement": 1
       },
       "outcomes": {
         "Work": [
@@ -9835,7 +9836,7 @@
         "DataIdentityConflict": 3,
         "IncompatibleDefinition": 1,
         "InvalidKVResponse": 1,
-        "InvalidTableResponse": 175
+        "InvalidTableResponse": 176
       },
       "outcomes": {},
       "error_sets": {},
@@ -12023,7 +12024,8 @@
         "Mutation.action": [
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ]
       },
       "error_sets": {},
@@ -21256,7 +21258,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 64,
+        "try": 65,
         "catch": 0
       },
       "imports": [
@@ -21921,8 +21923,8 @@
         "InvalidDataContent": 1,
         "InvalidDataDefinition": 5,
         "InvalidDataIdentity": 2,
-        "InvalidDataOperation": 1,
-        "InvalidDataPosition": 4,
+        "InvalidDataOperation": 2,
+        "InvalidDataPosition": 5,
         "InvalidPublicationLimits": 1,
         "InvalidResourceInitialization": 4,
         "InvalidSnapshotCoverage": 2
@@ -21935,7 +21937,8 @@
           "drop",
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ],
         "Commit.ingestion": [
           "point",
@@ -22856,7 +22859,7 @@
           "deadline"
         ],
         "Definition": [
-          "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+          "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908"
         ],
         "Effect.phase": [
           "pending",
@@ -36214,7 +36217,7 @@
         "CellTooLarge": 1,
         "DuplicateAssignment": 2,
         "InvalidMutationColumns": 6,
-        "InvalidMutationPlan": 1,
+        "InvalidMutationPlan": 2,
         "InvalidParameterIndex": 2,
         "InvalidRowWidth": 1,
         "MutationBatchTooLarge": 5,
@@ -36231,12 +36234,14 @@
         "Action": [
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ],
         "Syntax.action": [
           "insert",
           "update",
-          "delete"
+          "delete",
+          "truncate"
         ]
       },
       "error_sets": {},
@@ -36272,7 +36277,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 111,
+        "try": 114,
         "catch": 5
       },
       "imports": [
@@ -36314,7 +36319,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 75,
+        "try": 76,
         "catch": 0
       },
       "imports": [
@@ -38784,7 +38789,7 @@
     "packages/zig/transit-sql-results/src/root.zig": {
       "errors": {
         "InvalidCommandCompletion": 12,
-        "InvalidCommandCounts": 2,
+        "InvalidCommandCounts": 3,
         "InvalidResultRow": 1,
         "MissingWorkloadCoverage": 1,
         "MissingWorkloadEvidence": 1,
@@ -38798,6 +38803,7 @@
           "insert",
           "update",
           "delete",
+          "truncate",
           "put",
           "create_table",
           "alter_table",
@@ -39196,7 +39202,7 @@
         "MissingGatewayTerminal": 1,
         "OutOfMemory": 1,
         "TableNotFound": 3,
-        "UnsupportedMigrationStatement": 1
+        "UnsupportedMigrationStatement": 3
       },
       "outcomes": {},
       "error_sets": {},
@@ -40600,6 +40606,7 @@
           "insert",
           "update",
           "delete",
+          "truncate",
           "put",
           "get",
           "create",
@@ -40786,7 +40793,7 @@
         "SqlTransactionPending": 1,
         "TransactionIdentityConflict": 1,
         "TransactionOperationRequired": 2,
-        "UnsupportedTransactionStatement": 9
+        "UnsupportedTransactionStatement": 10
       },
       "outcomes": {
         "Request": [
@@ -45950,7 +45957,8 @@
         "TableRetired": 1,
         "TableSchemaChanged": 1,
         "TableWriteBasisChanged": 1,
-        "TableWriteNotFound": 1
+        "TableWriteNotFound": 1,
+        "UnsupportedTableAction": 4
       },
       "outcomes": {},
       "error_sets": {},
@@ -50150,7 +50158,7 @@
         "InvalidKVOperation": 4,
         "InvalidTableKey": 6,
         "InvalidTableMutationIntent": 13,
-        "InvalidTableStatementIntent": 1,
+        "InvalidTableStatementIntent": 3,
         "KVValueTooLarge": 1,
         "TableBatchTooLarge": 1,
         "TableMutationIntentMissing": 1,
@@ -50195,7 +50203,7 @@
     "packages/zig/transit-storage/src/TableEvidence.zig": {
       "errors": {
         "IncompatibleDefinition": 2,
-        "InvalidTableEvidence": 17,
+        "InvalidTableEvidence": 18,
         "TableEvidenceMissing": 1
       },
       "outcomes": {
@@ -50360,7 +50368,7 @@
         "InvalidTableCompactionBudget": 1,
         "InvalidTableDeclaration": 1,
         "InvalidTableFlushBudget": 1,
-        "InvalidTableHistory": 56,
+        "InvalidTableHistory": 57,
         "InvalidTableIdentity": 1,
         "InvalidTableInterpretation": 15,
         "InvalidTableKey": 3,
@@ -50418,7 +50426,7 @@
         "TransactionObjectNotSelected": 1,
         "TransactionPrepared": 9,
         "UnknownColumn": 5,
-        "UnsupportedTableAction": 3,
+        "UnsupportedTableAction": 4,
         "UnsupportedTransactionStatement": 1,
         "WriteFailed": 3
       },
@@ -50506,6 +50514,7 @@
         "expireHistory()": "<inferred>",
         "filteredCursorFingerprint()": "<inferred>",
         "filteredCursorSource()": "<inferred>",
+        "finishStatement()": "<inferred>",
         "flush()": "<inferred>",
         "flushThrough()": "<inferred>",
         "flushThroughRows()": "<inferred>",
@@ -50638,7 +50647,7 @@
     "packages/zig/transit-storage/src/TablePartitionRecord.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
-        "InvalidTableHistory": 12,
+        "InvalidTableHistory": 15,
         "InvalidTableKey": 1,
         "InvalidTableOperation": 2,
         "InvalidTableReceipt": 1,
@@ -52033,7 +52042,7 @@
       "signedNumber": "( PLUS | MINUS ) ? NUMBER",
       "signedInteger": "( PLUS | MINUS ) ? INTEGER",
       "limitClause": "LIMIT ( INTEGER | PARAMETER )",
-      "mutationStatement": "INSERT INTO qualifiedName ( LPAREN identifier ( COMMA identifier ) * RPAREN ) ? VALUES mutationRow ( COMMA mutationRow ) * | UPDATE qualifiedName SET assignment ( COMMA assignment ) * whereClause ? | DELETE FROM qualifiedName whereClause ?",
+      "mutationStatement": "INSERT INTO qualifiedName ( LPAREN identifier ( COMMA identifier ) * RPAREN ) ? VALUES mutationRow ( COMMA mutationRow ) * | UPDATE qualifiedName SET assignment ( COMMA assignment ) * whereClause ? | DELETE FROM qualifiedName whereClause ? | TRUNCATE TABLE qualifiedName",
       "assignment": "columnReference EQ mutationValue",
       "mutationValue": "DEFAULT | literal",
       "mutationRow": "LPAREN mutationValue ( COMMA mutationValue ) * RPAREN",
@@ -52121,7 +52130,7 @@
       "identifier": "columnIdentifier | CONSTRAINT | CHECK | FOREIGN | REFERENCES",
       "columnIdentifier": "VIEW | settingIdentifier | STREAMS | QUEUES | SNAPSHOT | CURRENT | PROJECTING | DATAFLOW | REVISION | AUTHORIZE | ACTIVATE | SUSPEND | RESUME | REFRESH | RETIRE",
       "settingIdentifier": "legacyIdentifier | JOIN | INNER | LEFT | OUTER | RIGHT | FULL | CROSS | NATURAL | GROUP | BY | HAVING | ORDER",
-      "legacyIdentifier": "IDENTIFIER | QUOTED_IDENTIFIER | MISSING | TYPE_ERROR | VALUE | CONFLICT | UINT64 | FLOAT64 | EXPLAIN | INSERT | UPDATE | DELETE | SET | VALUES | COUNT | SUM | PUT | GET | KEYS | ABSENT | PRESENT | ALTER | DROP | ADD | COLUMN | RENAME | RESTRICT | DEFAULT | PRIMARY | KEY | IF | EXISTS | COLLATE | UTF8_BINARY | ASCII_CI | EBCDIC_CP037 | EBCDIC_037_PAD | EBCDIC_1047_NOPAD | AT | DECIMAL_ADD | DECIMAL_SUBTRACT | DECIMAL_MULTIPLY | DECIMAL_DIVIDE | DECIMAL_RESCALE | RANGE_OVERLAPS | RANGE_CONTAINS | RANGE_ADJACENT | RANGE_COMPARE | VECTOR_DISTANCE | TIME_BUCKET | LOCAL_TO_UTC | RANGE | MULTIRANGE | VECTOR | ROUNDING | METRIC | TIMEZONE | TZDB | TZIF | DATA | TYPE | STRUCT | ROW | LIST | ARRAY | MAP | UNION | OPTIONAL | WITHOUT | ZONE | X | DATE | TIME | TIMESTAMP | UUID | JSON | INTERVAL | DOUBLE | PRECISION | CHARACTER | VARYING | ROLE | LOGIN | NOLOGIN | CREATEROLE | NOCREATEROLE | SCHEMA | DATABASE | AUTHORIZATION | OWNER | CURRENT_ROLE | CURRENT_USER | SESSION_USER | PUBLIC | ALL | PRIVILEGES | OPTION | ADMIN | INHERIT | CASCADE | NONE | RESET | CONNECT | USAGE | IN | BEGIN | START | TRANSACTION | WORK | ISOLATION | LEVEL | SERIALIZABLE | READ | ONLY | WRITE | COMMIT | OFFSET | ROLLBACK | SAVEPOINT | RELEASE | TRANSIT_RELOAD_CONF | TRANSIT_SETTINGS | TRANSIT_CONFIG_RELOADS | ASC | DESC | NULLS | FIRST | LAST | SOURCE | STORAGE | STREAM | STREAM_SLICE | QUEUE | PARTITION | PARTITIONS | HASH | PRODUCE | ENQUEUE | PRODUCER | ID | EPOCH | SEQUENCE | VISIBLE_AT | RETURNING | CONSUME | CLAIM | LEASE | WAIT | ACK | NACK | EXTEND | RECEIPT | ENFORCED | VALID | VALIDATE | NO | ACTION",
+      "legacyIdentifier": "IDENTIFIER | QUOTED_IDENTIFIER | MISSING | TYPE_ERROR | VALUE | CONFLICT | UINT64 | FLOAT64 | EXPLAIN | INSERT | UPDATE | DELETE | TRUNCATE | SET | VALUES | COUNT | SUM | PUT | GET | KEYS | ABSENT | PRESENT | ALTER | DROP | ADD | COLUMN | RENAME | RESTRICT | DEFAULT | PRIMARY | KEY | IF | EXISTS | COLLATE | UTF8_BINARY | ASCII_CI | EBCDIC_CP037 | EBCDIC_037_PAD | EBCDIC_1047_NOPAD | AT | DECIMAL_ADD | DECIMAL_SUBTRACT | DECIMAL_MULTIPLY | DECIMAL_DIVIDE | DECIMAL_RESCALE | RANGE_OVERLAPS | RANGE_CONTAINS | RANGE_ADJACENT | RANGE_COMPARE | VECTOR_DISTANCE | TIME_BUCKET | LOCAL_TO_UTC | RANGE | MULTIRANGE | VECTOR | ROUNDING | METRIC | TIMEZONE | TZDB | TZIF | DATA | TYPE | STRUCT | ROW | LIST | ARRAY | MAP | UNION | OPTIONAL | WITHOUT | ZONE | X | DATE | TIME | TIMESTAMP | UUID | JSON | INTERVAL | DOUBLE | PRECISION | CHARACTER | VARYING | ROLE | LOGIN | NOLOGIN | CREATEROLE | NOCREATEROLE | SCHEMA | DATABASE | AUTHORIZATION | OWNER | CURRENT_ROLE | CURRENT_USER | SESSION_USER | PUBLIC | ALL | PRIVILEGES | OPTION | ADMIN | INHERIT | CASCADE | NONE | RESET | CONNECT | USAGE | IN | BEGIN | START | TRANSACTION | WORK | ISOLATION | LEVEL | SERIALIZABLE | READ | ONLY | WRITE | COMMIT | OFFSET | ROLLBACK | SAVEPOINT | RELEASE | TRANSIT_RELOAD_CONF | TRANSIT_SETTINGS | TRANSIT_CONFIG_RELOADS | ASC | DESC | NULLS | FIRST | LAST | SOURCE | STORAGE | STREAM | STREAM_SLICE | QUEUE | PARTITION | PARTITIONS | HASH | PRODUCE | ENQUEUE | PRODUCER | ID | EPOCH | SEQUENCE | VISIBLE_AT | RETURNING | CONSUME | CLAIM | LEASE | WAIT | ACK | NACK | EXTEND | RECEIPT | ENFORCED | VALID | VALIDATE | NO | ACTION",
       "AT": "'AT'",
       "DECIMAL_ADD": "'DECIMAL_ADD'",
       "DECIMAL_SUBTRACT": "'DECIMAL_SUBTRACT'",
@@ -52310,6 +52319,7 @@
       "INSERT": "'INSERT'",
       "UPDATE": "'UPDATE'",
       "DELETE": "'DELETE'",
+      "TRUNCATE": "'TRUNCATE'",
       "SET": "'SET'",
       "VALUES": "'VALUES'",
       "CREATE": "'CREATE'",

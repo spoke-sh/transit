@@ -281,3 +281,12 @@ it neither grants current access nor retains source rows.
 `connector`; matched/changed row counts are absent. Only the owning Catalog's
 applied, rejected or cancelled terminal receipt establishes completion. SOURCE
 publication establishes a declaration, not HTTP execution or captured rows.
+
+## Table reset completion
+
+A successful `truncate` is an applied Table command with an operation ID,
+no result schema or rows and required unsigned counts. Both `matched` and
+`changed` equal the number of live rows immediately before the decision.
+On an empty Table both are zero. A rejection reports zero changes. A missing
+reply conveys no count. Recovery returns the saved counts even after later
+writes.

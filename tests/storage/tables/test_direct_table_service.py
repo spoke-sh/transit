@@ -300,6 +300,8 @@ class AppendInterruptionEvidence(unittest.TestCase):
         result = dict(position=position, matched=1, affected=1, live_rows=1)
         receipt = dict(binding=binding, operation_id=4, position=position, table_result=dict(committed=result))
         interruption.check_decision(before, after, receipt, binding)
+        with self.assertRaises(AssertionError):
+            interruption.check_decision(before, after, receipt, binding, reset=True)
         for invalid in (before, {**after, (2, 3): (3, b"b")}, {**after, (1, 1): (4, b"c")}):
             with self.assertRaises(AssertionError):
                 interruption.check_decision(before, invalid, receipt, binding)

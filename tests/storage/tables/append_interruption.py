@@ -1,4 +1,4 @@
-"""Interrupt a signed Table insert inside the local WAL. Inspect disk before recovery."""
+"""Interrupt a signed Table INSERT or empty TRUNCATE inside the local WAL. Inspect disk before recovery."""
 import hashlib
 import json
 from pathlib import Path
@@ -83,14 +83,15 @@ def check_suffix(point, previous, current, frame, definition):
         assert suffix[128 + payload:] == bytes(-payload % 64)
 
 
-def check_decision(before, after, receipt, binding):
+def check_decision(before, after, receipt, binding, *, reset=False):
     assert before.items() <= after.items()
     assert after.keys() - before.keys() == {(2, 2)} and after[2, 2][0] == 3
     assert receipt["binding"] == binding and receipt["operation_id"] == 4
     assert receipt["position"] == dict(partition=2, next_lsn=3)
     result = receipt["table_result"]["committed"]
     assert result["position"] == receipt["position"]
-    assert (result["matched"], result["affected"], result["live_rows"]) == (1, 1, 1)
+    n = 0 if reset else 1
+    assert (result["matched"], result["affected"], result["live_rows"]) == (n, n, n)
 
 
 def interrupt(root, command, point, kill_node):
@@ -157,18 +158,20 @@ def reject_open(root, segment, point, expected_error, open_node):
     original.rename(native)
 
 
-def exercise(node, caller, url, profile, root, point, kill_node, open_node):
+def exercise(node, caller, url, profile, root, point, kill_node, open_node, *, reset=False):
     def command(phase):
         return [caller, url, "token-contention-" + phase, str(profile)]
 
     def call(phase):
         subprocess.run(command(phase), check=True, timeout=90)
 
-    call("seed-aq")
+    call("seed-tq" if reset else "seed-aq")
     original = (root / "inputs.json").read_bytes()
     saved = json.loads(original)
     winner = saved["winner"]
     definition = winner["key"]["definition"]
+    action = winner["intent"]["table"]["binding"]["action"]
+    assert action == ("truncate" if reset else "insert")
     assert winner["key"] == saved["rival"]["key"]
     assert winner["fingerprint"] != saved["rival"]["fingerprint"]
     segment = root / "native/wal/part-2-0.twal"
@@ -215,8 +218,18 @@ def exercise(node, caller, url, profile, root, point, kill_node, open_node):
     mark = len(events(root))
     call("live")
     receipt = json.loads((root / "observed.json").read_bytes())
-    decided = frames(root, definition)
-    check_decision(before, decided, receipt, winner)
+    def validate_reset(partition, lsn, body):
+        if (partition, lsn) != (2, 2):
+            return
+        assert body[:8] == b"TACCEPT1" and body[8:40].hex() == definition
+        assert struct.unpack_from("<I", body, 40)[0] == len(body) - 44
+        record = json.loads(body[44:])
+        assert record["action"]["mutation"]["binding"] == winner["intent"]["table"]["binding"]
+        assert record["root"]["changed_lsn"] == record["root"]["next_lsn"] == 3
+        assert record["root"]["live_rows"] == 0
+
+    decided = frames(root, definition, validate_reset if reset else None)
+    check_decision(before, decided, receipt, winner, reset=reset)
     call("retry")
     inputs = saved["seeds"] + [winner]
     check_usage(usage(events(root)[mark:]), inputs, 1)
@@ -229,7 +242,7 @@ def exercise(node, caller, url, profile, root, point, kill_node, open_node):
     assert frames(root, definition) == decided
     assert not any(row[0] in ("attempt", "append") for row in events(root)[mark:])
     assert (root / "inputs.json").read_bytes() == original
-    print(json.dumps(dict(profile="installed-append-interruption", point=point,
+    print(json.dumps(dict(profile="installed-append-interruption", action=action, point=point,
                           source=provenance(ROOT), binaries=[identity(Path(path)) for path in (node, caller)],
                           definition=definition, inputs_sha256=hashlib.sha256(original).hexdigest(),
                           events=race, suffix_bytes=len(interrupted) - len(previous), frontier=published,

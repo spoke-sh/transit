@@ -2388,7 +2388,7 @@
         "Separate account/token/Table/fingerprint races and name replacement",
         "Removed guards for identity, binding, atomic visibility, counts, durability, authority, retention and terminal stability; lifecycle and token counterexamples replayed against TablePartition and DirectCatalog"
       ],
-      "limits": "Finite safety exploration and selected Table/Catalog memory-owner replay, not a refinement theorem or every-edge correspondence. TRUNCATE is proposed. Combined decisions are abstracted here and exercised separately in SQL-WRITE-02. Atomic durable publication and truthful guards are assumptions; physical WAL/object, real process death, installed SQL and quotas have separate owners. Conditional progress assumes eventually continuous availability/current authority and weakly fair commit/observation.",
+      "limits": "Finite safety exploration and selected Table/Catalog memory-owner replay, not a refinement theorem or every-edge correspondence. Four reset traces exercise the Table owner. Combined decisions are abstracted here and exercised separately in SQL-WRITE-02. Atomic durable publication and truthful guards are assumptions; physical WAL/object, real process death, installed SQL and quotas have separate owners. Conditional progress assumes eventually continuous availability/current authority and weakly fair commit/observation.",
       "model": "tests/verification/models/WriteLifecycle.tla",
       "qualification": "Source/configuration/tool/binary hashes, exhausted state counts, complete counterexamples and replay results are retained under .cache/verification/write-lifecycle-model/ and CI artifacts."
     },
@@ -2407,6 +2407,7 @@
         "packages/zig/transit-catalog/src/fixtures/direct-commit-table-v1.json",
         "tests/storage/tables/test_direct_table_service.py",
         "tests/interfaces/sql_sessions/decisions.py",
+        "tests/interfaces/sql_sessions/truncate.py",
         "tests/interfaces/sql_sessions/faults.py",
         "packages/zig/transit-storage/src/table_statement_test.zig",
         "packages/zig/transit-sql/src/DatabaseRuntime.zig",
@@ -2453,6 +2454,7 @@
         "Stop the installed Table writer before, during and after the frame write, at segment and metadata barriers and after append. Kill a replacement during reconstruction. Fail live and recovery syncs and reject corrupt or truncated acknowledged history before readiness",
         "Reject missing and retired definitions on fresh and recovered decisions. Withhold a signed reply, deny recovery under revoked rights and recover the exact receipt after restoring access. Refuse directory, partition and frame mismatches on copies without rewriting accepted WAL segments",
         "Compare signed direct Table writes, ordinary SQL and parameterized SQL with complete physical frames. Count one Table decision for changed, unchanged, mixed, zero-match and duplicate-key outcomes. Require no Catalog bind or settlement for these tokens, no decision on retry and actual background settlement of a separate pending CREATE after gateway replacement",
+        "A Table reset retains the original count through reply loss, reinsertion and replacement. Compare retained cuts, empty completion and native, console, PostgreSQL and MySQL outcomes",
         "Process death before and after append and during recovery, disk reopen between competing Table and Queue calls, prepared direct retries, current authorization and installed SQL reply loss on INSERT and DELETE before retry after reinsertion"
       ],
       "limits": "Finite routing model with assumed durable owner records, complete inventory and serialized admission. A dedicated local test executable observes the host fence and provider calls. Its file sync and put counts cover the measured interval and do not measure physical device operations. No power loss, general quota arithmetic, distributed authority or exhaustive implementation refinement claim.",

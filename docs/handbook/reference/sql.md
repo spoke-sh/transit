@@ -19,7 +19,7 @@ session for each query; explicit durable queries capture a source basis and
 publish bounded Arrow result segments. See [query execution](queries.md).
 
 The [database gateway](../../../apps/transit-sql-gateway/README.md) exposes a bounded
-autocommit profile with typed prepared single-Table SELECT/INSERT/UPDATE/DELETE,
+autocommit profile with typed prepared single-Table SELECT/INSERT/UPDATE/DELETE/TRUNCATE,
 literal CREATE and the supported literal relational queries. It maps each
 authenticated account/database to an explicit native catalog and retains admitted
 writes outside socket lifetimes. Its transaction, wire-type and settings limits
@@ -245,7 +245,8 @@ Start with [syntax, names and literals](sql/syntax.md) for notation and shared r
 | Operation | Current boundary |
 | --- | --- |
 | `DESCRIBE SELECT` | Use `EXPLAIN SELECT` for output column inspection |
-| `TRUNCATE`, non-Table `ALTER`/`DROP` | No execution contract; selected Table ALTER/DROP are described above |
+| [`TRUNCATE TABLE`](tables.md#clearing-a-table) | Clear one ordinary Table in autocommit and return the removed-row count |
+| Non-Table `ALTER`/`DROP` | No execution contract; selected Table ALTER/DROP are described above |
 | `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints | [Serializable local Table transactions](sql/transactions.md), retained cuts and explicit original-decision recovery |
 | `COPY`, `MERGE`, upsert forms | No SQL import/export or mutation contract |
 | `CREATE VIEW`, `CREATE MATERIALIZED VIEW` | Declare a named single-Table projection and optional filter using `CREATE VIEW`. Retire it with `DROP VIEW ... RESTRICT`. Materialized view DDL is outside this profile. [Read or inspect a view](sql/as-of.md) |

@@ -115,7 +115,12 @@ do not qualify the replacement; record newly executed evidence with the cutover.
 ## Current native definition
 
 The current shared definition is
-`b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7`.
+`c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`.
+
+This definition adds a distinct Table reset action and SQL completion for
+`TRUNCATE TABLE`. A zero-row reset also advances the logical position.
+Earlier WALs, checkpoints, clients and saved requests require the build that
+accepted them. Never issue a second reset to resolve a missing reply.
 
 SQL client receipts require an account operation ID and explicit nullable
 Table outcome. Table roots require the client index field. Preserve the

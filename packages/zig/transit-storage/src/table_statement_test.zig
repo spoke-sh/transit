@@ -281,11 +281,11 @@ test "single partition autocommit counts mixed, empty and rejected decisions on 
 }
 
 test "original DML retry after a later INSERT preserves rows counts and retained readers across disk reopen" {
-    for ([_]d.Action{ .insert, .update, .delete }) |action| {
+    for ([_]d.Action{ .insert, .update, .delete, .truncate }) |action| {
         var tmp = t.tmpDir(.{});
         defer tmp.cleanup();
         var access: Access = .{};
-        var compiled = try f.TableDml.compile(t.allocator, if (action == .delete) "DELETE FROM events" else "UPDATE events SET value = 9", "events", schema, null);
+        var compiled = try f.TableDml.compile(t.allocator, if (action == .truncate) "TRUNCATE TABLE events" else if (action == .delete) "DELETE FROM events" else "UPDATE events SET value = 9", "events", schema, null);
         defer compiled.deinit();
         const cells = [_]f.Types.Values.Cell{ .{ .value = .{ .atom = .{ .signed = 3 } } }, .{ .value = .{ .atom = .{ .signed = 9 } } } };
         var changes: [1]P.Change = undefined;
@@ -341,7 +341,7 @@ test "original DML retry after a later INSERT preserves rows counts and retained
                     found_later = true;
                     try t.expectEqual(@as(i128, 0), value);
                 } else {
-                    try t.expect(action != .delete);
+                    try t.expect(action != .delete and action != .truncate);
                     try t.expectEqual(@as(i128, if (action == .update or id == 3) 9 else 0), value);
                 }
                 count += 1;
@@ -352,7 +352,7 @@ test "original DML retry after a later INSERT preserves rows counts and retained
         try t.expectEqual(@as(u64, switch (action) {
             .insert => 4,
             .update => 3,
-            .delete => 1,
+            .delete, .truncate => 1,
             else => unreachable,
         }), count);
         var old = try table.scanSnapshot(t.allocator, snapshot, null, .{}, access.guard());
@@ -360,4 +360,58 @@ test "original DML retry after a later INSERT preserves rows counts and retained
         try t.expectEqual(@as(u64, 2), old.total_rows);
         for (old.rows) |slot| if (slot) |row| try t.expectEqual(@as(i128, 0), row.row().cells[1].value.atom.signed);
     }
+}
+
+test "truncate uses the predecessor count beyond scan budgets and fences stale resets even when empty" {
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var access: Access = .{};
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var table = try owner(&wal, &objects);
+    defer table.deinit();
+    _ = try table.apply(binding(&table, 1, .create), &.{}, .point, access.guard());
+    try fill(&table, &access, 0, 700, 2);
+    try fill(&table, &access, 700, 700, 3);
+    var plan = try f.TableDml.compile(t.allocator, "TRUNCATE TABLE events", "events", schema, null);
+    defer plan.deinit();
+    var request: s.TableDmlIntent.Request = .{ .binding = binding(&table, 4, .truncate), .interpretation = table.root.declared(), .changes = &.{}, .ingestion = .bulk, .statement = plan.plan };
+    request.binding.intent = try plan.plan.fingerprint(t.allocator);
+    var invalid = request;
+    invalid.binding.expected_data = null;
+    try t.expectError(error.InvalidDataPosition, invalid.validate());
+    invalid = request;
+    invalid.statement = null;
+    try t.expectError(error.InvalidTableStatementIntent, invalid.validate());
+    invalid = request;
+    invalid.ingestion = .point;
+    try t.expectError(error.InvalidTableStatementIntent, invalid.validate());
+    _ = try table.flush(access.guard());
+    table.options.statement_scan_rows = 1;
+    table.options.statement_scan_bytes = 1;
+    const before = table.root;
+    const removed = (try table.commit(request, access.guard())).committed.outcome;
+    try t.expectEqual(@as(u64, 1400), removed.matched);
+    try t.expectEqual(removed.matched, removed.affected);
+    try t.expectEqual(@as(u64, 0), table.root.live_rows);
+    try t.expectEqual(before.next_lsn + 1, table.root.changed_lsn);
+    try t.expectEqual(before.next_segment, table.root.next_segment);
+    try t.expectEqualDeep(before.declared(), table.root.declared());
+    request.binding.identity.operation = 5;
+    request.binding.expected_data = removed.position;
+    const empty = (try table.commit(request, access.guard())).committed.outcome;
+    try t.expectEqual(@as(u64, 0), empty.matched);
+    try t.expectEqual(empty.matched, empty.affected);
+    try t.expectEqual(removed.position.next_lsn + 1, empty.position.next_lsn);
+    try table.recover();
+    try t.expectEqual(empty.position.next_lsn, table.root.changed_lsn);
+    request.binding.identity.operation = 6;
+    try t.expectEqual(.data_changed, (try table.commit(request, access.guard())).rejected.reason);
+    request.binding.identity.operation = 7;
+    request.binding.expected_data = empty.position;
+    try fill(&table, &access, 0, 1, 8);
+    try t.expectEqual(.data_changed, (try table.commit(request, access.guard())).rejected.reason);
+    try inspectRows(&table, 0, 1);
 }

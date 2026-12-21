@@ -4,10 +4,10 @@ EXTENDS Naturals, Sequences, FiniteSets, TLC
 \* One frozen statement, three row slots, one independent later INSERT.
 \* "combined" is a candidate atomic acceptance+decision, not installed SQL.
 \* Durable publication is an assumption discharged separately by Wal.tla and
-\* disk/object tests. TRUNCATE is a proposed contract, never executable evidence.
+\* disk/object tests. The reset adapter checks selected concrete transitions.
 CONSTANTS Kind, Variant, Path, CheckOriginal, CheckBasis, CheckAtomic,
           CheckCounts, CheckFence, CheckPolicy, CheckDisclosure, CheckStable,
-          CheckRetention, CheckDurability
+          CheckRetention, CheckDurability, CheckResetFrontier, CheckSavedCounts
 VARIABLES s, last
 vars == <<s, last>>
 Empty == <<0, 0, 0>>
@@ -50,7 +50,7 @@ Commit ==
                 !.first = IF @ = "none" THEN outcome ELSE @,
                 !.rows = visible, !.durable = IF CheckDurability THEN visible ELSE @,
                 !.applications = @ + IF refused THEN 0 ELSE 1,
-                !.version = @ + IF refused \/ (Changed(basis) = 0 /\ Kind # "truncate") THEN 0 ELSE 1,
+                !.version = @ + IF refused \/ (Changed(basis) = 0 /\ (Kind # "truncate" \/ ~CheckResetFrontier)) THEN 0 ELSE 1,
                 !.matched = IF refused THEN 0 ELSE IF CheckCounts THEN Matched(basis) ELSE 0,
                 !.changed = IF refused THEN 0 ELSE Changed(basis),
                 !.appliedVersion = IF CheckBasis THEN s.frozenVersion ELSE s.version,
@@ -59,7 +59,9 @@ Commit ==
                 !.audit = [Good EXCEPT !.fence = s.owner = s.epoch, !.policy = s.execute]]
     /\ last' = "Commit"
 Retry == /\ s.online /\ s.decision # "none"
-         /\ s' = [s EXCEPT !.knowledge = IF s.inspect THEN s.decision ELSE "denied", !.audit = Good]
+         /\ s' = [s EXCEPT !.knowledge = IF s.inspect THEN s.decision ELSE "denied",
+                          !.matched = IF ~CheckSavedCounts /\ s.later /\ s.decision = "committed"
+                                      THEN Matched(s.rows) ELSE @, !.audit = Good]
          /\ last' = "Retry"
 Cancel == /\ s.online /\ s.accepted /\ (s.decision = "none" \/ ~CheckStable)
           /\ s.execute /\ s.owner = s.epoch
@@ -107,6 +109,7 @@ FrozenSelection == s.decision = "committed" =>
 AtomicVisibility == s.decision = "committed" =>
     s.rows = Successor(s.basis) \/
     (s.later /\ s.basis[3] = 0 /\ s.rows = [Successor(s.basis) EXCEPT ![3] = 1])
+ResetFrontier == Kind = "truncate" /\ s.decision = "committed" => s.version > s.frozenVersion
 TruthfulCounts == s.decision = "committed" => s.matched = Matched(s.basis) /\ s.changed = Changed(s.basis)
 DurablePublication == s.rows = s.durable
 StableDecision == s.decision = s.first

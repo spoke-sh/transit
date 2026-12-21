@@ -222,6 +222,8 @@ pub const Receipt = struct {
             switch (result) {
                 .committed => |value| {
                     if (!std.meta.eql(value.position, self.position) or value.affected > value.matched) return error.InvalidClientToken;
+                    if (self.binding.intent.table.binding.action == .truncate and
+                        (value.live_rows != 0 or value.affected != value.matched)) return error.InvalidClientToken;
                     if (self.binding.intent.table.binding.expected_data) |cut| {
                         if (cut.partition != self.position.partition or cut.next_lsn >= self.position.next_lsn) return error.InvalidClientToken;
                     }
@@ -404,7 +406,7 @@ pub fn update(client: c.DirectTableClient, value: Update) !Progress {
 fn requireDml(binding: Binding) !void {
     if (binding.intent != .table) return error.InvalidClientToken;
     switch (binding.intent.table.binding.action) {
-        .insert, .update, .delete => {},
+        .insert, .update, .delete, .truncate => {},
         else => return error.InvalidClientToken,
     }
 }

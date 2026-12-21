@@ -1,6 +1,6 @@
 //! Selected lifecycle counterexamples against the real TablePartition owner
 //! and token/routing traces against DirectCatalog and Queue owners.
-//! Proposed TRUNCATE, installed SQL and physical power loss have
+//! Installed SQL and physical power loss have
 //! separate owners; this adapter does not simulate them.
 const std = @import("std");
 const c = @import("transit_catalog");
@@ -13,6 +13,8 @@ const D = c.DirectCatalog;
 const P = s.TablePartition;
 const Event = enum {
     Init,
+    Truncate,
+    EmptyTruncate,
     Freeze,
     Accept,
     Commit,
@@ -108,26 +110,32 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
     defer table.deinit();
     var access: Access = .{};
     _ = try table.apply(binding(&table, 1, .create), &.{}, .point, access.guard());
-    try insert(&table, &access, 1, 2);
-    try insert(&table, &access, 2, 3);
+    const reset = events[0] == .Truncate or events[0] == .EmptyTruncate;
+    const initial: u64 = if (events[0] == .EmptyTruncate) 0 else 2;
+    if (initial != 0) {
+        try insert(&table, &access, 1, 2);
+        try insert(&table, &access, 2, 3);
+    }
     const snapshot = try table.pin(.{ .scope = object.scope, .principal = 4, .operation = 4 }, .{ .partition = 17, .next_lsn = table.root.next_lsn }, access.guard());
-    var compiled = try f.TableDml.compile(allocator, "UPDATE events SET value = 2", "events", schema, null);
+    var compiled = try f.TableDml.compile(allocator, if (reset) "TRUNCATE TABLE events" else "UPDATE events SET value = 2", "events", schema, null);
     defer compiled.deinit();
-    var exact = binding(&table, 10, .update);
+    var exact = binding(&table, 10, if (reset) .truncate else .update);
     exact.intent = try compiled.plan.fingerprint(allocator);
     var execution = true;
     var inspection = true;
     var online = true;
     var epoch: u64 = 1;
+    const initial_frontier = table.root.changed_lsn;
+    var lost_reply = false;
     var first: ?P.Evidence = null;
     var last_error: []const u8 = "none";
     for (events) |event| {
         last_error = "none";
         access.allowed = execution;
         switch (event) {
-            .Init, .LoseReply => {},
+            .Init, .LoseReply, .Truncate, .EmptyTruncate => {},
             .Freeze => {
-                exact = binding(&table, 10, .update);
+                exact = binding(&table, 10, if (reset) .truncate else .update);
                 exact.intent = try compiled.plan.fingerprint(allocator);
             },
             .Accept => {
@@ -150,6 +158,7 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
                     last_error = try expectedError(err);
                     break :blk P.OperationState.not_observed;
                 };
+                if (std.mem.eql(u8, last_error, "LostAcknowledgement")) lost_reply = true;
                 table.lose_reply = false;
                 if (result == .committed) {
                     if (first) |original| if (!std.meta.eql(original, result.committed)) return error.ChangedOriginalOutcome;
@@ -209,11 +218,11 @@ fn replay(allocator: std.mem.Allocator, events: []const Event, out: *std.Io.Writ
     }
     var retained = try table.scanSnapshot(allocator, snapshot, null, .{}, auditor.guard());
     defer retained.deinit();
-    if (retained.total_rows != 2) return error.RetainedSnapshotChanged;
+    if (retained.total_rows != initial) return error.RetainedSnapshotChanged;
     for (retained.rows) |slot| if (slot) |row| {
         if (row.row().cells[1].value.atom.signed != 1) return error.RetainedSnapshotChanged;
     };
-    try std.json.Stringify.value(.{ .rows = rows, .decision = @tagName(state), .matched = if (state == .committed) state.committed.outcome.matched else 0, .changed = if (state == .committed) state.committed.outcome.affected else 0, .last_error = last_error, .retained_rows = retained.total_rows }, .{}, out);
+    try std.json.Stringify.value(.{ .rows = rows, .decision = @tagName(state), .matched = if (state == .committed) state.committed.outcome.matched else 0, .changed = if (state == .committed) state.committed.outcome.affected else 0, .last_error = last_error, .retained_rows = retained.total_rows, .advanced = table.root.changed_lsn > initial_frontier, .lost_reply = lost_reply }, .{}, out);
     try out.writeByte('\n');
 }
 
