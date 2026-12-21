@@ -63,8 +63,8 @@ Prepared Table reads retain their definitions and parameter types. Each later
 execution observes the current data frontier before selecting a cached snapshot;
 an already open result keeps its original snapshot through completion.
 
-Native SQL and the database wire adapters attempt accepted INSERT, UPDATE and
-DELETE in the submitting request. Successful responses carry the owner's verified
+Native SQL and the database wire adapters attempt accepted INSERT, UPDATE,
+DELETE and autocommit TRUNCATE TABLE in the submitting request. Successful responses carry the owner's verified
 terminal outcome and matched/changed counts. A fully staged single-partition
 autocommit Table statement records its token and outcome together. Recovery
 discovers the original receipt even if the reply was lost. Separate Catalog

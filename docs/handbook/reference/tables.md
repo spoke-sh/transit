@@ -12,7 +12,7 @@ reply. Inspect the returned receipt, including on a retry. There are two cases.
 - A Catalog `bind` receipt has `table_result: null`. Its position records
   acceptance. Use the returned intent to inspect or resume the Table operation
   and establish its outcome.
-- For a fully staged single-partition `INSERT`, `UPDATE` or `DELETE`,
+- For a fully staged single-partition `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE TABLE`,
   `commit_table` can record the token and terminal result in one Table log
   entry. Its position identifies the decision. A committed result preserves
   matched, affected and live row counts. A rejection such as `duplicate_key`
@@ -25,7 +25,7 @@ identity and the owner's log position serve different purposes. See
 and native SQL callers.
 
 The [console](../../../apps/transit-cli/docs/console.md#writing-tables-and-catalogs)
-routes CREATE, ALTER, DROP, INSERT, UPDATE, DELETE and supported SELECT statements
+routes CREATE, ALTER, DROP, INSERT, UPDATE, DELETE, TRUNCATE and supported SELECT statements
 through that catalog. An authorized new Table is discoverable without editing a
 per-Table connection file or starting another writer. Provisioning the resource,
 assigning its owner and granting permissions remain explicit operations.
@@ -194,6 +194,36 @@ without supporting every comparison, aggregate or transport for it.
 Schemas are bounded by 64 KiB of encoded metadata and shared descriptor/default
 budgets. Variable values use bounded immutable storage blocks. Operation and resident
 memory bounds do not impose a fixed total Table or catalog cardinality.
+
+## Clearing a Table
+
+Use `TRUNCATE TABLE` to remove all current rows in one autocommit command.
+The name can include a schema. You need CONNECT, schema USAGE and the
+Table DELETE privilege.
+
+```sql
+CREATE TABLE scratch_ids (id BIGINT PRIMARY KEY);
+INSERT INTO scratch_ids VALUES (1), (2);
+TRUNCATE TABLE scratch_ids;
+TRUNCATE TABLE scratch_ids;
+```
+
+The first reset reports two matched and two changed. The second reports
+zero for each. Both advance the Table's logical position. Each command
+publishes an empty set of live indexes without scanning individual rows.
+The object, grants, CHECK constraints and staged foreign keys survive.
+No referential actions run. A [retained snapshot](sql/as-of.md) taken
+before the reset still sees the old rows. Physical cleanup follows the
+existing [retention rules](retention.md).
+
+Preparation binds the exact object and definition. Execution freezes the
+data position. A conflicting write can reject a stale reset. A physical
+flush alone cannot. Use one ordinary Table per command. Lists, CASCADE,
+identity options, RETURNING, migration steps and explicit transactions
+are unsupported. Use [DELETE](sql/delete.md) to select rows with a predicate.
+
+If a reply is lost, [recover the original write](callers.md#recovering-a-table-write).
+Submitting the same text as a new command can remove later inserts.
 
 ## Mutation and visibility
 

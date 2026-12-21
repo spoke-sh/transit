@@ -1877,8 +1877,10 @@ as one atomic domain merely because both use WAL.
 Separate and combined acceptance profiles check the same finite safety
 predicates. The combined model abstracts the atomic decision. Disk tests
 interrupt the writer around the WAL append and during recovery. Neither
-establishes general refinement or transaction coordination. The modeled TRUNCATE action is a proposed empty
-successor, distinct from executable DELETE and from physical reclamation.
+establishes general refinement or transaction coordination. [TRUNCATE TABLE](../reference/tables.md#clearing-a-table)
+publishes an empty successor with its own logical position. It records
+the old live count in the receipt and leaves retained predecessors reachable.
+The replay adapter checks both populated and empty resets.
 
 The executable model guide records bounds, fairness, removed-guard controls and
 selected production Table replay. Fixed row/count oracles and disk-reopen tests

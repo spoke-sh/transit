@@ -130,7 +130,8 @@ other administrative SQL families retain their own stated support boundaries.
 | `CREATE MATERIALIZED VIEW`, `SUBSCRIBE` | **Planned — syntax undecided** | Named definitions, complete changes, resumable backfill, snapshot/change handoff and current disclosure |
 | Event-time windows and watermarks | **Planned — syntax undecided** | Time domains, lateness, corrections and finality; resource revisions are not event time |
 | Query-to-sink bindings and triggers | **Planned — syntax undecided** | Explicit activation, stable recorded intent, atomic input progress plus intent, authorized attempt and captured outcome |
-| Broader object ALTER/DROP, `TRUNCATE` | **Planned — syntax undecided** | Lifecycle for other object families and TRUNCATE; selected Table ALTER/DROP is implemented above |
+| [`TRUNCATE TABLE`](../tables.md#clearing-a-table) | **Implemented — execution** | One ordinary Table in autocommit with the DELETE right and authoritative removed-row counts |
+| Broader object ALTER/DROP | **Planned — syntax undecided** | Lifecycle for other object families selected Table ALTER/DROP is implemented above |
 | `COPY`, SQL `MERGE INTO`, upsert | **Planned — syntax undecided** | Bounded typed transfer or one-resource mutation/conflict semantics; no implicit file/network authority |
 | `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints | **Implemented — local Tables** | [Serializable common cuts, private statements and original decisions](transactions.md); no implicit cross-owner atomicity or rollback of a committed decision |
 | `PREPARE`, `EXECUTE`, parameters | **Explicit parameter bindings; named statements planned** | [Typed `$n` binding](parameters.md) owns plans, checks complete source definitions and current policy; CLI and all SDKs accept explicit bindings; named statements have no execution route |
@@ -378,5 +379,6 @@ standards text. Runtime and installed caller checks remain separate.
 | X012-CONTROL-POLICY-PLANE | rejected | rejected | rejected | rejected | rejected | unverified | Component policy descriptors/evaluators; no production SQL lifecycle for this combined enterprise feature family. Existing native grants remain a separate implemented owner. |
 | X-CATALOG-DEFINITIONS | rejected | implemented | implemented | implemented | implemented | unverified | One control record publishes immutable definition, qualified name, original outcome and dependency replacement. Historical metadata retains exact artifacts separately from Table pins. Metadata-only catalogs have zero Table sources. |
 | X-HISTORICAL-VIEWS | implemented | implemented | implemented | implemented | implemented | unverified | View definitions admit one Table, projection and filter. Outer finite expressions/parameters/aggregates run after that filter. Joins, captured views, transactions and explicit view schema projections refuse. No view text is reparsed. |
+| X-TABLE-TRUNCATE | implemented | implemented | implemented | implemented | implemented | unverified | One ordinary Table in autocommit. No identity options, lists, predicates or cascades. Both counts equal the predecessor row count. |
 
 <!-- standards-ledger:end -->

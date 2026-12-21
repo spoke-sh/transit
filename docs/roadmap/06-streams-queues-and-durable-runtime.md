@@ -416,13 +416,13 @@ W3/W7 qualification remains open alongside W5/W6 publication batching and a
 combined single-partition commit. Startup and recovery-triggered pending scans,
 separate Catalog acceptance/settlement, cold snapshot replacement and first-publication work still
 cost time. The 190 ms then 19 ms INSERT targets and 10–20 ms warm SELECT target
-are not met by these samples. No runtime TRUNCATE support is added.
+are not met by these samples. These measurements predate Table resets.
 
-#### Proposed TRUNCATE contract for implementation
+#### TRUNCATE contract and qualification
 
-TRUNCATE remains unsupported by the current SQL execution contract. Its modeled
-operation fixes the following implementation direction before grammar/runtime
-work and the required current-v1 cutover:
+The [executable SQL profile](../handbook/reference/tables.md#clearing-a-table)
+covers one autocommit Table. G.2 requires the following properties on a
+matching Transit and SDK definition before qualification can close.
 
 - Publish an empty successor of the existing Table. Preserve object, definition,
   schema, grants and original operation receipts; never implement it as DROP and
@@ -1675,14 +1675,14 @@ explains how to recover after a lost reply.
   SDK evidence. Close G.1b and [account-wide decision recovery](#completion-evidence)
   only when the pair passes. A missing, skipped or failed check leaves them open.
 
-The next review can then take up `TRUNCATE TABLE` in G.2. G.3 latency,
+G.2 proceeds in parallel on a separate definition. G.1b remains open on its original pair. G.3 latency,
 Station replacement, deployment qualification and release publication remain
 outside this slice.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
 - [ ] **Executable `TRUNCATE TABLE` (`G.2`):**
-   Implement the [modeled `TRUNCATE` contract](#proposed-truncate-contract-for-implementation)
+   Qualify the [`TRUNCATE` contract](#truncate-contract-and-qualification)
    across grammar, `transit-sql`, `DirectCatalog`, `TablePartition`,
    `SQL_RESULTS_V1` and the native SQL, console, PostgreSQL and MySQL callers
    under a coordinated `Growth.current_definition` cutover.
