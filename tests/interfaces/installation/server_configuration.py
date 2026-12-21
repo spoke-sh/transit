@@ -118,13 +118,18 @@ def checkpoint_reads(fixture, signed, pending):
                 floor += 1
                 return guard()
 
+            before = checks
             proxy.guard_position = advance
             read()
-            assert state()['position'] == floor
-            proxy.guard_position = guard
-            floor -= 1
-            post(port, route, request(), 400, headers)
-            floor += 1
+            assert checks == before + 2 and state()['position'] == floor
+            for phase in (1, 2):
+                before = checks
+                def rollback():
+                    position = guard()
+                    return position - 1 if checks == before + phase else position
+                proxy.guard_position = rollback
+                post(port, route, request(), 400, headers)
+                assert checks == before + phase and state()['position'] == floor
 
             def revoke():
                 proxy.arm_settings('authorize', 'AccessDenied', after=True)
@@ -132,7 +137,9 @@ def checkpoint_reads(fixture, signed, pending):
                 return guard()
 
             proxy.guard_position = revoke
+            before = checks
             post(port, route, request(), 403, headers)
+            assert checks == before + 2
             assert [item['failed'] for item in proxy.disarm_settings()] == [True]
 
         # Model a visible replacement without completing directory sync.
