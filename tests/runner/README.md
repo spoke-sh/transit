@@ -57,7 +57,11 @@ Clean clones have different build outputs but can share the same physical
 installation deadlines. The launcher takes an exclusive advisory lock before
 running the console gate, installed performance scenarios, server logging,
 single-executable startup, both Managed Tables drivers, installed collection,
-the growing authority disk proof and direct Table maintenance. The growing
+standalone and transactional HTTP and gRPC workers, server activation, the
+growing authority disk proof and direct Table maintenance. The connector
+drivers acquire the lock before provisioning and hold it across worker and
+server restarts. Competing disk writes can otherwise consume the time available
+for capture or observation before reconciliation closes. The growing
 proof uses checkout-local disk, which can share a device with `/var/tmp`.
 The collection and maintenance cases
 retain the two-second maintenance deadline. The latter keeps its writer,
