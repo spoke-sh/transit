@@ -41,12 +41,13 @@ def cases(*, parameterized=False):
     return result
 
 
-def records(root, node, definition):
+def records(root, node, definition, *, rollback=False):
     # The process is stopped. Walk every non-native segment twice. The Python
     # reader checks file coordinates, coverage, definition and checksum. Zig
     # validates the full frame and decodes the owner's action at that position.
     physical = frames(root, definition)
     decoded = {}
+    transactions = []
     for path in (root / "native/wal").glob("part-*-*.twal"):
         if int(path.stem.split("-")[1]) == 0:
             continue
@@ -56,10 +57,16 @@ def records(root, node, definition):
             key = row["partition"], row["lsn"]
             assert key not in decoded
             kind, digest = physical[key]
-            assert kind == {"row_delta": 3, "catalog_ddl": 4, "manifest_checkpoint": 6}[row["kind"]]
+            if row["kind"] == "policy_control":
+                assert rollback and kind == 2
+                transactions.append((*key, row["evidence"]["transaction"]))
+            else:
+                assert kind == {"row_delta": 3, "catalog_ddl": 4, "manifest_checkpoint": 6}[row["kind"]]
             assert bytes(row["checksum"]).decode() == digest.hex()
             decoded[key] = row
     assert physical.keys() == decoded.keys()
+    if rollback:
+        assert transactions and sorted(transactions) == [(transactions[0][0], 0, "freeze"), (transactions[0][0], 1, "aborted")]
     for part in {part for part, _ in physical}:
         offsets = sorted(lsn for partition, lsn in physical if partition == part)
         assert offsets == list(range(len(offsets)))

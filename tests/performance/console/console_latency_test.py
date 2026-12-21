@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import pyarrow as pa
 from performance.console.console_latency import override, representation_sample, local_trace
-from performance.console import gate, resources, statements
+from performance.console import gate, resources, statements, table_baseline
 from performance.mutations.mutation_latency import distribution
 from performance.console.startup import timings as startup_timings, run as startup_run
 
@@ -143,6 +143,7 @@ class Resources(unittest.TestCase):
         for failed in (True, False):
             with self.subTest(failed=failed), patch.object(statements, 'Console') as console:
                 shell = console.return_value
+                shell.process.pid = 12
                 shell.last_measurement = {'cause': 'SqlOutcomeUnknown'}
                 shell.call.side_effect = [setup] * 4 + [
                     RuntimeError('original failure') if failed else ('private output', {'elapsed_ns': 42})]
@@ -346,6 +347,46 @@ class ConsoleLatencyGate(unittest.TestCase):
         statement_records.append(dict(phase='idle_after_statements'))
         self.summarize(statement_records)
         return startup_records, statement_records
+
+    def test_table_baseline_keeps_two_clocks_and_complete_separate_runs(self):
+        runs = []
+        for index, (cycles, warm) in enumerate(table_baseline.PROFILES):
+            header = dict(repeat=1, cycles=cycles, warm_reads=warm, execution='server_session',
+                          overrides=dict(worker_interval_ms=None, resident_pages=None),
+                          binary_revision='rev', source_revision='rev', driver_sha256='driver',
+                          driver_helpers={'h': 'digest'}, executables={'cli': 'binary'},
+                          machine='test', system='test', logical_cpus=4, cache_condition='shared',
+                          source_diff_sha256='clean', sample_method='persistent', remote_sql=False,
+                          local_trace=False, resource_snapshots=False, instrumented=False,
+                          historical_result_profile=False)
+            timing = dict(console_pid=100 + index, timing='Time: 2 ms (submit 2 ms)', elapsed_ns=3_000_000)
+            records = [header, dict(phase='idle')] + [dict(phase='workload_setup', **timing) for _ in range(4)]
+            values = {}
+            for cycle in range(cycles):
+                for case in gate.STATEMENT_CASES:
+                    if (case in gate.COLD_READS and cycle) or (case in ('select_empty', 'document_select_empty') and not cycle):
+                        continue
+                    for _ in range(warm if case.endswith('_warm') else 1):
+                        start = (index * 10000 + len(records)) * 4_000_000
+                        records.append(dict(phase='statement', cycle=cycle, case=case, **timing, timer_ms=2,
+                                            phases={'submit': 2}, started_unix_ns=start, finished_unix_ns=start + 3_000_000))
+                        values.setdefault(case, []).append(2_000_000)
+            records.append(dict(phase='statement_summary', distributions={k: distribution(v) for k, v in values.items()}))
+            records.append(dict(phase='idle_after_statements'))
+            runs.append(records)
+        reports = table_baseline.compare(runs)['runs']
+        self.assertEqual([r['cases']['insert']['console']['samples'] for r in reports], [50, 1, 1, 50])
+        self.assertEqual(reports[0]['cases']['select_one_warm']['external']['p50_ms'], 3)
+        self.assertEqual(reports[0]['cases']['select_one_warm']['console']['p50_ms'], 2)
+        with self.assertRaisesRegex(ValueError, 'overlapping'):
+            table_baseline.compare([runs[0], runs[1], runs[1], runs[3]])
+        for row, key, value in ((0, 'driver_sha256', 'other'), (0, 'instrumented', True), (8, 'console_pid', 555)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                with patch.dict(runs[1][row], {key: value}):
+                    table_baseline.compare(runs)
+        del runs[0][7]
+        with self.assertRaisesRegex(ValueError, 'Missing or reordered'):
+            table_baseline.compare(runs)
 
     def test_checked_in_budgets_and_threshold_math(self):
         budgets = json.loads(gate.BUDGETS.read_text())

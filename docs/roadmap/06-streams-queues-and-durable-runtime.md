@@ -1714,11 +1714,14 @@ outside this slice.
      Check the empty reset's frontier during publication and replay alongside
      a no-op UPDATE control. Preserve definitions, receipts, grants, leases,
      operation identities and retained predecessors through collection.
-   - [ ] **Admission and completion.** Use the fenced account token and one
+   - [x] **Admission and completion.** Use the fenced account token and one
      Table decision. Race a concurrent writer, revoke access before publication
      and after buffering, lose the terminal reply and recover by token and ID.
      Verify the original counts after reinsertion and reject attempts to
      retarget a prepared command after name reuse.
+     The [installed qualification](../history/qualification/verification.md#table-reset-admission-and-disclosure--2026-12-20)
+     matched 13 charged SQL decisions to the Table logs, including three stale
+     rejections. Denial before publication left the account and Table unchanged.
    - [ ] **Consumers and evidence.** Compare native, console, PostgreSQL and
      MySQL completions, including zero counts. Regenerate the affected
      schemas and fixtures, reject incompatible saved inputs, pin the new
@@ -1734,6 +1737,9 @@ outside this slice.
    five-sample medians separately) until eligible single-row `INSERT` meets
    **`≤ 19 ms`** (retaining the **`190 ms`** intermediate checkpoint) and warm
    `SELECT` meets **`10–20 ms`** under unchanged synchronous durability.
+   Use the [persistent console procedure](../../tests/performance/README.md)
+   to measure run-to-run variation before comparing a candidate with its
+   control. Keep setup, first Table reads, warm reads and refreshes separate.
 
 **Exit:** finite token/write-lifecycle models and concrete Zig trace replays
 pass; `TRUNCATE TABLE` passes four-caller SQL session, snapshot-retention and

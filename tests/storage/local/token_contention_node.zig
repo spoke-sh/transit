@@ -86,6 +86,10 @@ pub fn published(action: *const Action, recovery: *const c.DirectCatalog.Recover
 // Pause the real signed path without substituting a policy observation or
 // disabling its ordinary retry logic. The native admin uses another lane.
 pub fn buffered(action: *const Action) !void {
+    if (decisions and action.* == .client_token and action.client_token == .commit_table and try take("revoke-reset")) {
+        event("materialized-reset {d}", .{operation(action).?});
+        try pause("buffered");
+    }
     if (!capacity or (action.* != .client_token and action.* != .client_progress)) return;
     if (try take("revoke")) {
         const tag = if (action.* == .client_token) @tagName(action.client_token) else @tagName(action.client_progress);
@@ -136,6 +140,14 @@ pub fn resident(action: *const Action, index: usize) !void {
 var capacity = false;
 var decisions = false;
 pub fn observed(action: *const Action, catalog: *c.DirectCatalog, control: bool, index: usize, residents: anytype) void {
+    if (decisions and action.* == .client_progress and action.client_progress == .inspect) {
+        const key = action.client_progress.inspect;
+        const store = &catalog.store;
+        const usage = (store.clientUsage(store.root, key) catch @panic("unreadable account")) orelse return;
+        event("inspect {s} {s} {d} {d} {d}", .{
+            std.fmt.bytesToHex(key.account, .lower), std.fmt.bytesToHex(key.token, .lower), usage.operations, usage.bytes, usage.pending,
+        });
+    }
     if (capacity) {
         const selected = switch (action.*) {
             .client_token => |value| if (value == .lookup) value.lookup else return,

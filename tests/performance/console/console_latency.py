@@ -302,7 +302,7 @@ def main():
               'age_queries': args.age_queries, 'repeat': args.repeat, 'cycles': args.cycles, 'warm_reads': args.warm_reads, 'execution': 'server_session',
               'resource_snapshots': args.resources,
               'statement_run_index': args.statement_run_index,
-              'local_trace': args.local_trace,
+              'local_trace': args.local_trace, 'remote_sql': args.remote_sql,
               'startup_restarts': args.startup_restarts,
               'startup_ui': args.startup_ui,
               'startup_default': args.startup_default,

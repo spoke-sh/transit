@@ -175,6 +175,40 @@ one verified INSERT/UPDATE/DELETE cycle. That run cannot qualify write latency
 distributions. Both profiles are bounded, sequential workloads, not concurrent
 throughput experiments.
 
+For a repeatability check, use an unloaded host and the pinned
+`nix develop .#ci-experience` shell. Record the toolchain, CPU affinity and
+quota, filesystem, cache state, current definition and synchronous durability
+settings alongside the captures. Use a clean checkout and keep other builds
+and workloads outside the measurement window.
+
+```sh
+set -eu
+out=$(mktemp -d)
+rev=$(git rev-parse HEAD)
+zig build transit -Doptimize=ReleaseSafe --prefix .cache/transit-latency/release
+for profile in cycles-1 warm-1 warm-2 cycles-2; do
+    case "$profile" in
+        cycles-*) option=--cycles ;;
+        warm-*) option=--warm-reads ;;
+    esac
+    just test::console-latency --statements --repeat 1 --binary-revision "$rev" "$option" 50 > "$out/$profile.jsonl"
+done
+python3 -B tests/runner/launch.py tests/performance/console/table_baseline.py \
+    "$out/cycles-1.jsonl" "$out/warm-1.jsonl" "$out/warm-2.jsonl" "$out/cycles-2.jsonl" > "$out/report.json"
+just test::console-latency --statements --repeat 1 --instrument --local-trace > "$out/trace.jsonl"
+```
+
+[The report](console/table_baseline.py) checks the complete statement sequence,
+timer summaries, process continuity and matching build and driver identities.
+Keep the four raw transcripts. Compare sample counts, observed ranges and
+empirical medians within each profile. A singleton has no reported median.
+The first setup CREATE includes connection startup in external elapsed time.
+The first Table SELECT runs after setup. Console timer totals and external
+elapsed times stay separate. The last command uses a separate diagnostic binary.
+Report missing counters, omitted events and overlapping spans before attributing
+time to a component. Repeated measurements of one build establish variability
+only. The regression budgets remain independent.
+
 Add `--resources` to sample the persistent console and the owned installation
 process tree after each timed statement. Linux `/proc` supplies actual thread
 counts, RSS, proportional shared memory (PSS), virtual address space and each

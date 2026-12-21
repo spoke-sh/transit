@@ -6,6 +6,18 @@ wire adapters. Drop a real commit reply, insert another row, replace the
 gateway and compare the recovered token and operation ID, current rows and
 retained cuts. Check the raw PostgreSQL tag and MySQL OK count directly.
 
+Run the installed reset proof on its own with
+`nix develop .#sql-wire --command zig build test-sql-truncate -Doptimize=ReleaseSafe`.
+The build supplies the test node that can pause after materializing a reply
+and before the final policy check. A signed client independent of the gateway
+can commit a competing write while the SQL proxy holds a staged reset.
+The [schedules](truncate.py) check stale data, DELETE revocation, retained
+predecessors and the surviving live rows. The [decision checks](reset_decisions.py)
+match the SQL account, frozen request, authority reply, charge and Table WAL
+position, and reject separate Catalog progress for that token. The WAL readers
+run only after all writers stop. [Negative controls](test_reset_decisions.py)
+run without services in the fast profile.
+
 `just test::sql-log-declarations` runs Stream/Queue CREATE, policy ALTER,
 RENAME, DROP, named metadata and paged listings through native, PostgreSQL and MySQL
 sessions, plus a real console declaration script. It checks original-token recovery after service replacement, a 40-row

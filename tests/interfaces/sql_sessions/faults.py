@@ -62,6 +62,12 @@ class Faults:
                 envelope = request.get('query', {})
                 query = envelope.get('kind', {})
                 table = request.get('action', {}) if self.path == '/table/v1' else {}
+                if (before := getattr(owner.decision_probe, 'before', None)) and ('client_token' in table or 'client_progress' in table):
+                    try:
+                        before(table)
+                    except Exception as error:
+                        owner.decision_probe.failure = error
+                        raise
                 # Keep one original signed view open until its real read window
                 # expires. The worker must retry those exact bytes through lost
                 # waits, then renew only after the authority rejects that open.
@@ -223,7 +229,7 @@ class Faults:
                         owner.copy_reply_losses += 1
                     command = table.get('client_token', {})
                     split = command.get('bind', {}).get('intent', {}).get('table', {})
-                    if split.get('binding', {}).get('action') in ('insert', 'update', 'delete'):
+                    if split.get('binding', {}).get('action') in ('insert', 'update', 'delete', 'truncate'):
                         owner.split_table_writes += 1
                     combined = 'commit_table' in command and status == 200
                     lose_commit = False

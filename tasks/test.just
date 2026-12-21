@@ -279,7 +279,7 @@ sql-gateway:
 sql-sessions:
     nix develop .#sql-wire --command zig build test-sql-wire-gateway -Doptimize=ReleaseSafe -- sessions
     nix develop .#sql-wire --command zig build test-sql-table-decisions -Doptimize=ReleaseSafe
-    nix develop .#sql-wire --command zig build test-sql-wire-gateway -Doptimize=ReleaseSafe -- sessions-truncate
+    nix develop .#sql-wire --command zig build test-sql-truncate -Doptimize=ReleaseSafe
 
 # Installed CHECK enforcement, staged foreign keys and original DDL recovery.
 sql-history:

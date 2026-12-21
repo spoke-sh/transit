@@ -164,7 +164,7 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
             call(catalog, 'provision')
             authority.terminate()
             authority.wait(timeout=10)
-            if slice == 'sessions-decisions':
+            if slice in ('sessions-decisions', 'sessions-truncate'):
                 (root / 'decisions').touch()
             node_settings['table'] = json.loads((root/'catalog-node.json').read_text())
             node_config.write_text(json.dumps(node_settings))
@@ -287,13 +287,13 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                         except (ConnectionRefusedError, FileNotFoundError):
                             assert server.poll() is None and time.monotonic() < deadline
                             time.sleep(.02)
+                def stop_owners():
+                    for child in reversed(processes):
+                        if child.poll() is None:
+                            child.terminate()
+                            child.wait(timeout=15)
                 if slice == 'sessions-decisions':
                     from interfaces.sql_sessions.decisions import run as decisions
-                    def stop_owners():
-                        for child in reversed(processes):
-                            if child.poll() is None:
-                                child.terminate()
-                                child.wait(timeout=15)
                     with closing(Faults(url)) as replacement:
                         decisions(root, session_port, restart_sessions, session_faults, replacement,
                                   binaries, stop_owners, parameterized)
@@ -313,7 +313,8 @@ def run(node, catalog, ledger, host, gateway, configuration_host, console, slice
                 if slice == 'sessions-truncate':
                     from interfaces.sql_sessions.truncate import run as truncate
                     truncate(root, session_port, *client_options(root, sql_port, mysql_port), restart_sessions,
-                             lambda mode, *args: call(catalog, mode, *args), session_faults, str(Path(console).resolve()))
+                             lambda mode, *args: call(catalog, mode, *args), session_faults, str(Path(console).resolve()),
+                             binaries, stop_owners)
                     return
                 if slice == 'sessions-integrity':
                     from interfaces.sql_sessions.integrity import run as integrity

@@ -96,7 +96,7 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
                             'document_select_empty_warm', 'document_select_warm'):
                     assert counts.get('table:pin', 0) == 0, counts
             samples[case].append(total * 1_000_000)
-            print(json.dumps(dict(phase='statement', case=case, cycle=cycle, sql=sql,
+            print(json.dumps(dict(phase='statement', case=case, cycle=cycle, sql=sql, console_pid=shell.process.pid,
                                   **measurement, timer_ms=total, phases=measured_phases,
                                   attempts=attempts, node_cpu_seconds=node_cpu_seconds,
                                   started_unix_ns=started_unix_ns, finished_unix_ns=finished_unix_ns,
@@ -145,7 +145,7 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
         ):
             setup_value, setup_measurement = shell.call(setup_sql)
             assert setup_value == 'Statement completed. Matched 0; changed 0.\n', setup_value
-            print(json.dumps(dict(phase='workload_setup', sql=setup_sql, **setup_measurement)), flush=True)
+            print(json.dumps(dict(phase='workload_setup', sql=setup_sql, console_pid=shell.process.pid, **setup_measurement)), flush=True)
 
         stream_next_offset = 0
         # Each cycle returns to the verified empty table and settled queue in the same session.
@@ -162,8 +162,8 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
                 for _ in range(warm_reads):
                     verify_table(call('select_one_warm' if cycles > 1 or warm_reads > 1 else 'select_warm', 'SELECT * FROM items;'), expected)
             typed_readback('select_json_after_insert')
-            # Exercise changed/no-op/zero-match outcomes and read-after-write for
-            # the other executable DML kinds. TRUNCATE has no execution contract.
+            # Preserve the calibrated UPDATE and DELETE workload. The installed
+            # SQL reset schedule separately verifies TRUNCATE and its counts.
             for index in range(1, repeat + 1):
                 output = call('update', f'UPDATE items SET value = {index * 100} WHERE id = {index};')
                 assert output == 'Statement completed. Matched 1; changed 1.\n', output

@@ -336,8 +336,29 @@ pub fn main(init: std.process.Init) !void {
         if (mask != 0) _ = try admin.authorization(.{ .grant = .{ .object = object, .grantee = role, .privileges = mask } });
         return support.print(init, .{ .profile = args[5], .privileges = mask });
     }
-    if (std.mem.eql(u8, mode, "external-ddl-admin")) {
-        client.connection.role = (try admin.query(.{ .authorization = .{ .kind = .{ .resolve = try .init("gateway-caller") } } })).body.authorization.body.resolve.id;
+    if (std.mem.eql(u8, mode, "table-delete")) {
+        if (args.len != 6) return error.Usage;
+        const role = (try admin.query(.{ .authorization = .{ .kind = .{ .resolve = try .init("gateway-caller") } } })).body.authorization.body.resolve.id;
+        const object = try std.fmt.parseInt(u64, args[4], 10);
+        const allow = std.mem.eql(u8, args[5], "allow");
+        if (!allow and !std.mem.eql(u8, args[5], "deny")) return error.Usage;
+        try authorization.tablePrivileges(c, &admin, config.catalog, object, role, c.TableAuthority.delete, allow);
+        return support.print(init, .{ .object = object, .delete = allow });
+    }
+    if (std.mem.eql(u8, mode, "race-dml")) {
+        if (args.len != 6) return error.Usage;
+        const operation = try std.fmt.parseInt(u64, args[4], 10);
+        var prepared = try c.DirectTablePreparedDml.prepare(init.gpa, client, 1, args[5], .transit, null);
+        defer prepared.deinit();
+        var intent = try prepared.bind(init.gpa, client, operation, &.{}, .point, null);
+        defer intent.deinit();
+        const saved = try intent.stage(client, 1);
+        const response = try client.call(.{ .commit_saved = saved });
+        defer response.deinit();
+        return support.print(init, .{ .binding = saved.binding, .outcome = response.value.result.rows.committed.outcome });
+    }
+    if (std.mem.eql(u8, mode, "external-ddl-admin") or std.mem.eql(u8, mode, "owner-ddl")) {
+        if (std.mem.eql(u8, mode, "external-ddl-admin")) client.connection.role = (try admin.query(.{ .authorization = .{ .kind = .{ .resolve = try .init("gateway-caller") } } })).body.authorization.body.resolve.id;
         const operation = try std.fmt.parseInt(u64, args[4], 10);
         var prepared = try c.DirectTablePreparedDdl.prepare(init.gpa, client, 1, args[5], .transit, null);
         defer prepared.deinit();
@@ -355,7 +376,7 @@ pub fn main(init: std.process.Init) !void {
         const data = try client.call(.{ .observe = .{ .namespace = 1, .interpretation = metadata.interpretation.interpretation, .rows = .{} } });
         defer data.deinit();
         if (data.value.result.observation.page.?.more) return error.ProofRowBudget;
-        return support.print(init, .{ .found = true, .object = metadata.interpretation.interpretation.object.object, .count = data.value.result.observation.page.?.rows.len });
+        return support.print(init, .{ .found = true, .object = metadata.interpretation.interpretation.object.object, .position = metadata.position, .changed_lsn = metadata.changed_lsn, .count = data.value.result.observation.page.?.rows.len });
     }
     if (std.mem.eql(u8, mode, "select")) {
         var prepared = try g.query.direct.DirectTablePrepared.prepare(init.gpa, client, 1, args[4], .transit, null);

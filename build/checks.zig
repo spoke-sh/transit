@@ -2122,10 +2122,11 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     const sql_wire_gateway = b.addSystemCommand(&.{ "python3", "-B" });
     const sql_wire_build = b.step("test-sql-wire-build", "Install SQL proof binaries for measurements after compilation finishes");
     const sql_decisions = b.addSystemCommand(&.{ "python3", "-B" });
-    for ([_]*std.Build.Step.Run{ sql_wire_gateway, sql_decisions }) |command| {
+    const sql_truncate = b.addSystemCommand(&.{ "python3", "-B" });
+    for ([_]*std.Build.Step.Run{ sql_wire_gateway, sql_decisions, sql_truncate }) |command| {
         command.addFileArg(b.path("tests/runner/launch.py"));
         command.addFileArg(b.path("tests/interfaces/sql_wire/gateway.py"));
-        command.addArtifactArg(if (command == sql_decisions) contention_node else authority_fixture);
+        command.addArtifactArg(if (command == sql_wire_gateway) authority_fixture else contention_node);
         for ([_]*std.Build.Step.Compile{ sql_catalog_proof, sql_gateway_proof, transit_cli, transit_cli, configuration_probe, transit_cli }) |artifact| {
             command.addArtifactArg(artifact);
         }
@@ -2133,6 +2134,8 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         command.has_side_effects = true;
         command.stdio = .inherit;
     }
+    sql_truncate.addArg("sessions-truncate");
+    b.step("test-sql-truncate", "Verify installed Table reset decisions, races and disclosure").dependOn(&sql_truncate.step);
     sql_decisions.addArg("sessions-decisions");
     b.step("test-sql-table-decisions", "Count installed SQL Table decisions and observe a complete pending scan").dependOn(&sql_decisions.step);
     for ([_]*std.Build.Step.Compile{ sql_catalog_proof, sql_gateway_proof, configuration_probe, transit_cli }) |artifact| {
