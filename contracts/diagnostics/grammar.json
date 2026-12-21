@@ -1200,6 +1200,29 @@
       }
     },
     {
+      "id": "truncate",
+      "sql": "TRUNCATE TABLE items",
+      "profile": "mutation",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "id": "truncate-identifier",
+      "sql": "TRUNCATE TABLE truncate",
+      "profile": "mutation",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": true
+      },
+      "source": "truncate"
+    },
+    {
       "id": "query-insert",
       "sql": "INSERT INTO items (id, value) VALUES (1, 100)",
       "profile": "query",
@@ -1230,6 +1253,20 @@
     {
       "id": "query-delete",
       "sql": "DELETE FROM items WHERE id = 2",
+      "profile": "query",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": false,
+        "code": "sql.unsupported_statement",
+        "category": "unsupported",
+        "kind": "interface"
+      }
+    },
+    {
+      "id": "query-truncate",
+      "sql": "TRUNCATE TABLE items",
       "profile": "query",
       "grammar": "sql",
       "root": "statement",
@@ -3052,6 +3089,21 @@
       "source": "unconfigured"
     },
     {
+      "id": "truncate.wrong-source",
+      "sql": "TRUNCATE TABLE items",
+      "profile": "mutation",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": true,
+      "expected": {
+        "accepted": false,
+        "code": "sql.unknown_source",
+        "category": "binding",
+        "stage": "bind"
+      },
+      "source": "unconfigured"
+    },
+    {
       "id": "and-pair.wrong-source",
       "sql": "SELECT * FROM items WHERE id = 1 AND value = 2",
       "profile": "query",
@@ -3231,6 +3283,19 @@
     {
       "id": "missing-delete-key",
       "sql": "DELETE FROM items WHERE id =",
+      "profile": "mutation",
+      "grammar": "sql",
+      "root": "statement",
+      "reference": false,
+      "expected": {
+        "accepted": false,
+        "code": "sql.invalid_sql_syntax",
+        "category": "syntax"
+      }
+    },
+    {
+      "id": "missing-truncate-table-name",
+      "sql": "TRUNCATE TABLE",
       "profile": "mutation",
       "grammar": "sql",
       "root": "statement",
