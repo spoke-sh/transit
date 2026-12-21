@@ -262,7 +262,7 @@ def run(root, port, postgres, mysql_options, restart, catalog, faults, binary, b
     client.close()
     stop_owners()
     assert faults.split_table_writes == 0
-    disk = records(root, binaries['node'], first.definition)
+    disk = records(root, binaries['node'], first.definition, rollback=True)
     reconcile(events(root), disk)
     probe.verify(disk)
     print(json.dumps(dict(profile='installed_table_truncate', source=provenance(ROOT), lost_replies=1,

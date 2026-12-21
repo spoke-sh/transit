@@ -36,6 +36,17 @@ pub fn inspect(init: std.process.Init, path: []const u8) !void {
                 .catalog = @tagName(record.action),
                 .progress = if (record.action == .client_token) record.action.client_token else null,
             });
+        } else if (frame.header.kind == .policy_control) {
+            // SQL's explicit BEGIN/ROLLBACK has its own decision journal.
+            const journal = try c.DirectStorageGraph.fromFrame(a, frame);
+            if (journal != .transaction_journal or frame.payload.len <= 40) return error.InvalidTransactionHistory;
+            if (!std.mem.eql(u8, frame.payload[8..40], &c.protocol.Growth.definition_bytes)) return error.IncompatibleDefinition;
+            const record = try c.protocol.Json.parseFromSlice(c.storage.TransactionDecisionLog.Record, a, frame.payload[40..]);
+            defer record.deinit();
+            try emit(init.io, a, frame, .{ .transaction = switch (record.value.event) {
+                .freeze => "freeze",
+                .decision => |value| @tagName(value.outcome),
+            } });
         } else {
             const record = (try c.storage.TablePartitionRecord.decodeFrame(a, frame, part, lsn)).record;
             const index = record.root.client_index;
