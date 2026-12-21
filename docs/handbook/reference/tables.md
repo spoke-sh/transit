@@ -19,6 +19,10 @@ reply. Inspect the returned receipt, including on a retry. There are two cases.
   also stands, even if a later delete frees the key.
 
 Either request can return an earlier receipt for the same key and fingerprint.
+For example, retrying a previously accepted `bind` through `commit_table`
+still returns the original acceptance receipt. Check `table_result` before
+using the position as evidence of a Table decision. Staging an intent by
+itself cannot establish acceptance.
 The account operation ID orders accepted work across owners. The data operation
 identity and the owner's log position serve different purposes. See
 [recovering a Table write](callers.md#recovering-a-table-write) for direct
