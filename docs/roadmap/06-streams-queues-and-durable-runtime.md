@@ -13,7 +13,10 @@ on the [pinned Transit and SDK pair](#matching-definition-qualification).
 All four [installed SDK lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
 passed. Complete the clean storage and SQL lanes on the pinned Transit
 commit and resolve the [local console gate](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
-before [G.2](#g2-and-g3-complete-table-commands-and-measure-latency).
+on that definition. In parallel, qualify
+[G.2](#g2-and-g3-complete-table-commands-and-measure-latency) with its
+own matching SDK pin. The [local reset checks](../history/qualification/verification.md#single-table-reset-on-local-disk--2026-12-20)
+cover both retained snapshots and recovery after reply loss.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -1700,13 +1703,13 @@ outside this slice.
    [G.1b qualification](#matching-definition-qualification) on its pinned
    sources. A later build cannot supply a missing result for that pair.
 
-   - [ ] **Contract and controls.** Specify one qualified Table name in
+   - [x] **Contract and controls.** Specify one qualified Table name in
      autocommit, current DELETE authority, exact object and definition,
      frozen data position and a distinct reset action. Reject unsupported
      options, non-Table targets and private transaction use before admission.
      Exercise empty and nonempty resets, stale data and original-token
      replay against the write lifecycle model.
-   - [ ] **Storage and recovery.** Derive both counts from predecessor
+   - [x] **Storage and recovery.** Derive both counts from predecessor
      metadata. Clear the live indexes without a scan or per-key tombstones.
      Check the empty reset's frontier during publication and replay alongside
      a no-op UPDATE control. Preserve definitions, receipts, grants, leases,
@@ -2677,7 +2680,7 @@ available capacity and the joint Document handoff with M7.
 | **D** | 1 | Timer Queue, Registry, Supervisor and server services | 0 | Implemented in #475; carry installed acceptance gates into integration |
 | **E** | 1 | Original effect admission, capture, connectors, retained queries and activation | 0 | [E1–E6 complete on local disk](#e6-server-activation-and-unit-f-removal-handoff) |
 | **F** | 1 | Public ABI/11-SDK/example/Board cutover and legacy deletion | 3 | F.1 and F.2 can stage now. F.3 needs M7 C4/C5/C7 |
-| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) on one matching definition, then G.2 and G.3 in coordination with M8 |
+| **G** | 2 | Single-WAL Table commit, TRUNCATE and SQL latency | 3 | Finish [G.1b qualification](#g1b-acceptance) on its pinned definition alongside G.2, then measure G.3 with M8 |
 | **H** | Closeout | One-revision full qualification and public documentation | 1 | F and G complete |
 | **Total** | | Remaining M6 implementation reviews, excluding M7 implementation | **7** | Re-estimate F against the M7 handoff |
 

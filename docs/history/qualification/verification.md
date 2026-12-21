@@ -9,6 +9,64 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Single-Table reset on local disk — 2026-12-20
+
+[Transit `8e003af9f`](https://github.com/spoke-sh/transit/commit/8e003af9f0adde2aef1132058a4ec276815ed601)
+used definition `c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`.
+These focused G.2 checks have a different definition from the
+[earlier recovery pair](#local-table-recovery-qualification--2026-12-20).
+They cannot close G.1b.
+
+**Original counts and visibility.** In the SQL wire shell,
+`zig build test-sql-wire-gateway -Doptimize=ReleaseSafe -- sessions-truncate`
+dropped one commit reply. After an empty reset, a later insert and gateway
+replacement, native status by token and operation ID, exact retry and late
+cancellation all returned the original two-row result. The new row survived.
+Retained snapshots returned two rows before reset and none afterward.
+PostgreSQL, MySQL and the console each reported populated and empty counts.
+A PostgreSQL statement prepared before an insert removed the inserted row.
+After drop and name reuse the same handle failed with SQLSTATE `42501` and
+left the replacement row intact.
+
+**Interrupted publication.** `just test::direct-table-service append-interruption`
+ran eight insert and eight empty reset schedules. Before append and after a
+partial frame, the original request could complete on retry. Recovery found
+the existing decision before retry in the six remaining schedules, including
+a failed sync and an interrupted rebuild. Each schedule produced a single
+Table decision, no Catalog decision and no extra retry append. Failed recovery
+sync, corruption and missing acknowledged history each blocked opening.
+
+**Retention.** [Transit `87bf8d362`](https://github.com/spoke-sh/transit/commit/87bf8d362fc3542bed30c668de97f26e5e686cbf)
+grouped both retained cuts into the same sweep and repeated collection
+after name reuse. The earlier three-sweep schedule amplified the inventory
+on each pass. One attempt was interrupted during its second pass. A repeat
+finished across a change to the test script and is excluded from this result.
+`just test::direct-table-service token-retention` on the revised schedule
+recorded checkpoint positions 4, 11 and 18 and a reset at 14. The signed
+reset used a direct operation ID. The original insert supplied the account
+token under test.
+After archive, trim, collection and restart, both the populated and cleared
+pins remained readable. Both survived rename, drop, name reuse and a second
+sweep. The caller checked receipts for 65 additional Tables across nine
+pages. The retry appended no decision. Missing index data, a digest mismatch
+and missing WAL history each prevented recovery on a damaged copy.
+
+**Ordering and limits.** `just test::write-lifecycle-model` exhausted 41
+finite profiles and detected 30 negative controls. The storage test cleared
+1,400 rows with scan budgets of one row and one byte. The Catalog tests
+checked conflicting writers, quota, DELETE authorization and receipt
+disclosure. These checks cover one local Table. Broader qualification and
+the matching SDK checks remain separate.
+
+| Captured artifact | SHA-256 |
+| --- | --- |
+| Interruption node | `a2fb3d895d0d327f083317e7a38081856eabe5f1a35c0c894a4373d12464cef8` |
+| Direct Table caller | `0d2cf7cbfd6cd292ba5955003e34934040214a89c9e7b0fee65652506c6c2e0f` |
+| Interruption run log | `34fe7864f7d548a74e2a9e4efb1a018cfa1edc10cde831331e20fe3b821b78ca` |
+| Four-caller run log | `efd5dd92fbd0f8d0f4760bc785165147c38360d32e1390c2db53bba81f0c2c61` |
+| Model evidence | `ac991eb71e794265acfc9a285a7eac9020f279c6cf9f3591982bdbd6e2603723` |
+| Retention run log | `5bf9b0d3ff6fdc5c04b6d739d216e5357da3d74c86bbcd556755822f27a42108` |
+
 ## Local Table recovery qualification — 2026-12-20
 
 [Transit `cc8817bcc`](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0)
