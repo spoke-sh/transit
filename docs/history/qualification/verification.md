@@ -33,9 +33,11 @@ Local archive SHA-256 values were
 The [SDK qualification workflow](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451)
 used test merge `8bc0887a68c29d01f91859d7b337f92c4c057d61`. All four native
 builds and the installed checks passed. The
-[conformance](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397511)
-and [scripting](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397549)
-jobs passed. Systems and managed qualification were incomplete at this checkpoint.
+[conformance](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397511),
+[scripting](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397549),
+[systems](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397500)
+and [managed](https://github.com/spoke-sh/transit-sdks/actions/runs/50714023451/job/156498397546)
+jobs passed on the same test merge.
 The SDK checks do not exercise the new SQL races.
 
 **Hosted Transit coverage.** The PR test merge
@@ -91,6 +93,18 @@ establish provider recovery or latency.
 | Test node and offline log reader | `97085b8abd8c4502fc9ffd1c6d6d4851f4aca676dc34c15c629b388270d9ad77` |
 | Catalog helper | `77052ced155958af1604e7632dfa6f9fe85f51b14c80a209c5fa6e1d7b93ba1f` |
 | Gateway provisioning helper | `7ba97a12e633efc2547f8345e2d8c06b5240cff0c208b97809dd2d76fb7064c6` |
+
+**Transaction controls.** Two earlier local attempts at the mixed Queue
+lease schedule failed during BEGIN. On `8e003af9f` the caller timed out. On
+`193d5ceb5` the connection closed and the node reported a cancelled append
+and `WalRecoveryRequired`. The offline reader decoded 663 and 685 Catalog
+frames respectively. In each log the last transaction call and transaction
+record were still pending. Neither failure established rejection. The original
+requests were not resubmitted. A fresh installation of `3aa8d583c` ran
+`just test::sql-transactions` under exclusive local proof disk admission.
+Both BEGIN calls completed, the expired receipt was rejected and expiry
+before commit aborted the transaction. This separate run neither recovers
+the earlier calls nor establishes the cause of their failure.
 
 **Limits.** The [hosted latency gate](https://github.com/spoke-sh/transit/actions/runs/50712798458/job/156487258661)
 passed on the Transit test merge. On `3aa8d583c` the local pinned
