@@ -13,15 +13,13 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** Recover interrupted maintenance on local disk. A retained
-Table read must return its original rows if the owner dies while moving a
-row into a segment or recording which object to delete. Finish
-[P4.3d–e](#collect-unreachable-objects-across-restart) and add the missing
-[P4.5a flush schedule](#recover-an-interrupted-table-flush). Qualify both on
-one committed candidate against the [slice acceptance checks](#interrupted-maintenance-acceptance).
-Keep the [P0 comparison](#p0--freeze-the-contracts-and-baseline) separate.
+**Next delivery:** Establish the [P0 comparison](#p0--freeze-the-contracts-and-baseline)
+and finish the remaining [P4.5 publication races](#p4--schedule-archival-checkpoints-compaction-and-collection).
+Test pin release during maintenance and verify computation freshness across
+compaction. The [interrupted collection and flush cases](#interrupted-maintenance-acceptance)
+now cover owner loss while recording an unlink or moving a row into a segment.
 The local console control missed its budgets, so P4.2a, P4.2 and review
-unit 2 remain open even if this slice passes.
+unit 2 remain open.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
 The first two have executable two-row cases. P1–P3 and P7 supply the owners
@@ -931,7 +929,7 @@ and the backend's native/direct/payload maintenance owners.
   exact old and current rows after physical maintenance. Check explicit Table
   history expiry at the component boundary and opted-in Stream expiry on the
   installed server.
-- [ ] P4.3 [Collect unreachable objects across restart](#collect-unreachable-objects-across-restart).
+- [x] P4.3 [Collect unreachable objects across restart](#collect-unreachable-objects-across-restart).
   Pair known orphans with protected native and direct objects in the
   [collection schedules](../../tests/storage/local/direct_collection.zig).
   Hold a pre-flush pin across owner loss. Retain projection metadata, catalog
@@ -1171,14 +1169,13 @@ Use any retained installations and saved requests only with their matching build
   consumes the whole grace period, record the missed boundary and use a
   smaller seed for that observation while retaining the full readback case.
 
-At [`37dc07eb0`](https://github.com/spoke-sh/transit/tree/37dc07eb0683e42f0f2152876755ba48d4da7c80),
-the [disk fault driver](../../tests/storage/local/local_native_collection_faults.zig)
-starts its deletion cases with an intent already on disk. The
+The [disk fault driver](../../tests/storage/local/local_native_collection_faults.zig)
+stops on both sides of intent publication. The
 [node test](../../apps/transit-node/local_collection_test.zig) withdraws
-authority and time while waiting for grace. The next cases cover publication
-of the intent and loss of permission to act on it.
+authority and time during grace and after reopening with a pending deletion.
+See the [observed outcomes](../history/qualification/storage.md#interrupted-local-collection-and-fixed-cut-table-flush--2026-12-21).
 
-- [ ] **P4.3d — Interrupt deletion before the first unlink.** Extend the
+- [x] **P4.3d — Interrupt deletion before the first unlink.** Extend the
   existing [SIGKILL schedules](../../tests/storage/local/local_native_collection_faults.py)
   for both owners and both payload sizes. Stop setup in `sweep` with the FIFO
   cursor on the known orphan. Arm the child's rename hook for the matching
@@ -1203,7 +1200,7 @@ of the intent and loss of permission to act on it.
   Retain the controls that block sweep until both the trusted lower bound
   and the persisted time floor exceed the grace deadline. Keep controlled
   time separate from the installed six-minute grace.
-- [ ] **P4.3e — Qualify the registered case.** [#511](https://github.com/spoke-sh/transit/pull/511)
+- [x] **P4.3e — Qualify the registered case.** [#511](https://github.com/spoke-sh/transit/pull/511)
   added `server-direct-collection` to the [build](../../build/checks.zig),
   [Just tasks](../../tasks/test.just), [installation-ui lane](../../tests/runner/suite.json)
   and [STORAGE-01](../../tests/verification/invariants.json). Reuse that
@@ -1216,15 +1213,13 @@ of the intent and loss of permission to act on it.
 #### Recover an interrupted Table flush
 
 The [disk harness](../../tests/storage/local/local_storage_faults.py)
-interrupts archive, recovery checkpoint and compaction publication. The
-[fixed-cut test](../../packages/zig/transit-storage/src/table_partition_test.zig)
-loses a flush reply in memory. Neither stops a disk flush between staging
-the segment and accepting the replacement row locations. Use the
-[existing flush contract](../../contracts/DIRECT_TABLE_V1.md#physical-storage-observations-and-fixed-flush-targets)
-and the same [Table partition](../../packages/zig/transit-storage/src/TablePartition.zig)
-as automatic maintenance. The saved target belongs to the caller.
+extends the [in-memory lost-reply case](../../packages/zig/transit-storage/src/table_partition_test.zig)
+to process death between staging the segment and accepting replacement row
+locations. The caller retains the [exclusive target](../../contracts/DIRECT_TABLE_V1.md#physical-storage-observations-and-fixed-flush-targets)
+across reopens of the same [Table partition](../../packages/zig/transit-storage/src/TablePartition.zig)
+used by automatic maintenance.
 
-- [ ] **P4.5a — Add a fixed-cut disk case.** Extend the
+- [x] **P4.5a — Add a fixed-cut disk case.** Extend the
   [Zig child](../../tests/storage/local/local_storage_faults.zig) and its
   Python parent. Reuse `table-init` on partition 17 with one resident page.
   Key 1 arrives at WAL LSN 0, its pin at 1 and key 2 at 2. Save the exclusive
@@ -1232,7 +1227,7 @@ as automatic maintenance. The saved target belongs to the caller.
   so both rows fit the budget and only the cut excludes key 2. Return each
   key's placement, pending rows and oldest LSN, both original receipts,
   pinned row and logical frontier from a fresh owner.
-- [ ] Probe only the number of staging syncs before the final guard.
+- [x] Probe only the number of staging syncs before the final guard.
   Reuse the parent's bounded stop handshake and require actual SIGKILL at
   every staging sync, before acceptance, during the partial WAL write,
   after each acceptance sync, at metadata publication and before the reply.
@@ -1244,7 +1239,7 @@ as automatic maintenance. The saved target belongs to the caller.
 | Staging, denial, before append or torn frame | 3 / 1 | WAL 0, WAL 2 | 2 / 0 | 1 |
 | Complete synced frame, including recovery beyond stale WAL metadata | 4 / 2 | Segment 1, WAL 2 | 1 / 2 | 0 |
 
-- [ ] Reopen before retry. Repeat the original target, reopen again and
+- [x] Reopen before retry. Repeat the original target, reopen again and
   require zero work and a stable tail of 4. In both paths the pin reads key 1
   from WAL 0, current values remain 1 and 2, `changed_lsn` stays 3 and the
   history floor stays zero. Read history through the **recovered tail**,
@@ -1964,21 +1959,20 @@ do not qualify the unfinished P4–P6 work or complete P8's combined inventory.
 
 ### Interrupted maintenance acceptance
 
-Use these checks for [P4.3d–e](#collect-unreachable-objects-across-restart)
-and [P4.5a](#recover-an-interrupted-table-flush). The [#511 installation job](https://github.com/spoke-sh/transit/actions/runs/50681567455/job/156388239585)
-ran the collection case in 618.21 seconds. Its [storage job](https://github.com/spoke-sh/transit/actions/runs/50681567455/job/156388239644)
-failed in `exchange-storage` with `UnexpectedAbortedCapture`. The
-[#513 installation job](https://github.com/spoke-sh/transit/actions/runs/50712798458/job/156487259024)
-ran the case in 636.09 seconds after the definition change. These are
-separate test merges. Neither supplies all the evidence below.
+The [qualification record](../history/qualification/storage.md#interrupted-local-collection-and-fixed-cut-table-flush--2026-12-21)
+ties [P4.3d–e](#collect-unreachable-objects-across-restart) and
+[P4.5a](#recover-an-interrupted-table-flush) to one source revision. It
+separates the interrupted local lanes from the complete hosted reruns.
+The earlier [Exchange failure](https://github.com/spoke-sh/transit/actions/runs/50681567455/job/156388239644)
+remains attributable to that test merge.
 
-- [ ] Freeze the [P0.1 inputs](#p0--freeze-the-contracts-and-baseline)
+- [x] Freeze the [P0.1 inputs](#p0--freeze-the-contracts-and-baseline)
   before the first run. Match the ReleaseSafe executable, staging helper,
   driver and definition on synchronous physical disk. Recheck P0.5 on the
   final diff. Expect test and evidence changes only. If a case exposes a
   runtime defect, retain the failing case, fix its owner and repeat affected
   checks on the new candidate.
-- [ ] Run `just test NAME` for `local-storage-faults`, `local-native-collection`,
+- [x] Run `just test NAME` for `local-storage-faults`, `local-native-collection`,
   `local-data-collection`, `storage-io-faults` and `local-catalog` in the pinned
   shell. Match every planned stop to its observed state. After two reopens
   require exact orphan removal, one FIFO advance per consumed item and
@@ -1988,7 +1982,7 @@ separate test merges. Neither supplies all the evidence below.
   marking, corruption and quota refusal. Verify retained captures, independent
   payloads, catalog history, projection metadata, pending work and original
   settlements through their [owning schedules](../../tests/storage/README.md).
-- [ ] Run `server-direct-collection`, `server-direct-tables`, `server-direct-faults`,
+- [x] Run `server-direct-collection`, `server-direct-tables`, `server-direct-faults`,
   `direct-table-maintenance` and the full `direct-table-service`. After both
   collections verify caller and catalog identity, the unrelated object, WAL
   and segment bytes, all five SQL outcomes and both fixed history intervals.
@@ -1997,7 +1991,7 @@ separate test merges. Neither supplies all the evidence below.
   pin must yield `QueryExpired` only for that handle. Recheck remaining reads,
   revoke SELECT, require `AccessDenied` even on empty history, then restore
   access, verify the original point and release all handles.
-- [ ] Update [STORAGE-01 and STORAGE-02](../../tests/verification/invariants.json)
+- [x] Update [STORAGE-01 and STORAGE-02](../../tests/verification/invariants.json)
   and the [storage test guide](../../tests/storage/README.md). Run
   `python3 -B tests/runner/test_task_coverage.py` and
   `python3 -B tests/runner/launch.py tests/verification/check.py`. Apply the
@@ -2009,11 +2003,12 @@ separate test merges. Neither supplies all the evidence below.
   fails again, preserve the original capture, stage and fault observations.
   Reproduce with `just test exchange-storage` and trace the original outcome
   before attributing the failure. A focused pass cannot clear a failed lane.
-- [ ] Link the source, artifacts, cuts, exact files, readbacks, timings,
+- [x] Link the source, artifacts, cuts, exact files, readbacks, timings,
   failures and cleanup in [storage qualification](../history/qualification/storage.md).
   Missing stops, unresolved identities or incomplete lanes keep the affected
-  items open. Report P4.3 and the flush case separately. Carry the measured
-  steps and bytes into [P4.4](#combined-resource-test) after review unit 2.
+  items open. Report P4.3 and the flush case separately.
+- [ ] Carry the measured steps and bytes into [P4.4](#combined-resource-test)
+  after review unit 2.
   P4.5 still requires the wider publication races, including pin release and
   compaction freshness, and P8 still requires the common candidate.
 
@@ -2238,6 +2233,17 @@ Record unexecuted platforms separately. Preserve historical artifacts and
 pinned retained installations.
 
 ## Delivered scope and evidence
+
+### Interrupted collection and Table flush
+
+The [storage results](../history/qualification/storage.md#interrupted-local-collection-and-fixed-cut-table-flush--2026-12-21)
+separate automatic collection with retained readers from controlled clock and
+process-death schedules. At [`9d393aa42`](https://github.com/spoke-sh/transit/tree/9d393aa42b7f670998a832acd8aed37aeb7d839c),
+each collector recovered 37 stops. The Table recovered 18 flush stops and a
+denied final guard without moving the row at the exclusive cut. P0.5 found
+no change to v1 operations, stored formats, signing inputs, bindings or
+installation settings. P4.4 still needs concurrent resource measurements.
+P4.5 still needs races with pin release and compaction freshness checks.
 
 ### Installed SQL row placement and reply recovery
 
