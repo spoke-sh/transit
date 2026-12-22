@@ -83,6 +83,22 @@ CPU, RSS and I/O observations. It does not treat socket buffers or the OS page
 cache as part of the request allocator, or measure these schedules as latency
 benchmarks.
 
+## Fixed-cut Table flush
+
+`just test::local-storage-faults` runs the [disk child](local/local_storage_faults.zig)
+under the [process-death driver](local/local_storage_faults.py). Partition 17
+holds key 1 at WAL LSN 0, a pin at 1 and key 2 at 2. The row budget fits both.
+Only the exclusive cut at 2 keeps the second row in the WAL.
+
+The probe counts staging syncs. The parent chooses the expected state from
+the stop. Staging, guard denial and an incomplete acceptance frame leave two
+pending rows at tail 3. A complete synced frame moves only key 1 to segment 1,
+leaving key 2 pending at tail 4. Reopen and retry the original cut twice.
+Only the first retry of unaccepted work can move a row. Each observation
+reads the pin from WAL 0, checks both current locations and scans the recovered
+tail for exactly the original two receipts. Negative controls change the cut,
+duplicate publication or substitute staged locations while preserving values.
+
 ## Collection recovery
 
 `just test::local-data-collection` exercises explicit Table history expiry,
@@ -114,19 +130,3 @@ same file checks after the [test helper](local/installed_collection.zig)
 stages a block and segment in a stopped fixture. Component cases use controlled
 time and exact I/O stops. The installed case uses real time and normal automatic
 collection, with a shorter scheduler delay during traversal and sweep.
-
-## Fixed-cut Table flush
-
-`just test::local-storage-faults` runs the [disk child](local/local_storage_faults.zig)
-under the [process-death driver](local/local_storage_faults.py). Partition 17
-holds key 1 at WAL LSN 0, a pin at 1 and key 2 at 2. The row budget fits both.
-Only the exclusive cut at 2 keeps the second row in the WAL.
-
-The probe counts staging syncs. The parent chooses the expected state from
-the stop. Staging, guard denial and an incomplete acceptance frame leave two
-pending rows at tail 3. A complete synced frame moves only key 1 to segment 1,
-leaving key 2 pending at tail 4. Reopen and retry the original cut twice.
-Only the first retry of unaccepted work can move a row. Each observation
-reads the pin from WAL 0, checks both current locations and scans the recovered
-tail for exactly the original two receipts. Negative controls change the cut,
-duplicate publication or substitute staged locations while preserving values.
