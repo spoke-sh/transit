@@ -32,17 +32,32 @@ def run(binary, profile="native"):
         root = Path(temporary)
         schedules = 0
         for large in (False, True):
-            original = root / f"original-{large}"
-            expected = call(original, "init-large" if large else "init")
+            before = root / f"sweep-{large}"
+            expected = call(before, "init-large" if large else "init")
             assert expected["source_activity"] > 0, expected
             body = b"x" * (64 * 1024 + (profile == "direct")) if large else b"unaccepted bytes"
             candidate = Allocation(definition, 1, expected["key"], body)
             assert candidate.name == expected["allocation"]
             assert bytes(candidate.meta["sha256"]).hex() == expected["digest"]
+            candidate.verify(before)
+            sweep = checkpoint(before, candidate.owner, definition)
+            cursor = expected["cursor"]
+            assert sweep["phase"] == "sweep" and cursor < sweep["inventory_end"]
+            relative_queue = Path(f"{candidate.owner}-allocations/queue")
+            queue = before / relative_queue
+            _, source, marker = inventory(queue, candidate.owner, definition, cursor)
+            assert source == expected["source_activity"] and marker == candidate.marker
+            # The native fences can append allocations after the trigger.
+            # Consumption preserves the activity at the *current* queue tail.
+            _, original_tail, _ = metadata(queue, definition, 0)
+            head = inventory(queue, candidate.owner, definition, original_tail - 1)
+            assert head[0] == cursor and head[1] >= source
+            intent = dict(sweep, phase="deleting", pending=dict(cursor=cursor, allocation=candidate.allocation))
+            original = root / f"original-{large}"
+            shutil.copytree(before, original)
+            assert call(original, "select") == {"selected": True}
+            assert checkpoint(original, candidate.owner, definition) == intent
             candidate.verify(original)
-            intent = checkpoint(original, candidate.owner, definition)
-            assert intent["phase"] == "deleting" and intent["pending"]["allocation"] == candidate.allocation
-            assert intent["pending"]["cursor"] < intent["inventory_end"]
             probe = root / f"probe-{large}"
             shutil.copytree(original, probe)
             counts = call(probe, "delete")
@@ -62,12 +77,15 @@ def run(binary, profile="native"):
             state.write_bytes(state.read_bytes()[:-1])
             with check.assertRaisesRegex(AssertionError, "Invalid checkpoint"):
                 checkpoint(probe, candidate.owner, definition)
-            points = ([f"sync-{i}" for i in range(1, counts["syncs"] + 1)] +
+            selection = ["before-intent", "after-intent"]
+            points = (selection + [f"sync-{i}" for i in range(1, counts["syncs"] + 1)] +
                       [f"delete-{i}" for i in range(1, 5 if large else 4)] + ["intent", "publish", "consumed", "state", "ack"])
             for point in points:
                 directory = root / f"{large}-{point}"
-                shutil.copytree(original, directory)
-                with subprocess.Popen([binary, str(directory), "delete", point, *suffix],
+                selecting = point in selection
+                shutil.copytree(before if selecting else original, directory)
+                operation = "select" if selecting else "delete"
+                with subprocess.Popen([binary, str(directory), operation, point, *suffix],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, text=True) as child:
                     try:
@@ -83,16 +101,21 @@ def run(binary, profile="native"):
                         if child.poll() is None:
                             child.kill()
                             child.wait(timeout=10)
-                queue = directory / f"{candidate.owner}-allocations/queue"
-                if point in ("intent", "consumed"):
-                    assert checkpoint(directory, candidate.owner, definition) == intent
+                queue = directory / relative_queue
+                if selecting or point in ("intent", "consumed") or point.startswith("delete-"):
+                    saved = sweep if point == "before-intent" else intent
+                    assert checkpoint(directory, candidate.owner, definition) == saved, point
                     consumed = point == "consumed"
-                    candidate.verify(directory, removed=consumed)
+                    unlinked = int(point.split("-")[1]) if point.startswith("delete-") else 0
+                    candidate.verify(directory, removed=consumed, unlinked=unlinked)
                     _, tail, _ = metadata(queue, definition, 0)
-                    cursor, _, marker = inventory(queue, candidate.owner, definition, tail - 1)
-                    assert cursor == intent["pending"]["cursor"] + int(consumed)
-                    if consumed:
-                        assert marker is None
+                    assert tail == original_tail + int(consumed), point
+                    observed = inventory(queue, candidate.owner, definition, tail - 1)
+                    assert observed == ((cursor + 1, head[1], None) if consumed else head), point
+                    if point == "before-intent":
+                        assert call(directory, "select") == {"selected": True}
+                        assert checkpoint(directory, candidate.owner, definition) == intent
+                        candidate.verify(directory)
                 recovered = call(directory, "recover")
                 assert recovered["position"] == expected["position"], (point, recovered)
                 assert recovered["source_activity"] == expected["source_activity"], (point, recovered)
@@ -106,11 +129,13 @@ def run(binary, profile="native"):
                 assert final["phase"] == "complete" and final["cut"] == intent["cut"], point
                 floor, tail, cleaned = metadata(queue, definition, 0)
                 assert floor == cleaned == intent["inventory_end"]
+                assert inventory(queue, candidate.owner, definition, original_tail) == (cursor + 1, head[1], None)
+                assert inventory(queue, candidate.owner, definition, tail - 1)[0] == floor
                 assert call(directory, "recover") == recovered, point
                 assert metadata(queue, definition, 0) == (floor, tail, cleaned)
             schedules += len(points)
     print(f"Local {profile} collection: {schedules} SIGKILL schedules preserve accepted "
-          "roots and unrelated objects, resume exact deletion/FIFO progress, and "
+          "roots and unrelated objects, interrupt intent publication, resume exact deletion/FIFO progress, and "
           "remove the descriptor, payload, checksums and allocation marker.")
 
 

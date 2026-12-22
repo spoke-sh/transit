@@ -84,6 +84,22 @@ CPU, RSS and I/O observations. It does not treat socket buffers or the OS page
 cache as part of the request allocator, or measure these schedules as latency
 benchmarks.
 
+## Fixed-cut Table flush
+
+`just test::local-storage-faults` runs the [disk child](local/local_storage_faults.zig)
+under the [process-death driver](local/local_storage_faults.py). Partition 17
+holds key 1 at WAL LSN 0, a pin at 1 and key 2 at 2. The row budget fits both.
+Only the exclusive cut at 2 keeps the second row in the WAL.
+
+The probe counts staging syncs. The parent chooses the expected state from
+the stop. Staging, guard denial and an incomplete acceptance frame leave two
+pending rows at tail 3. A complete synced frame moves only key 1 to segment 1,
+leaving key 2 pending at tail 4. Reopen and retry the original cut twice.
+Only the first retry of unaccepted work can move a row. Each observation
+reads the pin from WAL 0, checks both current locations and scans the recovered
+tail for exactly the original two receipts. Negative controls change the cut,
+duplicate publication or substitute staged locations while preserving values.
+
 ## Collection recovery
 
 `just test::local-data-collection` exercises explicit Table history expiry,
@@ -98,9 +114,17 @@ installed maintenance or physical power-loss behavior.
 The [allocation checks](local/collection.py) reconstruct expected marker,
 descriptor, payload and optional chunk checksums from known inputs. They read
 [committed WAL frames](local/wal.py) separately from the private collection
-checkpoint. Kill the collector before unlink and after FIFO consumption but
-before checkpoint replacement. The same saved intent must recover in both
-states. Reopen twice to catch any duplicate inventory advancement.
+checkpoint. The parent kills a fresh collector on each side of the intent
+rename. Before replacement the original sweep must select the same orphan.
+After replacement the saved allocation and cursor must match before any
+unlink. Each subsequent stop checks the exact remaining files. A crash after
+FIFO consumption leaves the old intent alongside an advanced cursor.
+Two reopens must preserve the single advance and cleanup through the fixed end.
+
+The [node schedule](../../apps/transit-node/local_collection_test.zig) reopens
+with each orphan pending. Clock failure and revoked maintenance authority must
+each leave the intent, candidate and consumed prefix intact. Restoring the
+prerequisites lets the scheduler finish the same pass and return to idle.
 
 The [installed case](../interfaces/README.md#installed-collection) uses the
 same file checks after the [test helper](local/installed_collection.zig)

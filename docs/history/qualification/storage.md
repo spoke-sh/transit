@@ -9,6 +9,193 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Interrupted local collection and fixed-cut Table flush — 2026-12-21
+
+After an owner dies, which files can a collector still remove and which
+row locations can a reader trust? The [test candidate](https://github.com/spoke-sh/transit/tree/9d393aa42b7f670998a832acd8aed37aeb7d839c)
+used the runtime sources from [37dc07eb0](https://github.com/spoke-sh/transit/tree/37dc07eb0683e42f0f2152876755ba48d4da7c80).
+Tests and documentation changed. The shared definition stayed
+`c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`.
+The pinned shell used Zig `0.17.0-dev.2267+48abf1a34` and Python 3.13.15 on
+Linux x86-64 with 48 logical CPUs, 121 GiB of host memory and local ext4
+on NVMe. The installed case used synchronous writes on physical `/var/tmp`.
+
+| Input | SHA-256 |
+| --- | --- |
+| [Flake lock](../../../flake.lock) | `f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3` |
+| [Lane inventory](../../../tests/runner/suite.json) | `db87bca9e34b1b6736e2e4ee606f015288bebf46dde5835c13f58815a0e7202b` |
+| [Check inventory at the tested commit](https://github.com/spoke-sh/transit/blob/9d393aa42b7f670998a832acd8aed37aeb7d839c/tests/runner/checks.json) | `30466e93eedc869ff8108c283524f12969b886229e45b27fe9d6e9721dd78811` |
+| [Installed collection driver](../../../tests/interfaces/installation/server_direct_collection.py) | `820309fcfd913b16282fbe9e1b0fe2a698aa91621e0ba375a7e505da7580dea0` |
+
+### Process death and recovery
+
+The [collection driver](../../../tests/storage/local/local_native_collection_faults.py)
+ran 37 SIGKILL schedules per owner across small and multi-chunk objects.
+Before checkpoint replacement the old sweep selected the same orphan.
+After replacement its intent survived with intact bytes. The
+[file checks](../../../tests/storage/local/collection.py) matched each
+unlink prefix and found exactly one consumption record for the candidate,
+including a stop with the old intent still on disk. Two reopens preserved
+accepted roots, independent data and cleanup through the fixed end. The
+[node schedule](../../../apps/transit-node/local_collection_test.zig)
+also checked clock loss and revoked authority with each deletion pending.
+Both owners reached idle after 148 scheduler units with controlled time.
+
+The [Table child](../../../tests/storage/local/local_storage_faults.zig)
+used partition 17, one resident page and one frame per WAL file.
+Of 211 [disk stops](../../../tests/storage/local/local_storage_faults.py),
+18 covered [fixed-cut flush](../../../contracts/DIRECT_TABLE_V1.md#physical-storage-observations-and-fixed-flush-targets).
+Ten staging syncs, the stop before acceptance, a 13-byte partial write
+and a separate denial at the final guard left keys 1 and 2 at WAL 0 and 2.
+The tail and next segment were 3 and 1. Retrying at exclusive cut 2 moved
+one row. Four acceptance syncs, metadata replacement and reply loss
+recovered key 1 in segment 1 and key 2 at WAL 2. The tail and next segment
+were 4 and 2, with zero rows moved by retry.
+
+Each path converged to one pending row at LSN 2 and a second retry moved
+nothing. The pin still read key 1 from WAL 0, `changed_lsn` stayed 3 and
+the history floor stayed zero. Scanning through the physical frame yielded
+only the original receipts at positions 1 and 3. The verifier rejected a
+later cut, duplicate publication and staged locations presented as accepted.
+
+Two initial test expectations failed. The native creator fences appended
+allocations after the trigger, so the driver now compares consumption with
+the queue head saved just before selection and checks the original trigger
+separately. At the first acceptance sync, a complete frame recovered tail 4
+while the published frontier was 3. The driver now checks raw metadata before
+reopening and the recovered tail independently. Neither correction required
+a runtime change.
+
+### Installed collection and retained readers
+
+The [installed case](../../../tests/interfaces/README.md#installed-collection)
+used a fresh installation in each clean checkout. Partition 2 reached
+checkpoint 41 and WAL cleanup, floor and tail 38/38/43. After staging, the
+threshold fell from 1,000,000 to 1 for startup and returned to 1,000,000
+on restart. The manager stopped during mark and again during grace. The
+node used 5 ms between steps during mark and 40 ms during sweep. The
+manager kept its one-second cadence during the real six-minute grace.
+The operation limit stayed two seconds.
+
+The [runner](../../../tests/runner/README.md#concurrent-local-disk-proofs) reported
+no disk admission wait for these three local collection tasks. Task seconds include
+build and fixture work. Wait, sweep and completion times are seconds from
+the start of observation for each owner. Step counts cover the node's
+mark and sweep intervals separately.
+
+| Run | Task seconds | Mark / sweep steps | Native wait / sweep / complete | Direct wait / sweep / complete |
+| --- | ---: | --- | --- | --- |
+| 1 | 706.86 | 3316 / 2877 | 180.85 / 367.85 / 536.60 | 218.97 / 365.84 / 477.38 |
+| 2 | 714.45 | 3308 / 2877 | 238.93 / 366.65 / 536.99 | 285.61 / 368.65 / 478.26 |
+| 3 | 737.61 | 3312 / 2877 | 182.16 / 366.78 / 547.52 | 219.39 / 368.78 / 481.36 |
+
+Native cut 98 at epoch 2 kept source activity 780 and candidate 779 below
+end 784. Direct cut 101 at epoch 3 kept activity 334 and candidate 324
+below end 334. Both time floors cleared the deadlines. The descriptor,
+payload, marker and applicable checksum sidecar disappeared for the block
+and the 65,537-byte `table-segments/unpublished.tseg`. Both FIFO cursors and
+cleanup frontiers reached their fixed ends. The unrelated `table/untouched.data`,
+caller and catalog identity, WAL bytes and separate and merged segment rows
+survived.
+
+The clean builds had distinct ReleaseSafe executable and [staging helper](../../../tests/storage/local/installed_collection.zig)
+digests. The block key in each run was `native/b/` followed by its address.
+
+| Run | Artifact | SHA-256 or block address |
+| --- | --- | --- |
+| 1 | Transit | `07d966bb9f6a92c9b393bd846b7e5fcedd58670ee99b0478b2f8d230d17c36d0` |
+| 1 | Helper | `cb1132253d655522aa803cdbae7f4b04d8c377ae56d4272fc37cab3d5e50e160` |
+| 1 | Block | `ea7e014bc38279a69ef0e69b4e2ff670aec493552f68ecb28007b69ecbf3f7c9` |
+| 2 | Transit | `37275801846111fea462d83d3f3cf319a5efc6f94348ca60b79370df9444f2bb` |
+| 2 | Helper | `7a2dcf8c4ec04e2cb263bb3bf1fe4c03aa321b3471d4768ef353ef0cdcdcd5af` |
+| 2 | Block | `fd070ba95a2752605321d7fde91ddaea6b90a880954932b3e495ea9f8f45734a` |
+| 3 | Transit | `52284e3686fb19ca0f18a428ea0fa080dc344e1e8b5628982f7358076eda2981` |
+| 3 | Helper | `bb9564261749ca2e2d9a3abc83d0eb5cf9ad2a1d227a314f4769f37acfdfee50` |
+| 3 | Block | `b7405db114100ef7a72e4329018becce6d8990294ac76d6138ca7f32a5dbd686` |
+
+The [history driver](../../../tests/interfaces/installation/server_direct_history.py)
+matched all five original outcomes at accepted/changed positions 2/2, 6/6,
+9/9, 12/9 and 26/26. The intervals bounded by 4, 22 and 44 contained two
+updates, the no-op and the delete exactly once. The current row was
+`(1, 10)`, the last change was 26 and the history floor was zero.
+Releasing the merged pin expired only that handle. Revoking SELECT denied
+even empty history. Restoring access recovered the original point, then the
+driver released the remaining handles and removed the successful fixture.
+
+### Execution limits and earlier attempts
+
+The focused `just test` tasks passed for `local-native-collection`,
+`local-data-collection`, `storage-io-faults` (13 tests), `local-storage-faults`,
+`table-archives`, `table-checkpoints` and `table-compaction`.
+`server-direct-faults` recovered one accepted INSERT by its original token.
+`direct-table-maintenance` verified 258 WAL rows across three Tables, ten
+segments and 48 concurrent writes. Its Table and Stream checks waited
+100.09 and 576.84 seconds for disk access respectively.
+
+The local clean runs used `just ci clean --lane NAME` in the pinned shell with a
+persistent private work root. The [runner](../../../tests/runner/README.md)
+retains raw logs locally. Failed installations and original outcomes stayed
+private.
+
+- The first `core` run received SIGTERM after 23 successful tasks. The
+  next could not recreate a Nix derivation for the packaged runtime.
+  Re-evaluating with the Nix evaluation cache disabled, rebuilding the
+  pinned packages and keeping the output links restored the package check.
+  A fresh `core` checkout passed all 30 tasks in 5,193.26 seconds.
+- The first `storage-query` run passed Exchange recovery, then exceeded
+  180 seconds in Station's `timers_pool`. That case passed alone with the
+  original binaries. The next run exceeded 180 seconds in transactional
+  query scenario 4, which had passed in the first run. The third passed
+  scenario 4, Exchange retirement recovery and 15 lost replies. Its later
+  Exchange growth phase exceeded 3,600 seconds. The earlier
+  `UnexpectedAbortedCapture` did not recur. All three runs passed the
+  full `local-catalog` and `direct-table-service` tasks.
+- The first `installation-ui` run passed collection, then stopped in
+  Managed Tables. The fourth `many_route` attempt recorded three completions
+  and one refusal. Its saved work matched the declaration digest and recorded
+  `lease_expired` after settlement began on a 30-second input lease. The
+  second run passed collection and lost its session during Managed Tables.
+  In a third clean checkout the direct managed case passed preparation
+  and recovery, then `managed-verify` exceeded 900 seconds. The three
+  collection results above and `server-direct-tables` passed before
+  these stops.
+
+The separate `just test exchange-storage` run completed growth, retained
+readback, revocation, corruption and cleanup checks. The six lost lifecycle
+replies and 15 lost capture replies were verified independently. This
+focused result leaves the local lane attempts incomplete.
+
+### Hosted qualification on the same test commit
+
+The [full branch run](https://github.com/spoke-sh/transit/actions/runs/50943945801)
+used fresh checkouts of `9d393aa42`. The [core job](https://github.com/spoke-sh/transit/actions/runs/50943945801/job/157266918136)
+passed all 30 tasks. The [storage and query job](https://github.com/spoke-sh/transit/actions/runs/50943945801/job/157266918108)
+passed all 34 tasks, including transactional query, Exchange growth, Station
+transactions and signed Table maintenance. The [installation and UI job](https://github.com/spoke-sh/transit/actions/runs/50943945801/job/157266918075)
+passed all 24 tasks in inventory order, including both Managed Tables cases.
+Its wall time was 96 minutes 14 seconds within the 120-minute job limit.
+The collection task took 632.57 seconds including preparation and reported
+no disk admission wait. Its 3,314 marking and 2,941 sweep steps used the
+same fixture intervals as the local runs.
+
+The hosted native cut was again 98 at epoch 2, with activity 798 and
+candidate 797 below end 801. The direct cut, epoch, activity and candidate
+matched the local cases. Native wait, sweep and completion occurred at
+36.52, 365.60 and 497.35 seconds. Direct reached those phases at 43.95,
+367.60 and 450.06 seconds. The inventories cleaned through 801 and 334.
+The original history cuts and outcomes matched despite the different
+native allocation count.
+
+| Hosted artifact | SHA-256 or block address |
+| --- | --- |
+| Transit | `34a3aaada14302a18268e05a9ae6af65ec005a827b82abf50b58fccde28fcc6b` |
+| Helper | `760d0c47c9685a96963a60ed458a13429f6d3da81f932bbe9595c5193ea7cb54` |
+| Block | `2b856883962d2c11709c6ee6dc3df2a7a5a0c9ad4c004c45d67644af943a35ca` |
+
+The tests cover process loss with the OS and its page cache still running.
+They leave host power loss, remote providers, matched performance and
+resource contention across all active owners unqualified.
+
 ## Installed collection with retained Table history — 2026-12-20
 
 Would removing an unpublished block and segment invalidate an old SQL result?

@@ -9,6 +9,7 @@ const Engine = core.growing.Engine(local.Store, local.PageStore);
 const Fault = struct {
     var real: std.Io = undefined;
     var point: []const u8 = "none";
+    var checkpoint: []const u8 = undefined;
     var syncs: std.atomic.Value(usize) = .init(0);
     var deletes: usize = 0;
     fn stop() noreturn {
@@ -36,11 +37,13 @@ const Fault = struct {
         }
     }
     fn rename(context: ?*anyopaque, old: std.Io.Dir, from: []const u8, new: std.Io.Dir, to: []const u8) std.Io.Dir.RenameError!void {
-        const state = std.mem.eql(u8, to, ".native-collection") or std.mem.eql(u8, to, ".data-collection");
+        const state = std.mem.eql(u8, to, checkpoint);
+        if (state and std.mem.eql(u8, point, "before-intent")) stop();
         // The consumed FIFO record is durable. The old checkpoint still
         // names the deletion and must not consume a second allocation.
         if (state and std.mem.eql(u8, point, "consumed")) stop();
         try real.vtable.dirRename(context, old, from, new, to);
+        if (state and std.mem.eql(u8, point, "after-intent")) stop();
         if (std.mem.eql(u8, point, "publish")) stop();
         if (state and std.mem.eql(u8, point, "state")) stop();
     }
@@ -68,6 +71,7 @@ pub fn main(init: std.process.Init) !void {
 }
 fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) !void {
     Fault.real = init.io;
+    Fault.checkpoint = if (direct) ".data-collection" else ".native-collection";
     var vtable = init.io.vtable.*;
     vtable.fileSync = Fault.sync;
     vtable.dirDeleteFile = Fault.delete;
@@ -107,11 +111,13 @@ fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) 
     const guard: storage.TablePartition.Guard = .{ .context = &engine, .acquire = Access.acquire, .release = Access.release };
     const binding: core.protocol.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = .{ .scope = .{ .realm = 42, .resource = 2, .catalog = 3 }, .principal = 4, .operation = 1 }, .target = .{ .scope = .{ .realm = 42, .resource = 2, .catalog = 3 }, .branch = 1, .object = 7 }, .action = .create, .expected_definition = null, .expected_data = null, .intent = @splat(7) };
     if (direct) try table.recover();
+    const allocations = if (direct) &owner.data_allocations else &owner.allocations;
     if (initialize) {
         if (try submit(&engine, .{ .spawn = .{} }) != 1) return error.WrongProcess;
         try owner.put("table/untouched.data", "independent owner bytes", false);
+        if (direct) _ = try table.apply(binding, &.{}, .point, guard);
+        const cursor = (try allocations.current()).tail;
         const orphan = if (direct) blk: {
-            _ = try table.apply(binding, &.{}, .point, guard);
             try owner.put("table-segments/unaccepted.tseg", orphan_bytes, false);
             break :blk "table-segments/unaccepted.tseg";
         } else blk: {
@@ -120,7 +126,7 @@ fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) 
             try pages.finish();
             break :blk staged;
         };
-        const activity = if (direct) (try owner.data_allocations.current()).source_activity else (try owner.allocations.current()).source_activity;
+        const activity = (try allocations.current()).source_activity;
         const fence = try submit(&engine, .{ .storage_fence = {} });
         try collector.startAtActivity(&engine, fence, activity);
         for (0..2000) |_| {
@@ -139,20 +145,33 @@ fn run(init: std.process.Init, args: []const []const u8, comptime direct: bool) 
         _ = try submit(&engine, .{ .storage_fence = {} });
         for (0..2000) |_| {
             const state = (try collector.current()).?;
-            if (state.pending) |pending| {
-                const matches = if (direct) std.mem.eql(u8, pending.allocation.object_key.slice(), orphan) else std.mem.eql(u8, &pending.allocation.address, &orphan.location);
-                if (matches) break;
-            }
+            if (state.phase == .sweep and (try allocations.current()).cursor == cursor) break;
             if (!try collector.step(&engine, .{ .unix_ms = now })) return error.UnexpectedWait;
         } else return error.FixtureBudget;
-        const pending = (try collector.current()).?.pending.?.allocation;
+        const item = (try allocations.at(cursor)).item orelse return error.MissingCandidate;
         if (direct) {
-            if (!std.mem.eql(u8, pending.object_key.slice(), orphan)) return error.WrongCandidate;
-        } else if (!std.mem.eql(u8, &pending.address, &orphan.location)) return error.WrongCandidate;
+            if (!std.mem.eql(u8, item.object_key.slice(), orphan)) return error.WrongCandidate;
+        } else if (!std.mem.eql(u8, &item.address, &orphan.location)) return error.WrongCandidate;
         var name: [96]u8 = undefined;
-        const hash = std.fmt.bytesToHex(pending.meta.sha256, .lower);
-        const allocation_name = pending.name();
-        return emit(init, .{ .key = if (direct) pending.object_key.slice() else try pending.key(&name), .digest = @as([]const u8, &hash), .allocation = @as([]const u8, &allocation_name), .position = engine.head.position, .previous_reclaimed = (try collector.current()).?.reclaimed_objects, .source_activity = activity });
+        const hash = std.fmt.bytesToHex(item.meta.sha256, .lower);
+        const allocation_name = item.name();
+        return emit(init, .{
+            .key = if (direct) item.object_key.slice() else try item.key(&name),
+            .digest = @as([]const u8, &hash),
+            .allocation = @as([]const u8, &allocation_name),
+            .cursor = cursor,
+            .position = engine.head.position,
+            .previous_reclaimed = (try collector.current()).?.reclaimed_objects,
+            .source_activity = activity,
+        });
+    }
+    if (std.mem.eql(u8, args[2], "select")) {
+        if ((try collector.current()).?.phase != .sweep) return error.WrongPhase;
+        Fault.point = args[3];
+        if (!try collector.step(&engine, .{ .unix_ms = now })) return error.UnexpectedWait;
+        if (!std.mem.eql(u8, Fault.point, "none")) return error.BoundaryNotReached;
+        if ((try collector.current()).?.phase != .deleting) return error.MissingIntent;
+        return emit(init, .{ .selected = true });
     }
     if (std.mem.eql(u8, args[2], "delete")) {
         if ((try collector.current()).?.phase != .deleting) return error.MissingIntent;

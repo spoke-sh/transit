@@ -234,6 +234,7 @@ const TableAccess = struct {
             // object's physical publication needs fewer barriers.
             if (std.mem.startsWith(u8, Fault.point, "stage-sync-")) return error.BoundaryNotReached;
             if (std.mem.eql(u8, Fault.point, "before-accept")) Fault.stop();
+            if (std.mem.eql(u8, Fault.point, "deny-accept")) return error.PermissionDenied;
             if (std.mem.startsWith(u8, Fault.point, "accept-")) Fault.arm(Fault.point[7..]);
         }
         return .{ .writer_epoch = 1, .policy_epoch = 1 };
@@ -243,6 +244,57 @@ const TableAccess = struct {
         return .{ .context = self, .acquire = acquire, .release = release };
     }
 };
+
+// The pin is the second frame. The next INSERT starts at the exclusive cut.
+const flush_cut = 2;
+
+fn inspectFlush(init: std.process.Init, owner: *storage.TablePartition, pin: storage.TablePartition.SnapshotHandle, guard: storage.TablePartition.Guard) !void {
+    const locations = try owner.inspectProjectionLocations(init.gpa, pin, null, guard);
+    if (locations.count != 1 or locations.next != null) return error.WrongSnapshot;
+    const pinned = locations.entries[0].?;
+    if (pinned.location != .wal or pinned.identity.operation != 1) return error.WrongSnapshot;
+    var page = try owner.scanSnapshot(init.gpa, pin, null, .{}, guard);
+    defer page.deinit();
+    if (page.count != 1 or page.next != null) return error.WrongSnapshot;
+
+    // Scan in physical order. Join each locator to the actual decoded row,
+    // since the newer WAL row will sort first after a successful flush.
+    const batch = try owner.scan(owner.root, null);
+    const Located = struct { id: i128, operation: u64, kind: []const u8, position: u64 };
+    var current: [2]Located = undefined;
+    if (batch.next != null or batch.entries[2] != null) return error.WrongCoverage;
+    for (&current, batch.entries[0..2]) |*out, slot| {
+        const entry = slot orelse return error.MissingRow;
+        const loc = try storage.TablePartitionRecord.Locator.decode(entry.value);
+        var row = try owner.readRow(init.gpa, owner.root, entry.key, entry.value);
+        defer row.deinit();
+        out.* = .{ .id = row.row().cells[0].value.atom.signed, .operation = row.row().identity.operation, .kind = @tagName(loc.kind), .position = loc.lsn };
+    }
+    const history = try owner.history(.{ .partition = 17, .next_lsn = 0 }, .{ .partition = 17, .next_lsn = owner.root.next_lsn }, 4, guard);
+    if (history.count != 2 or history.next.next_lsn != owner.root.next_lsn) return error.WrongHistory;
+    var receipts: [2]storage.TablePartitionRecord.Outcome = undefined;
+    for (&receipts, history.entries[0..2], 1..) |*out, item, id| {
+        const receipt = item.?.receipt;
+        if (receipt.binding.identity.operation != id) return error.WrongHistory;
+        out.* = try owner.observe(receipt.binding, guard) orelse return error.MissingReceipt;
+        if (!std.meta.eql(out.*, receipt.outcome)) return error.WrongReceipt;
+    }
+    const pending = try owner.pendingRows(2, guard);
+    return emit(init, .{
+        .tail = owner.root.next_lsn,
+        .next_segment = owner.root.next_segment,
+        .changed_lsn = owner.root.changed_lsn,
+        .history_floor = owner.root.history_floor,
+        .scanned = history.scanned,
+        .receipts = receipts,
+        .pinned = page.rows[0].?.row().cells[0].value.atom.signed,
+        .pin_lsn = pinned.location.wal.lsn,
+        .current = current,
+        .pending = pending.rows,
+        .complete = pending.complete,
+        .oldest = pending.oldest_lsn,
+    });
+}
 
 fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: []const u8, point: []const u8) !void {
     try std.Io.Dir.cwd().createDirPath(io, directory);
@@ -264,12 +316,17 @@ fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: [
         const ingestion: storage.TablePartition.Ingestion = if (std.mem.eql(u8, operation, "compact-init")) .bulk else .point;
         _ = try owner.apply(first, &.{.{ .put = .{ .row = .{ .identity = .{ .origin = 7, .operation = 1, .ordinal = 0 }, .cells = &.{.{ .value = .{ .atom = .{ .signed = 1 } } }} } } }}, ingestion, access.guard());
         _ = try owner.pin(pin_owner, .{ .partition = 17, .next_lsn = 1 }, access.guard());
+        if (owner.root.next_lsn != flush_cut) return error.WrongFlushCut;
         var second = first;
         second.identity.operation = 2;
         second.action = .insert;
         second.expected_definition = owner.root.interpretation;
         _ = try owner.apply(second, &.{.{ .put = .{ .row = .{ .identity = .{ .origin = 7, .operation = 2, .ordinal = 0 }, .cells = &.{.{ .value = .{ .atom = .{ .signed = 2 } } }} } } }}, ingestion, access.guard());
         return emit(init, .{ .tail = owner.root.next_lsn });
+    }
+    if (std.mem.eql(u8, operation, "flush-inspect")) {
+        const pin = (try owner.pinState(pin_owner, access.guard())).handle orelse return error.MissingPin;
+        return inspectFlush(init, &owner, pin, access.guard());
     }
     if (std.mem.eql(u8, operation, "inspect") or std.mem.eql(u8, operation, "compact-inspect") or std.mem.eql(u8, operation, "checkpoint-inspect") or std.mem.eql(u8, operation, "maintenance-inspect") or std.mem.eql(u8, operation, "archive-maintenance-inspect")) {
         const receipt = (try owner.observe(first, access.guard())).?;
@@ -294,7 +351,14 @@ fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: [
     }
     access.calls = 0;
     Fault.arm(point);
-    if (std.mem.eql(u8, operation, "maintenance")) {
+    if (std.mem.eql(u8, operation, "flush")) {
+        const moved = owner.flushThroughRows(flush_cut, 2, access.guard()) catch |err| {
+            if (err != error.PermissionDenied or !std.mem.eql(u8, point, "deny-accept") or access.calls != 2) return err;
+            return emit(init, .{ .denied = true, .tail = owner.root.next_lsn });
+        };
+        Fault.acknowledged();
+        return emit(init, .{ .moved = moved, .tail = owner.root.next_lsn });
+    } else if (std.mem.eql(u8, operation, "maintenance")) {
         const worked = try owner.compactionMaintenanceUnit(.{ .rows = 1 }, access.guard());
         Fault.acknowledged();
         return emit(init, .{ .worked = worked, .tail = owner.root.next_lsn });

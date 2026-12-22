@@ -82,10 +82,16 @@ class Allocation:
             Path(f'{self.owner}-allocations') / self.name: self.marker,
         }
 
-    def verify(self, native, *, removed=False):
+    def verify(self, native, *, removed=False, unlinked=0):
+        # DiskObjects unpublishes the descriptor before the content and any
+        # checksums. The allocation marker is removed last.
         for path, expected in self.files.items():
+            if expected is not None and unlinked:
+                unlinked -= 1
+                expected = None
             if removed or expected is None:
                 assert not (native / path).exists(), path
             else:
                 with (native / path).open('rb') as stream:
                     assert stream.read(len(expected) + 1) == expected, path
+        assert unlinked == 0, 'Excess unlinks'
