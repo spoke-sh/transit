@@ -8,15 +8,14 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Qualify SET completion in the installed SQL session](#settings-completion-in-the-installed-sql-session).
-Pressing Tab on `SET query.statement_t` should insert the one authorized
-setting and leave the statement unexecuted. The [last clean SQL run](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
-stopped at that edit before verifying that callers recover the original
-Table write outcome after losing a reply. This slice targets that failure
-within G.1b. The [full local qualification](#local-qualification-of-table-recovery)
-still requires both clean lanes and the console regression gate.
-The separate [G.2 reset build](#g2-and-g3-complete-table-commands-and-measure-latency)
-can continue qualification in parallel on its own definition.
+**Next delivery:** [Verify Table recovery on the merged settings build](#table-recovery-on-the-merged-settings-build).
+After losing a write reply, a caller must recover the original counts or
+rejection even if another caller has since cleared and repopulated the Table.
+[#517](https://github.com/spoke-sh/transit/pull/517) addressed the
+[SET completion timeout](#settings-completion-in-the-installed-sql-session)
+that blocked the installed SQL check. Use its merge as the first candidate
+for fresh G.1b recovery checks and the separate G.2 reset checks. Decide
+whether to advance the SDK pin from the results of both clean lanes.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -28,15 +27,16 @@ including the synchronous-durability latency targets and deployment proofs.
 
 **Planning review target:** 2026-12-23 (proposed).
 
-The [December 21 review](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
-keeps G.1b open. Both clean lanes stopped and the console missed 44 budgets.
-All 22 installed records matched across separate checks on the pin.
+On the [December 21 pin](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+both clean lanes stopped and the console missed 44 budgets. All 22 installed
+records matched across separate checks. The [settings comparison](../history/qualification/verification.md#installed-settings-completion-timing--2026-12-21)
+and the successful SQL repeat reported in #517 apply to different builds.
 The [seven remaining reviews](#delivered-units-and-remaining-effort) still
 depend on reproducible local measurements and M7's Document handoff.
-At the next review compare the two completion requests, required checkpoint
-writes and clean SQL outcome. Decide whether a fix warrants a new source
-pair. Revisit the completion forecast once Query scenario 4, the latency
-gate and the M7 handoff have a reproducible basis.
+At the next review report the [candidate results](#merged-build-acceptance)
+or the first failing task, including whether Query scenario 4 completed.
+Revisit the forecast against the matching SDK work, isolated latency
+measurements and M7 handoff.
 
 ## Design
 
@@ -1182,7 +1182,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) and [saved-run verifier](https://github.com/spoke-sh/transit/pull/516) merged | Verify [settings completion](#settings-completion-in-the-installed-sql-session) and select a matching source pair for [local qualification](#local-qualification-of-table-recovery) |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6), [saved-run verifier](https://github.com/spoke-sh/transit/pull/516) and [SET completion](https://github.com/spoke-sh/transit/pull/517) merged | Verify [the new candidate](#table-recovery-on-the-merged-settings-build) before selecting its matching SDK lock |
 | G.2 — `TRUNCATE TABLE` | [Reset implementation](https://github.com/spoke-sh/transit/pull/513) and [installed races](https://github.com/spoke-sh/transit/pull/514) merged | Qualify the four callers, retention, crash recovery and matching SDKs on one reset candidate |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1683,12 +1683,15 @@ explains how to recover after a lost reply.
 
 ##### Local qualification of Table recovery
 
-For [steps 5 and 6](#matching-definition-qualification), keep Transit `cc8817bcc` and
+For reproductions of the original [steps 5 and 6](#matching-definition-qualification),
+keep Transit `cc8817bcc` and
 [SDK `0df844c0`](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/flake.lock)
 fixed. The [local record](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
 covers `formal` and `core`. The [four installed SDK lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
 cover the matching consumer tree. Use the [hosted run](../history/qualification/verification.md#installed-table-recovery-on-the-pr-test-merge--2026-12-20)
-as a comparison only. It ran on a different commit.
+as a comparison only. It ran on a different commit. Preserve the gaps below
+on that pair. The [new candidate](#table-recovery-on-the-merged-settings-build)
+requires its own complete matrix.
 
 - [x] **Build an independent check for saved runs.** The [read-only verifier](../../tests/storage/README.md#verify-saved-table-recovery-runs)
   checks preparation, artifact hashes, source, lock and task order against
@@ -1777,14 +1780,61 @@ test's ten-second observation window cannot extend either request.
   the uninstrumented installed task from a clean build. Keep every failure
   and record the exact source, binaries and observations in
   [qualification history](../history/qualification/verification.md).
-- [ ] **4. Decide the qualification path.** If the fix changes the tested
-  build, nominate a clean candidate and matching SDK lock under the
-  [existing procedure](#matching-definition-qualification). Repeat affected
-  evidence together before any closure decision. Keep the [original verifier](../../tests/storage/tables/recovery_runs.py)
-  bound to `cc8817bcc`. A successful run on current main cannot qualify
-  that pin. If placement alone explains the failure, repeat on the unchanged
-  pin with an idle proof disk. Query scenario 4 and the separate latency
-  campaign remain outside this implementation slice.
+- [ ] **4. Qualify the changed build.** The fix changes the runtime, so
+  [start a new qualification](#table-recovery-on-the-merged-settings-build).
+  Repeat the affected evidence with a matching SDK lock before closure.
+
+##### Table recovery on the merged settings build
+
+Use [Transit `7ba7b8941`](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696)
+as the frozen candidate. It contains the reset schedules and the settings
+fix. The [current SDK lock](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/flake.lock)
+selects `3aa8d583c`. A shared v1 definition alone cannot qualify that pair.
+This slice ends with a decision on which source to test in the SDK repository.
+
+- [ ] **1. Bind the review to the tested source.** Extend the
+  [offline verifier](../../tests/storage/tables/recovery_runs.py) with an
+  explicit selection for this immutable commit and its
+  [definition](https://github.com/spoke-sh/transit/blob/7ba7b89415272dd81f3b55e43b773d5e17735696/packages/zig/transit-protocol/src/Growth.zig)
+  (`c91aa27a…`). Read its lane inventory and flake lock from Git. Keep
+  the original invocation fixed to `cc8817bcc` and its 22 records. Never
+  infer the expected revision or definition from a submitted log. Share
+  preparation, task order, exit status, digest and completeness checks.
+- [ ] **2. Match the installed schedules.** Check the
+  [31 expected records](#merged-build-acceptance) by task, profile and
+  case. Key [WAL interruptions](../../tests/storage/tables/append_interruption.py)
+  by action and point. Check the [retained receipt](../../tests/storage/tables/token_retention.py)
+  across the reset. Explicitly collect [`installed_table_truncate`](../../tests/interfaces/sql_sessions/truncate.py),
+  which the existing `installed-` filter skips. Check each recorded binary
+  by role and compare the shared node and gateway with both SQL decision
+  runs. Report G.1b and G.2 observations separately, including the verifier's
+  own revision.
+- [ ] **3. Exercise rejection paths.** Extend the
+  [fast controls](../../tests/storage/tables/test_recovery_runs.py) and
+  [capture guide](../../tests/storage/README.md#verify-saved-table-recovery-runs).
+  Test both complete inventories. Mutate one field at a time and swap
+  records while keeping totals constant. Run the controls through
+  `tests/runner/launch.py` and the [baseline gates](#validation-required-for-review-and-implementation).
+- [ ] **4. Capture and review the candidate.** In a separate clean checkout
+  of `7ba7b8941`, run `nix develop --command just ci clean --lane storage-query`
+  and `nix develop --command just ci clean --lane interfaces-sql` sequentially
+  on an idle disk with persistent work directories. Retain preparation and
+  task logs for each attempt. Run the committed verifier against both
+  directories. Record commands, identities, hashes, first failures and
+  limits in [qualification history](../history/qualification/verification.md).
+  If [Query scenario 4](../../tests/query/execution/query_transactional.py)
+  stops again, isolate jobs 401–403 with the original 180-second deadline
+  and compare enqueue and terminal observations with the
+  [earlier trace](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21).
+  Keep diagnostic builds and partial runs outside the passing evidence.
+- [ ] **5. Decide the SDK handoff.** If the candidate passes, propose its
+  exact revision for a separate `transit-sdks` change to `flake.nix` and
+  `flake.lock`. Require a fresh preparation without a source override.
+  If a task fails, retain the failed run and identify the owning fix.
+  A change to the tested runtime or fixture requires a new candidate and fresh
+  evidence. Keep [matching-definition qualification](#matching-definition-qualification)
+  open for the signed fixtures, formal and core lanes, isolated console gate
+  and four installed SDK lanes. G.2 retains its own caller and recovery gates.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -1803,9 +1853,10 @@ test's ten-second observation window cannot extend either request.
    [gateway's lost-reply semantics](../../contracts/SQL_GATEWAY_V1.md)
    without transparent SQL resubmission.
 
-   Review the following work together for one current-v1 cutover. Keep
-   [G.1b qualification](#matching-definition-qualification) on its pinned
-   sources. A later build cannot supply a missing result for that pair.
+   Review the following work together for one current-v1 cutover. Share the
+   [new candidate](#table-recovery-on-the-merged-settings-build) with G.1b
+   while keeping the two sets of assertions separate. A later build cannot
+   supply a missing result for an earlier pair.
 
    - [x] **Contract and controls.** Specify one qualified Table name in
      autocommit, current DELETE authority, exact object and definition,
@@ -2450,7 +2501,8 @@ checks to use that revision.
 
 #### Local Table recovery acceptance
 
-- [ ] Verify all 34 storage and query tasks and eight SQL tasks on the pin.
+- [ ] Verify all 34 storage and query tasks and eight SQL tasks on the
+  original `cc8817bcc` pin when reproducing that pair.
   Require the 20 direct records and two SQL records below, alongside the
   [five groups' full assertions](#g1b-acceptance). A total count alone
   cannot establish coverage.
@@ -2470,6 +2522,39 @@ checks to use that revision.
   Close G.1b and [account-wide decision recovery](#completion-evidence)
   together only after every required result is present and passing. Keep
   G.2, G.3, Station replacement and final deployment qualification separate.
+
+##### Merged build acceptance
+
+- [ ] Require all 34 `storage-query` tasks and eight `interfaces-sql` tasks
+  in the [candidate inventory](https://github.com/spoke-sh/transit/blob/7ba7b89415272dd81f3b55e43b773d5e17735696/tests/runner/suite.json).
+  Count only records from complete, successful, untruncated owning tasks.
+  Reject mixed revisions, definitions, locks, conflicting executable hashes
+  within a task, damaged logs and missing or duplicate cases. A failed lane
+  may report earlier completed tasks for diagnosis and must exit nonzero.
+- [ ] Match **28 direct records** in `test::direct-table-service`. Preserve
+  the [four contention orders, six capacity and authorization cases and
+  signed 11-decision run](#local-table-recovery-acceptance). Require all
+  eight interruption points once for `insert` and once for `truncate`.
+  Only `before` and `partial` may lack a decision on reopen. Check the
+  recorded barriers, one Table decision and zero retry appends in each.
+  In the single retention run, require three checkpoints, the reset
+  position between the last two, both `cleared` observations around
+  collection, both sweeps, name reuse and the 65-entry inventory.
+- [ ] Match **three SQL records** in `test::sql-sessions`. Ordinary and
+  parameterized requests each recover all 11 original results after 11
+  lost replies with zero retry appends and one unrelated CREATE settlement.
+  Require one separate reset summary with 13 charged decisions, three stale
+  rejections, both DELETE revocation checks, one lost reply, original counts
+  of 2 matched and 2 changed, retained row counts of 2 and 0, surviving row
+  `[3]`, stale handle rejection and PostgreSQL, MySQL and console coverage.
+  Keep the [installed WAL and charge assertions](../../tests/interfaces/sql_sessions/reset_decisions.py)
+  in the owning task. The saved summary cannot independently prove disk history.
+- [ ] Reject an INSERT substituted for a reset, a missing reset summary,
+  a displaced checkpoint, changed counts, false denial flags and evidence
+  taken from a failed task. Verify the historical invocation still rejects
+  candidate captures. A passing report establishes this slice's two lanes
+  only. It cannot close [account-wide recovery](#completion-evidence),
+  G.2 or the G.3 latency campaign.
 
 ##### Settings completion acceptance
 
