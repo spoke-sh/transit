@@ -417,7 +417,10 @@ class RecoveryRuns(unittest.TestCase):
             ("action", "insert", "duplicate"), ("action", "reset", "unexpected"),
             ("inputs_sha256", "a" * 64, "reused inputs"), ("recovered_before_retry", True, "recovery"),
             ("recovery", [["wal-directory-sync"]], "barriers"), ("suffix_bytes", 256, "barriers"),
-            ("decisions", dict(table=1, catalog=0, retry=1), "recovery"),
+            ("decisions", dict(table=1, catalog=0, retry=1), "retry"),
+            ("decisions", dict(table=True, catalog=0, retry=False), "decision"),
+            ("events", [event if event[0] != "frame" else [*event[:5], "bad", *event[6:]]
+                        for event in reset["events"]], "WAL frame"),
         ]:
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, reason):
                 self.direct([dict(row, **{field: value}) if row is reset else row for row in rows])

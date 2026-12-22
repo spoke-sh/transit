@@ -184,11 +184,17 @@ def check_race(events, order):
     ], "wrong lock contention or append")
 
 
+def check_appends(row, queue=False):
+    counts = row["decisions"]
+    require(counts == dict(table=int(not queue), catalog=int(queue), retry=0) and
+            all(type(n) is int for n in counts.values()), "incorrect decision or retry append count")
+
+
 def check_contention(row, order):
     queue = order == "qa"
     check_race(row["events"], order)
-    require(row["decisions"] == dict(table=int(not queue), catalog=int(queue), retry=0) and
-            row["settlement_partitions"] == ([1, 5] if queue else []) and
+    check_appends(row, queue)
+    require(row["settlement_partitions"] == ([1, 5] if queue else []) and
             row["dropped"] == 1 and row["restarts"] == 4, "incorrect contention winner or retry")
     require([(a["account"], a["operations"], a["pending"]) for a in row["account_usage"]] ==
             [(61, 17, 10), (62, 1, 0)], "wrong account usage")
@@ -201,6 +207,10 @@ def check_contention(row, order):
 
 def check_interruption(row, point):
     frame = append_interruption.check_trace(point, row["events"])
+    check_appends(row)
+    require(128 < int(frame[6]) < int(frame[4]) and int(frame[4]) % 64 == 0 and
+            all(re.fullmatch("[0-9a-f]{64}", digest) for digest in (frame[5], frame[7])),
+            "invalid full or partial WAL frame")
     suffix = {"before": 0, "partial": int(frame[6])}.get(point, int(frame[4]))
     recovery = [["wal-directory-sync"]]
     if point in ("partial", "written", "synced", "temporary", "fail_sync"):
@@ -209,8 +219,7 @@ def check_interruption(row, point):
             row["operation_id"] == 4 and row["suffix_bytes"] == suffix and row["recovery"] == recovery,
             "wrong WAL frontier, suffix or recovery barriers")
     errors = {"written": ["InputOutput"], "returned": ["CorruptWalFrame", "WalHistoryMissing"]}
-    require(row["decisions"] == dict(table=1, catalog=0, retry=0) and
-            row["recovered_before_retry"] is (point not in ("before", "partial")) and
+    require(row["recovered_before_retry"] is (point not in ("before", "partial")) and
             row["rebuild_killed"] is (point == "returned") and
             row["rejected_opens"] == errors.get(point, []), "wrong interrupted append recovery")
 
@@ -268,10 +277,9 @@ TRUNCATE = "installed_table_truncate"
 def check_truncate(row):
     for field, expected in (("charged_decisions", 13), ("stale_resets", 3), ("lost_replies", 1)):
         require(type(row[field]) is int and row[field] == expected, f"incorrect reset count: {field}")
-    require(row["original_counts"] == [2, 2] and row["retained_rows"] == [2, 0] and
-            row["recovered_rows"] == [[3]] and all(type(n) is int for n in
-            [*row["original_counts"], *row["retained_rows"], *row["recovered_rows"][0]]),
-            "incorrect reset counts or rows")
+    for field, expected in (("original_counts", [2, 2]), ("retained_rows", [2, 0])):
+        require(row[field] == expected and all(type(n) is int for n in row[field]), f"incorrect reset {field}")
+    require(row["recovered_rows"] == [[3]] and type(row["recovered_rows"][0][0]) is int, "incorrect recovered rows")
     for field in ("denied_publication", "denied_disclosure", "stale_handle_rejected", "postgres", "mysql", "console"):
         require(row[field] is True, f"missing reset check: {field}")
 
