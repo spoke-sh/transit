@@ -9,7 +9,7 @@ from storage.tables import recovery_runs as runs
 
 
 LOCK = "e" * 64
-SOURCE = dict(revision=runs.REVISION, dirty=False, toolchain=dict(flake_lock_sha256=LOCK))
+SOURCE = dict(revision=runs.ORIGINAL.revision, dirty=False, toolchain=dict(flake_lock_sha256=LOCK))
 LANE = "interfaces-sql"
 TASKS = ["test::first", "test::sql-sessions"]
 INVENTORY = {"lanes": {LANE: TASKS},
@@ -24,7 +24,7 @@ def decisions(parameterized):
         ("insert", 2, [1, 1]), ("insert", 3, [1, 1]),
     ]
     return dict(profile="installed-sql-table-decisions", parameterized=parameterized,
-                source=SOURCE.copy(), definition=runs.DEFINITION,
+                source=SOURCE.copy(), definition=runs.ORIGINAL.definition,
                 node=dict(path="transit-token-contention-node", bytes=4, sha256="a" * 64),
                 gateway=dict(path="transit", bytes=5, sha256="b" * 64),
                 phases=dict(submit=dict(appends=11, file_syncs=1, immutable_puts=1), retry=dict(appends=0)),
@@ -34,6 +34,19 @@ def decisions(parameterized):
                                 position=dict(partition=2, next_lsn=i + 1), counts=counts,
                                 rejection=None if counts else "duplicate_key")
                            for i, (action, live, counts) in enumerate(outcomes, 1)])
+
+
+def truncate():
+    return dict(profile="installed_table_truncate", original_counts=[2, 2], retained_rows=[2, 0],
+                recovered_rows=[[3]], charged_decisions=13, stale_resets=3, lost_replies=1,
+                denied_publication=True, denied_disclosure=True, stale_handle_rejected=True,
+                postgres=True, mysql=True, console=True,
+                binaries=dict(node=dict(path="transit-token-contention-node", bytes=4, sha256="a" * 64),
+                              catalog=dict(path="transit-sql-catalog-proof", bytes=3, sha256="c" * 64),
+                              ledger=dict(path="transit-sql-gateway-proof", bytes=6, sha256="d" * 64),
+                              configuration_host=dict(path="transit-configuration-probe", bytes=8, sha256="e" * 64),
+                              **{role: dict(path="transit", bytes=5, sha256="b" * 64)
+                                 for role in ("gateway", "host", "console")}))
 
 
 def stage(directory, index, content):
@@ -57,7 +70,7 @@ class RecoveryRuns(unittest.TestCase):
         env = [*shell, "env", "TMPDIR=/tmp/example"]
         commands = [
             ("clone", ["git", "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "repo", "src"]),
-            ("checkout", ["git", "checkout", "--quiet", "--detach", runs.REVISION]),
+            ("checkout", ["git", "checkout", "--quiet", "--detach", runs.ORIGINAL.revision]),
             ("shell", [*shell, "true"]),
             ("dependencies", [*env, "just", "ci::dependencies"]),
             ("checks", [*env, "python3", "-B", "tests/runner/ci.py", LANE]),
@@ -76,11 +89,78 @@ class RecoveryRuns(unittest.TestCase):
         content += b"".join(json.dumps(row).encode() + b"\n" for row in self.rows)
         self.results[1].update(stage(self.run, 2, content))
 
-    def verify(self, inventory=INVENTORY):
+    def verify(self, inventory=INVENTORY, build=runs.ORIGINAL):
         capture.write_json(self.root / "preparation.json", self.prep)
         capture.write_json(self.run / "meta.json", self.meta)
         capture.write_json(self.run / "results.json", self.results)
-        return runs.inspect_lane(self.root, LANE, inventory, LOCK)
+        return runs.inspect_lane(self.root, LANE, inventory, LOCK, build)
+
+    def merged_sql(self):
+        build = runs.MERGED
+        self.prep["revision"] = self.meta["revision"] = build.revision
+        self.prep["phases"][1]["command"][-1] = build.revision
+        # No dependency on the order in which Zig runs the installations.
+        self.rows.insert(0, truncate())
+        for row in self.rows:
+            row.update(source=dict(SOURCE, revision=build.revision), definition=build.definition)
+        self.write_log()
+
+    def test_merged_sql_requires_exact_build_and_separate_reset_summary(self):
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.verify(build=runs.MERGED)
+        self.merged_sql()
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.verify()
+        report = self.verify(build=runs.MERGED)
+        self.assertEqual(report["reset_cases"], ["installed_table_truncate"])
+        self.assertEqual(len(report["cases"]), 2)
+        self.assertEqual(report["reset_binaries"], self.rows[0]["binaries"])
+        self.rows[0] = self.rows[1]
+        self.write_log()
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.verify(build=runs.MERGED)
+        self.rows.pop(0)
+        self.write_log()
+        with self.assertRaisesRegex(ValueError, "missing cases.*installed_table_truncate"):
+            self.verify(build=runs.MERGED)
+
+    def test_reset_rejections_even_with_valid_capture_digests(self):
+        self.merged_sql()
+        row = self.rows[0]
+        binaries = row["binaries"]
+        for record, field, value, reason in [
+            (self.prep["phases"][1], "command", ["git", "checkout", "--quiet", "--detach", runs.ORIGINAL.revision], "checkout"),
+            (row["source"], "revision", runs.ORIGINAL.revision, "source"),
+            (row, "definition", runs.ORIGINAL.definition, "definition"),
+            (binaries["node"], "sha256", "f" * 64, "conflicting binaries"),
+            (binaries["host"], "bytes", 6, "conflicting reset"),
+            (binaries["ledger"], "path", "transit", "binary identity"),
+            (binaries["configuration_host"], "sha256", "invalid", "binary identity"),
+            (row, "binaries", dict(binaries, extra=binaries["host"]), "roles"),
+            (row, "original_counts", [1, 1], "counts"),
+            (row, "retained_rows", [2, False], "rows"),
+            (row, "recovered_rows", [[2]], "rows"),
+            (row, "lost_replies", True, "lost_replies"),
+            (row, "charged_decisions", 12, "charged_decisions"),
+            (row, "stale_resets", 2, "stale_resets"),
+            *((row, key, False, key) for key in ("denied_publication", "denied_disclosure",
+                                                "console", "mysql", "postgres", "stale_handle_rejected")),
+        ]:
+            with self.subTest(field=field):
+                original = record[field]
+                record[field] = value
+                self.write_log()
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.verify(build=runs.MERGED)
+                record[field] = original
+
+    def test_failed_session_with_reset_cannot_contribute_cases(self):
+        self.merged_sql()
+        self.fail_last_task()
+        report = self.verify(build=runs.MERGED)
+        self.assertFalse(report["completed"])
+        self.assertNotIn("reset_cases", report)
+        self.assertNotIn("cases", report)
 
     def test_complete(self):
         report = self.verify()
@@ -220,9 +300,9 @@ class RecoveryRuns(unittest.TestCase):
             runs.check_interruption(dict(row, recovered_before_retry=True), "partial")
 
     def test_direct_inventory_requires_distinct_schedules(self):
-        profiles = runs.PROFILES[runs.DIRECT]
+        profiles = runs.profiles(runs.DIRECT, runs.ORIGINAL)
         self.assertEqual([len(cases) for field, cases, check in profiles.values()], [4, 8, 1, 6, 1])
-        row = dict(profile="installed-token-capacity", source=SOURCE, definition=runs.DEFINITION,
+        row = dict(profile="installed-token-capacity", source=SOURCE, definition=runs.ORIGINAL.definition,
                    binaries=[self.rows[0]["node"], dict(path="transit-direct-table-proof", bytes=7, sha256="f" * 64)],
                    case="connect", revoked="connect", recovered=True, passed=True,
                    buffered=["commit_table", "lookup", "operation", "list"])

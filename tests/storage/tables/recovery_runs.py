@@ -1,19 +1,32 @@
-"""Check complete local Table recovery captures against the original single-decision build."""
+"""Check complete local Table recovery captures against a selected, frozen Transit build."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
+from typing import NamedTuple
 
 from runner import capture
 from runner.paths import ROOT
 from storage.tables import append_interruption, token_capacity, token_decisions
 
 
-# Historical proof inputs only. Never infer the tested source from the verifier checkout.
-REVISION = "cc8817bccb5831254f79da4b1a797e35dbb060d0"
-DEFINITION = "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7"
+# The reviewer selects the proof inputs. Neither the capture nor the verifier
+# checkout can choose the source, definition or required schedules.
+class Build(NamedTuple):
+    revision: str
+    definition: str
+
+    def read(self, path):
+        return subprocess.check_output(["git", "show", f"{self.revision}:{path}"], cwd=ROOT)
+
+
+ORIGINAL = Build("cc8817bccb5831254f79da4b1a797e35dbb060d0",
+                 "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7")
+MERGED = Build("7ba7b89415272dd81f3b55e43b773d5e17735696",
+               "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908")
+BUILDS = {build.revision: build for build in (ORIGINAL, MERGED)}
 DIRECT = "test::direct-table-service"
 SQL = "test::sql-sessions"
 TASKS = {"storage-query": DIRECT, "interfaces-sql": SQL}
@@ -22,10 +35,6 @@ TASKS = {"storage-query": DIRECT, "interfaces-sql": SQL}
 def require(condition, message):
     if not condition:
         raise ValueError(message)
-
-
-def pinned(path):
-    return subprocess.check_output(["git", "show", f"{REVISION}:{path}"], cwd=ROOT)
 
 
 def unique_fields(pairs):
@@ -38,14 +47,14 @@ def read_record(path):
     return json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
 
 
-def check_source(source, lock):
-    require(source["revision"] == REVISION and source["dirty"] is False, "wrong or dirty Transit source")
+def check_source(source, lock, build):
+    require(source["revision"] == build.revision and source["dirty"] is False, "wrong or dirty Transit source")
     require(source["toolchain"]["flake_lock_sha256"] == lock, "wrong flake lock")
 
 
-def check_preparation(root, lane, environment, lock):
+def check_preparation(root, lane, environment, lock, build):
     preparation = read_record(root / "preparation.json")
-    check_source(preparation, lock)
+    check_source(preparation, lock, build)
     complete = preparation["completed"]
     require(type(complete) is bool and preparation["selection"] == lane and
             preparation["shell"] == environment["shell"], "incomplete or mismatched preparation")
@@ -53,7 +62,7 @@ def check_preparation(root, lane, environment, lock):
     steps = ["clone", "checkout", "shell", *["dependencies"] * len(environment["prepare"]), "checks"]
     require([p["phase"] for p in phases] == steps, "wrong preparation phases")
     require(phases[0]["command"][:-2] == ["git", "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout"]
-            and phases[1]["command"] == ["git", "checkout", "--quiet", "--detach", REVISION], "wrong checkout")
+            and phases[1]["command"] == ["git", "checkout", "--quiet", "--detach", build.revision], "wrong checkout")
     shell = ["nix", "develop", ".#" + environment["shell"], "--option", "eval-cache", "false", "--command"]
     require(phases[2]["command"] == [*shell, "true"], "wrong shell")
     commands = [*environment["prepare"], ["python3", "-B", "tests/runner/ci.py", lane]]
@@ -71,9 +80,9 @@ def check_preparation(root, lane, environment, lock):
     return complete
 
 
-def inspect_lane(root, lane, inventory, lock):
+def inspect_lane(root, lane, inventory, lock, build=ORIGINAL):
     require(__debug__, "verification requires Python assertions")
-    complete = check_preparation(root, lane, inventory["environments"][lane], lock)
+    complete = check_preparation(root, lane, inventory["environments"][lane], lock, build)
     # ci_clean copies successful runs out of the checkout. A stopped run
     # remains in place and can only supply diagnostics about its prefix.
     ci = root if complete else root / "src/.cache/ci"
@@ -82,7 +91,7 @@ def inspect_lane(root, lane, inventory, lock):
     require(len(runs) == 1, f"expected exactly one {lane} capture")
     run = runs[0]
     meta = read_record(run / "meta.json")
-    check_source(meta, lock)
+    check_source(meta, lock, build)
     require(meta["completed"] is complete and meta["active_task"] is None and meta["tier"] == lane and
             meta["selection"] is None and meta["run_directory"] == str(run.relative_to(ci)),
             "incomplete, wrong or scoped lane")
@@ -116,7 +125,7 @@ def inspect_lane(root, lane, inventory, lock):
         elif task == TASKS[lane]:
             require(log["omitted_bytes"] == 0 and log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
                     f"incomplete {task} log")
-            report.update(check_cases(path, task, lock))
+            report.update(check_cases(path, task, lock, build))
             files.append(path)
     report["sha256"] = {path.name: capture.identity(path)["sha256"] for path in files}
     return report
@@ -206,13 +215,24 @@ def check_interruption(row, point):
             row["rejected_opens"] == errors.get(point, []), "wrong interrupted append recovery")
 
 
-def check_retention(row):
+def check_retention(row, build):
+    stages = ["suffix", "maintained"]
+    checkpoints = row["checkpoints"]
+    require(all(type(n) is int and n > 0 for n in [*checkpoints, row["decision"], row["trim_floor"]]),
+            "invalid retention positions")
+    if build == MERGED:
+        stages.extend(["cleared", "cleared"])
+        reset = row["truncate_position"]
+        require(len(checkpoints) == 3 and type(reset) is int and checkpoints[1] < reset < checkpoints[2],
+                "missing checkpoints around reset")
+    else:
+        require(len(checkpoints) == 2 and "truncate_position" not in row, "unexpected reset history")
+    stages.extend(["renamed", "dropped", "reused", "reused", "reused", "grown"])
     require(row["inventory"] == dict(pages=9, seen=65) and row["owners"] == 67 and
             row["operations"] == 70 and row["pending"] == 2 and row["trim_floor"] >= row["decision"] and
             len(row["sweeps"]) == 2 and all(s["retained_objects"] > 0 and s["reclaimed_objects"] > 0 and
                                             s["reclaimed_bytes"] > 0 for s in row["sweeps"]) and
-            row["stages"] == ["suffix", "maintained", "renamed", "dropped", "reused", "reused", "reused", "grown"]
-            and row["checkpoints"][0] < row["decision"] <= row["checkpoints"][1] and
+            row["stages"] == stages and checkpoints[0] < row["decision"] <= checkpoints[1] and
             row["rejected_opens"] == ["MissingDataIndexObject", "ObjectDigestMismatch", "WalHistoryMissing"],
             "incomplete receipt retention")
 
@@ -238,87 +258,152 @@ def check_capacity(row, case):
             require(0 < m["resident_peak"] <= m["resident_limit"], "resident recovery exceeded budget")
 
 
-# Each key is local to one installed driver. The SQL driver emits two independent
-# installations, even though their Table outcomes have the same expected values.
-PROFILES = {
-    DIRECT: {
-        "installed-token-contention": ("order", ("aq", "qa", "ab", "ba"), check_contention),
-        "installed-append-interruption": ("point", append_interruption.POINTS, check_interruption),
-        "installed-token-retention": (None, (None,), lambda row, _: check_retention(row)),
-        "installed-token-capacity": ("case", token_capacity.CASES, check_capacity),
-        "installed-direct-table-decisions": (None, (None,), lambda row, _: check_decisions(row, False)),
-    },
-    SQL: {
+INTERRUPTION = "installed-append-interruption"
+RETENTION = "installed-token-retention"
+TRUNCATE = "installed_table_truncate"
+
+
+def check_truncate(row):
+    for field, expected in (("charged_decisions", 13), ("stale_resets", 3), ("lost_replies", 1)):
+        require(type(row[field]) is int and row[field] == expected, f"incorrect reset count: {field}")
+    require(row["original_counts"] == [2, 2] and row["retained_rows"] == [2, 0] and
+            row["recovered_rows"] == [[3]] and all(type(n) is int for n in
+            [*row["original_counts"], *row["retained_rows"], *row["recovered_rows"][0]]),
+            "incorrect reset counts or rows")
+    for field in ("denied_publication", "denied_disclosure", "stale_handle_rejected", "postgres", "mysql", "console"):
+        require(row[field] is True, f"missing reset check: {field}")
+
+
+def profiles(task, build):
+    # A case is local to its driver. On the merged build each WAL point
+    # occurs twice, once per action. Never match just the first occurrence.
+    if task == DIRECT:
+        cases = {
+            "installed-token-contention": ("order", ("aq", "qa", "ab", "ba"), check_contention),
+            INTERRUPTION: ("point", append_interruption.POINTS, check_interruption),
+            RETENTION: (None, (None,), lambda row, _: check_retention(row, build)),
+            "installed-token-capacity": ("case", token_capacity.CASES, check_capacity),
+            "installed-direct-table-decisions": (None, (None,), lambda row, _: check_decisions(row, False)),
+        }
+        if build == MERGED:
+            points = tuple((action, point) for action in ("insert", "truncate") for point in append_interruption.POINTS)
+            cases[INTERRUPTION] = (("action", "point"), points, lambda row, case: check_interruption(row, case[1]))
+        return cases
+    cases = {
         "installed-sql-table-decisions": ("parameterized", (False, True), lambda row, _: check_decisions(row, True)),
-    },
+    }
+    if build == MERGED:
+        cases[TRUNCATE] = (None, (None,), lambda row, _: check_truncate(row))
+    return cases
+
+
+RESET_BINARIES = {
+    "node": "transit-token-contention-node",
+    "catalog": "transit-sql-catalog-proof",
+    "ledger": "transit-sql-gateway-proof",
+    "configuration_host": "transit-configuration-probe",
+    "host": "transit",
+    "gateway": "transit",
+    "console": "transit",
 }
 
 
+def check_binary(tool, name):
+    require(tool["path"] == name and type(tool["bytes"]) is int and tool["bytes"] > 0 and
+            re.fullmatch("[0-9a-f]{64}", tool["sha256"]), f"invalid binary identity for {name}")
+
+
 def check_binaries(row, task):
-    if task == SQL:
-        tools = [row["node"], row["gateway"]]
-        caller = "transit"
-    else:
-        tools = row["binaries"]
-        caller = "transit-direct-table-proof"
-    require([t["path"] for t in tools] == ["transit-token-contention-node", caller], "wrong binary names")
-    for tool in tools:
-        require(type(tool["bytes"]) is int and tool["bytes"] > 0 and re.fullmatch("[0-9a-f]{64}", tool["sha256"]),
-                "invalid binary identity")
+    if row["profile"] == TRUNCATE:
+        roles = row["binaries"]
+        require(roles.keys() == RESET_BINARIES.keys(), "wrong reset binary roles")
+        for role, name in RESET_BINARIES.items():
+            check_binary(roles[role], name)
+        require(roles["host"] == roles["gateway"] == roles["console"], "conflicting reset executables")
+        return [roles["node"], roles["gateway"]]
+    tools = [row["node"], row["gateway"]] if task == SQL else row["binaries"]
+    caller = "transit" if task == SQL else "transit-direct-table-proof"
+    require(len(tools) == 2, "wrong binary count")
+    check_binary(tools[0], "transit-token-contention-node")
+    check_binary(tools[1], caller)
     return tools
 
 
-def check_cases(path, task, lock):
-    profiles = PROFILES[task]
-    missing = {(profile, case) for profile, (_, cases, _) in profiles.items() for case in cases}
-    binaries = None
-    observed = []
+def case_key(row, field):
+    if isinstance(field, tuple):
+        return tuple(row[key] for key in field)
+    require(row["profile"] != INTERRUPTION or "action" not in row, "unexpected interruption action")
+    return row[field] if field else None
+
+
+def check_cases(path, task, lock, build=ORIGINAL):
+    expected = profiles(task, build)
+    missing = {(profile, case) for profile, (_, cases, _) in expected.items() for case in cases}
+    report = {"cases": []}
+    if build == MERGED:
+        report["reset_cases"] = []
+    inputs = {}
     with path.open("rb") as log:
         for line_number, line in enumerate(log, 1):
             if not line.lstrip().startswith(b"{") or b'"profile"' not in line:
                 continue
             row = json.loads(line, object_pairs_hook=unique_fields)
             profile = row.get("profile", "")
-            if not profile.startswith("installed-"):
+            if not profile.startswith(("installed-", "installed_")):
                 continue
-            require(profile in profiles, f"unexpected installed profile on line {line_number}")
-            field, cases, check = profiles[profile]
-            case = row[field] if field else None
-            require(type(case) is type(cases[0]) and case in cases, f"unexpected {profile} case on line {line_number}")
-            label = f"{profile}/{case}" if field else profile
-            require((profile, case) in missing, f"duplicate {label} on line {line_number}")
-            missing.remove((profile, case))
+            require(profile in expected, f"unexpected installed profile on line {line_number}")
+            field, cases, check = expected[profile]
+            label = profile
             try:
-                check_source(row["source"], lock)
-                require(row["definition"] == DEFINITION, "wrong definition")
+                case = case_key(row, field)
+                require(type(case) is type(cases[0]) and case in cases, "unexpected case")
+                if field:
+                    label += "/" + ("/".join(case) if isinstance(case, tuple) else str(case))
+                require((profile, case) in missing, f"duplicate {label}")
+                missing.remove((profile, case))
+                check_source(row["source"], lock, build)
+                require(row["definition"] == build.definition, "wrong definition")
                 tools = check_binaries(row, task)
-                require(binaries is None or tools == binaries, "conflicting binaries")
-                binaries = tools
-                require(row.get("passed", profile.endswith("-decisions")) is True, "missing or failed outcome")
+                require(report.setdefault("binaries", tools) == tools, "conflicting binaries")
+                require(row.get("passed", profile.endswith("-decisions") or profile == TRUNCATE) is True,
+                        "missing or failed outcome")
                 check(row, case)
+                if build == MERGED and profile == INTERRUPTION:
+                    digest = row["inputs_sha256"]
+                    require(re.fullmatch("[0-9a-f]{64}", digest) and
+                            inputs.setdefault(digest, row["action"]) == row["action"],
+                            "invalid or reused inputs across actions")
+                if profile == TRUNCATE:
+                    report["reset_binaries"] = row["binaries"]
+                if build == MERGED and profile == RETENTION:
+                    report["retention"] = {key: row[key] for key in ("decision", "checkpoints", "truncate_position")}
             except AssertionError:
                 raise ValueError(f"{label} failed schedule assertions on line {line_number}") from None
-            except (ValueError, KeyError, IndexError, TypeError) as error:
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
                 raise ValueError(f"{label} on line {line_number}: {error}") from None
-            observed.append(label)
+            reset = profile == TRUNCATE or (profile == INTERRUPTION and row.get("action") == "truncate")
+            report["reset_cases" if reset else "cases"].append(label)
     require(not missing, f"missing cases: {sorted(missing)}")
-    return {"binaries": binaries, "cases": observed}
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revision", choices=BUILDS, default=ORIGINAL.revision,
+                        help="exact tested build (default: original single-decision build)")
     parser.add_argument("storage", type=Path, help="saved clean storage-query directory")
     parser.add_argument("sql", type=Path, help="saved clean interfaces-sql directory")
     args = parser.parse_args()
+    build = BUILDS[args.revision]
     source = capture.provenance(ROOT)
     report = {"verifier": {k: source[k] for k in ("revision", "dirty")},
-              "tested": REVISION, "definition": DEFINITION, "lanes": {}, "errors": {}}
-    inventory = json.loads(pinned("tests/runner/suite.json"))
-    lock = hashlib.sha256(pinned("flake.lock")).hexdigest()
+              "tested": build.revision, "definition": build.definition, "lanes": {}, "errors": {}}
+    inventory = json.loads(build.read("tests/runner/suite.json"))
+    lock = hashlib.sha256(build.read("flake.lock")).hexdigest()
     report["flake_lock_sha256"] = lock
     for lane, root in (("storage-query", args.storage), ("interfaces-sql", args.sql)):
         try:
-            result = inspect_lane(root, lane, inventory, lock)
+            result = inspect_lane(root, lane, inventory, lock, build)
             report["lanes"][lane] = result
             if not result["completed"]:
                 report["errors"][lane] = f"{result['failed_task']} failed with exit {result['exit_code']}"
