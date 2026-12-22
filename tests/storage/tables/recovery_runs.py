@@ -228,10 +228,12 @@ def check_retention(row, build):
     else:
         require(len(checkpoints) == 2 and "truncate_position" not in row, "unexpected reset history")
     stages.extend(["renamed", "dropped", "reused", "reused", "reused", "grown"])
+    sweeps = row["sweeps"]
+    require(len(sweeps) == 2 and all(type(s[key]) is int and s[key] > 0 for s in sweeps
+                                     for key in ("epoch", "retained_objects", "reclaimed_objects", "reclaimed_bytes"))
+            and sweeps[0]["epoch"] < sweeps[1]["epoch"], "incomplete or repeated retention sweep")
     require(row["inventory"] == dict(pages=9, seen=65) and row["owners"] == 67 and
             row["operations"] == 70 and row["pending"] == 2 and row["trim_floor"] >= row["decision"] and
-            len(row["sweeps"]) == 2 and all(s["retained_objects"] > 0 and s["reclaimed_objects"] > 0 and
-                                            s["reclaimed_bytes"] > 0 for s in row["sweeps"]) and
             row["stages"] == stages and checkpoints[0] < row["decision"] <= checkpoints[1] and
             row["rejected_opens"] == ["MissingDataIndexObject", "ObjectDigestMismatch", "WalHistoryMissing"],
             "incomplete receipt retention")

@@ -49,6 +49,82 @@ def truncate():
                                  for role in ("gateway", "host", "console")}))
 
 
+def race(winner):
+    partition, position, action, catalog, table = {
+        "a": ("2", 2, "row_delta", "13", "2"),
+        "b": ("3", 2, "row_delta", "13", "2"),
+        "q": ("1", 13, "catalog_ddl", "14", "1"),
+    }[winner]
+    return [["acquired", "720001"], ["slot", "720001", "0"],
+            ["attempt", partition, str(position), action], ["paused"], ["blocked", "720002"],
+            ["append", partition, str(position + 1), action], ["exit", "720001", catalog, table],
+            ["acquired", "720002"], ["slot", "720002", "0"], ["exit", "720002", catalog, table]]
+
+
+def interruptions(action):
+    for point, barriers in (("before", 0), ("partial", 0), ("written", 0), ("synced", 1),
+                            ("temporary", 2), ("replaced", 3), ("returned", 4), ("fail_sync", 0)):
+        events = race("a")[:4 if point == "fail_sync" else 5]
+        events.append(["frame", "2", "2", "0", "256", "a" * 64, "160", "b" * 64])
+        if point == "fail_sync":
+            events.extend([["failed-sync"], ["poisoned"], ["exit", "720001"]])
+        events.extend([[step] for step in ["segment-sync", "meta-sync", "replaced", "publish-sync"][:barriers]])
+        events.append(["stop", point])
+        recovery = [["wal-directory-sync"]]
+        if point not in ("before", "replaced", "returned"):
+            recovery.insert(0, ["recovered-segment-sync"])
+        errors = {"written": ["InputOutput"], "returned": ["CorruptWalFrame", "WalHistoryMissing"]}
+        yield dict(profile="installed-append-interruption", point=point, events=events, recovery=recovery,
+                   inputs_sha256=("a" if action == "insert" else "b") * 64,
+                   frontier=3 if barriers >= 3 else 2, operation_id=4, rejected_opens=errors.get(point, []),
+                   suffix_bytes={"before": 0, "partial": 160}.get(point, 256),
+                   decisions=dict(table=1, catalog=0, retry=0), recovered_before_retry=point not in ("before", "partial"),
+                   rebuild_killed=point == "returned", **(dict(action=action) if action else {}))
+
+
+def direct_rows(merged):
+    for order in ("aq", "qa", "ab", "ba"):
+        queue = order == "qa"
+        yield dict(profile="installed-token-contention", order=order, events=race(order[0]),
+                   decisions=dict(table=int(not queue), catalog=int(queue), retry=0),
+                   settlement_partitions=[1, 5] if queue else [], dropped=1, restarts=4,
+                   account_usage=[dict(account=61, operations=17, pending=10), dict(account=62, operations=1, pending=0)],
+                   history_pages=[[61, False, None, list(range(1, 9)), 8], [61, False, 8, list(range(9, 17)), 16],
+                                  [61, False, 16, [17], None], [61, True, None, [1, 5, 6, 8, 10, 11, 12, 14], 14],
+                                  [61, True, 14, [15, 17], None], [62, False, None, [1], None], [62, True, None, [], None]])
+    for action in (("insert", "truncate") if merged else (None,)):
+        yield from interruptions(action)
+    yield dict(profile="installed-token-retention", owners=67, operations=70, pending=2, decision=5, trim_floor=11,
+               inventory=dict(pages=9, seen=65), checkpoints=[4, 11, 18] if merged else [4, 11],
+               stages=["suffix", "maintained"] + (["cleared"] * 2 if merged else []) +
+                      ["renamed", "dropped", "reused", "reused", "reused", "grown"],
+               rejected_opens=["MissingDataIndexObject", "ObjectDigestMismatch", "WalHistoryMissing"],
+               sweeps=[dict(epoch=n, retained_objects=3, reclaimed_objects=1, reclaimed_bytes=4) for n in (1, 2)],
+               **(dict(truncate_position=14) if merged else {}))
+    pools = {name: dict(memory=dict(used=1, peak=2, limit=limit), refusals=0)
+             for name, limit in zip(("total", "control", "data", "maintenance", "collection"), (8, 2, 2, 2, 2))}
+    yield dict(profile="installed-token-capacity", case="memory", refusal="OutOfMemory", restored=True,
+               memory=[dict(partitions=n, startup=pools, reconciled=pools, resident_peak=1, resident_limit=2)
+                       for n in (1, 67)])
+    yield dict(profile="installed-token-capacity", case="account", limits=["operations", "bytes", "pending"],
+               released=dict(transactions=0, pending=1))
+    for case in ("connect", "table"):
+        yield dict(profile="installed-token-capacity", case=case, revoked=case, recovered=True,
+                   buffered=["commit_table", "lookup", "operation", "list"])
+    for case in ("aq", "qa"):
+        yield dict(profile="installed-token-capacity", case=case, winner=case[0], race=race(case[0]),
+                   catalog_limit=4, lost_replies=1)
+    sql = decisions(False)
+    for item in sql["decisions"]:
+        item["id"] -= 1
+        item["position"]["next_lsn"] += 1
+    yield dict(profile="installed-direct-table-decisions", foreground_catalog=0, lost_operation=2,
+               decisions=sql["decisions"], phases=dict(sql["phases"], refusal=dict(appends=0), reopen=dict(appends=0)),
+               disk_refusals=["missing", "directory", "partition", "frame"],
+               fresh_and_recovered_refusals=[prefix + reason for prefix in ("", "key.", "intent.table.", "intent.table.binding.")
+                                             for reason in ("missing", "retired")])
+
+
 def stage(directory, index, content):
     path = directory / f"{index:03}.log"
     path.write_bytes(content)
@@ -284,13 +360,7 @@ class RecoveryRuns(unittest.TestCase):
                 record[field] = original
 
     def test_interruption_requires_the_actual_fault_and_recovery(self):
-        row = dict(events=[["acquired", "720001"], ["slot", "720001", "0"],
-                           ["attempt", "2", "2", "row_delta"], ["paused"], ["blocked", "720002"],
-                           ["frame", "2", "2", "0", "256", "a" * 64, "160", "b" * 64], ["stop", "partial"]],
-                   frontier=2, operation_id=4, suffix_bytes=160,
-                   recovery=[["recovered-segment-sync"], ["wal-directory-sync"]],
-                   decisions=dict(table=1, catalog=0, retry=0), recovered_before_retry=False,
-                   rebuild_killed=False, rejected_opens=[])
+        row = next(r for r in interruptions(None) if r["point"] == "partial")
         runs.check_interruption(row, "partial")
         with self.assertRaises(AssertionError):
             runs.check_interruption(row, "written")
@@ -313,6 +383,58 @@ class RecoveryRuns(unittest.TestCase):
         path.write_text(json.dumps(dict(row, case="table")))
         with self.assertRaisesRegex(ValueError, "missing revocation"):
             runs.check_cases(path, runs.DIRECT, LOCK)
+
+    def direct(self, rows, build=runs.MERGED):
+        path = self.run / "001.log"
+        tools = [self.rows[0]["node"], dict(path="transit-direct-table-proof", bytes=7, sha256="f" * 64)]
+        with path.open("w") as log:
+            for row in rows:
+                print(json.dumps(dict(row, binaries=tools, source=dict(SOURCE, revision=build.revision),
+                                      definition=build.definition, passed=True)), file=log)
+        return runs.check_cases(path, runs.DIRECT, LOCK, build)
+
+    def test_complete_direct_inventories_cannot_be_interchanged(self):
+        original = list(direct_rows(False))
+        merged = list(direct_rows(True))
+        historical = self.direct(original, runs.ORIGINAL)
+        self.assertEqual(len(historical["cases"]), 20)
+        self.assertNotIn("reset_cases", historical)
+        report = self.direct(reversed(merged))
+        self.assertEqual(len(report["cases"]), 20)
+        self.assertEqual(len(report["reset_cases"]), 8)
+        self.assertIn("installed-append-interruption/truncate/returned", report["reset_cases"])
+        self.assertEqual(report["retention"], dict(decision=5, checkpoints=[4, 11, 18], truncate_position=14))
+        # Even with relabelled source metadata, the schedule shapes must disagree.
+        with self.assertRaisesRegex(ValueError, "unexpected interruption action"):
+            self.direct(merged, runs.ORIGINAL)
+        with self.assertRaisesRegex(ValueError, "action"):
+            self.direct(original)
+
+    def test_merged_interruption_requires_both_actions_at_each_point(self):
+        rows = list(direct_rows(True))
+        reset = next(r for r in rows if r.get("action") == "truncate" and r["point"] == "partial")
+        for field, value, reason in [
+            ("action", "insert", "duplicate"), ("action", "reset", "unexpected"),
+            ("inputs_sha256", "a" * 64, "reused inputs"), ("recovered_before_retry", True, "recovery"),
+            ("recovery", [["wal-directory-sync"]], "barriers"), ("suffix_bytes", 256, "barriers"),
+            ("decisions", dict(table=1, catalog=0, retry=1), "recovery"),
+        ]:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, reason):
+                self.direct([dict(row, **{field: value}) if row is reset else row for row in rows])
+        rows.remove(reset)
+        with self.assertRaisesRegex(ValueError, "missing cases.*truncate.*partial"):
+            self.direct(rows)
+
+    def test_merged_retention_requires_both_sides_of_reset(self):
+        rows = list(direct_rows(True))
+        retained = next(r for r in rows if r["profile"] == "installed-token-retention")
+        for field, value in [
+            ("checkpoints", [4, 11]), ("checkpoints", [4, 14, 18]), ("checkpoints", [4, 11, 14]),
+            ("truncate_position", 10), ("stages", retained["stages"][:2] + retained["stages"][3:]),
+            ("sweeps", retained["sweeps"][:1] * 2), ("inventory", dict(pages=9, seen=64)),
+        ]:
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, "retention"):
+                self.direct([dict(row, **{field: value}) if row is retained else row for row in rows])
 
 
 if __name__ == "__main__":
