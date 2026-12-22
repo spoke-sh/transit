@@ -247,6 +247,15 @@ requires its retained configuration checkpoint before any child starts; missing
 state is not replaced with defaults. Keep the checkpoint and history together
 when restoring a trusted local backup.
 
+For every settings page, including console suggestions, the configuration
+owner checks current permission before reading and again before returning
+the rows. It persists advances in the native authority position and rejects
+a position below the recorded floor. When the position stays the same, the
+owner can skip rewriting a checkpoint it has already synchronized. A new
+owner must confirm durability again, even on the same boot. A failed write
+stops the owner from serving further requests. Recovery repairs pending
+[reload history](../../../contracts/CONFIGURATION_V1.md#application-and-storage)
+before serving another page.
 
 ## Immutable storage
 

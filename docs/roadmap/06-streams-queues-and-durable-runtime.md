@@ -8,11 +8,13 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Qualify Table recovery locally](#local-qualification-of-table-recovery)
-for G.1b. A caller that loses a write reply must recover the original counts
-or rejection even after another write to the same key. Verify all five
-[recovery groups](#g1b-acceptance) on the build selected by the installed SDKs.
-The clean storage and SQL lanes and the console regression gate remain open.
+**Next delivery:** [Qualify SET completion in the installed SQL session](#settings-completion-in-the-installed-sql-session).
+Pressing Tab on `SET query.statement_t` should insert the one authorized
+setting and leave the statement unexecuted. The [last clean SQL run](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+stopped at that edit before verifying that callers recover the original
+Table write outcome after losing a reply. This slice targets that failure
+within G.1b. The [full local qualification](#local-qualification-of-table-recovery)
+still requires both clean lanes and the console regression gate.
 The separate [G.2 reset build](#g2-and-g3-complete-table-commands-and-measure-latency)
 can continue qualification in parallel on its own definition.
 
@@ -31,9 +33,10 @@ keeps G.1b open. Both clean lanes stopped and the console missed 44 budgets.
 All 22 installed records matched across separate checks on the pin.
 The [seven remaining reviews](#delivered-units-and-remaining-effort) still
 depend on reproducible local measurements and M7's Document handoff.
-At the next review assess whether isolated runs reproduce the Query and
-completion failures, decide whether a new source pair is needed, and
-revisit the completion forecast.
+At the next review compare the two completion requests, required checkpoint
+writes and clean SQL outcome. Decide whether a fix warrants a new source
+pair. Revisit the completion forecast once Query scenario 4, the latency
+gate and the M7 handoff have a reproducible basis.
 
 ## Design
 
@@ -1179,7 +1182,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510) and [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) merged | [Verify the local runs](#local-qualification-of-table-recovery) against the pinned inventory and decide closure |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6) and [saved-run verifier](https://github.com/spoke-sh/transit/pull/516) merged | Verify [settings completion](#settings-completion-in-the-installed-sql-session) and select a matching source pair for [local qualification](#local-qualification-of-table-recovery) |
 | G.2 — `TRUNCATE TABLE` | [Reset implementation](https://github.com/spoke-sh/transit/pull/513) and [installed races](https://github.com/spoke-sh/transit/pull/514) merged | Qualify the four callers, retention, crash recovery and matching SDKs on one reset candidate |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1709,8 +1712,8 @@ as a comparison only. It ran on a different commit.
   [Isolated sessions and transactions](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
   passed. In the clean run native assistance returned the setting, then
   [interactive SET completion](../../tests/interfaces/sql_sessions/native.py)
-  reported unavailable. Trace the same request through terminal refresh,
-  native assistance and response delivery before changing the implementation.
+  reported unavailable. Follow the [settings completion plan](#settings-completion-in-the-installed-sql-session)
+  before repeating the full lane.
   The earlier [MySQL transaction start](../../tests/interfaces/sql_sessions/transactions.py)
   remains unresolved without its original installation.
   For a lost start reply, preserve the [private installation and binaries](../../tests/interfaces/sql_wire/gateway.py).
@@ -1742,6 +1745,46 @@ pinned checkout. Preserve the failed result. A fix to the tested build
 requires a new matching source pair and fresh affected evidence under the
 [qualification procedure](#matching-definition-qualification). A G.2 run
 cannot fill a gap in G.1b.
+
+##### Settings completion in the installed SQL session
+
+In the [failed run](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21),
+a separate native request returned `query.statement_timeout` in 838.875 ms.
+The later terminal edit reported unavailable. A unique remote suggestion
+requires both acquisition and fresh validation in
+[EditorState](../../apps/transit-cli/EditorState.zig). Each [request](../../apps/transit-cli/AssistanceRequest.zig)
+has the smaller of one second and the connection timeout. The terminal
+test's ten-second observation window cannot extend either request.
+
+- [x] **1. Locate the cost and the failure.** On the
+  [merged control](../history/qualification/verification.md#installed-settings-completion-timing--2026-12-21)
+  the first request timed out before validation. [Settings assistance](../../packages/zig/transit-query/src/SettingsAssistance.zig)
+  read 17 pages. Both native checks on every page observed an unchanged
+  position. Saving the checkpoint 34 times took 1,064 ms in total.
+- [x] **2. Avoid redundant saves on settings reads.** The
+  [configuration owner](../../apps/transit-cli/server/Configuration.zig)
+  keeps one confirmed checkpoint under its mutex. It still checks current
+  rights before work and before disclosure and persists every advance.
+  Replacement requires fresh confirmation, even on the same boot.
+  The [comparison](../history/qualification/verification.md#installed-settings-completion-timing--2026-12-21)
+  observed 68 guard checks across acquisition and validation, zero unchanged
+  saves and a completed edit. The wire and stored definitions are unchanged.
+- [ ] **3. Prove the edit and the durable boundary.** Add the
+  [negative controls](#settings-completion-acceptance) alongside the
+  terminal and configuration fixtures. Test a stable position and an
+  advance between the two guards independently. Compare the control and
+  candidate with identical inputs, host placement and budgets. Repeat
+  the uninstrumented installed task from a clean build. Keep every failure
+  and record the exact source, binaries and observations in
+  [qualification history](../history/qualification/verification.md).
+- [ ] **4. Decide the qualification path.** If the fix changes the tested
+  build, nominate a clean candidate and matching SDK lock under the
+  [existing procedure](#matching-definition-qualification). Repeat affected
+  evidence together before any closure decision. Keep the [original verifier](../../tests/storage/tables/recovery_runs.py)
+  bound to `cc8817bcc`. A successful run on current main cannot qualify
+  that pin. If placement alone explains the failure, repeat on the unchanged
+  pin with an idle proof disk. Query scenario 4 and the separate latency
+  campaign remain outside this implementation slice.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2427,6 +2470,47 @@ checks to use that revision.
   Close G.1b and [account-wide decision recovery](#completion-evidence)
   together only after every required result is present and passing. Keep
   G.2, G.3, Station replacement and final deployment qualification separate.
+
+##### Settings completion acceptance
+
+- [ ] In the [installed terminal](../../tests/interfaces/sql_sessions/native.py),
+  one Tab on `SET query.statement_t` inserts `query.statement_timeout` as
+  one undoable edit. Exclude `query.statement_timeout_ceiling` because
+  sessions cannot change it.
+  Observe no submission, settings mutation or automatic retry. Both replies
+  must be [complete and ready](../../contracts/SQL_SESSION_V1.md#assistance-coverage)
+  with the same single candidate, draft, cursor, replacement range,
+  `configuration_v1` resource, contract, generation and policy revision.
+  Keep the per-request timeout and ten-second terminal expectation unchanged.
+- [ ] Use the [editor peer](../../tests/interfaces/cli/console_editing.py)
+  to delay validation, dismiss a request and change the draft or metadata.
+  Join cancelled work before reusing the client. Connect the existing
+  [settings fault proxy](../../tests/interfaces/sql_sessions/faults.py) to
+  the [session fixture](../../tests/interfaces/sql_wire/gateway.py) only
+  for page and continuation faults. Revoke inspection after buffering,
+  change generation or policy between pages and exercise both the
+  eight-candidate and 128-page bounds with controlled replies. Verify each
+  fault fired. Stale, denied, failed or limited replies must never trigger
+  automatic insertion. A failed read must report unavailability.
+- [ ] If checkpoint writes change, use the [configuration](../../tests/interfaces/installation/server_configuration.py)
+  and [gateway](../../tests/interfaces/sql_wire/settings.py) fixtures to verify
+  68 fresh authority checks and zero checkpoint writes for two complete
+  walks at an already confirmed, unchanged position. Advance the position
+  at each guard separately and verify it survives reopen. A lower position
+  must raise `AuthorityRollback`. Interrupt replacement before directory
+  sync and restart with the same boot ID. Require fresh durability evidence
+  before skipping a save. A failed checkpoint or history write must prevent
+  disclosure and fence the owner. Recover pending indexes and verify the
+  original reload outcome and generation before serving new work.
+- [ ] Run `just test::console-history`, `just test::server`,
+  `just test::sql-wire-gateway` and `just test::sql-sessions` inside
+  `nix develop`. Require the uninstrumented clean `interfaces-sql` lane to
+  pass all eight tasks on committed HEAD, including the [ordinary and
+  parameterized decision checks](#local-table-recovery-acceptance). Record
+  the current build's `TRUNCATE` results separately. Run the affected
+  `core` and `installation-ui` lanes and the [required checks](#validation-required-for-review-and-implementation),
+  including `server-sql-types` and the isolated console gate. Keep G.1b open
+  until the full matrix passes on one matching source pair.
 
 ### Batch 9 — qualify one revision and promote supported behavior
 

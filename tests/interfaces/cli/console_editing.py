@@ -514,13 +514,20 @@ def unique(binary):
         state['calls'] += 1
         assert value['text'] == state['text'] and value['cursor'] == state['cursor'], value
         candidates = [state['candidate']]
+        change = None
         if state['calls'] == 2:
             validating.set()
             assert release.wait(3), 'test did not release unique validation'
             if state.get('ambiguous'):
                 candidates.append('TABLESPACE')
-        return dict(assistance=dict(coverage='complete', status='ready', profile='catalog_v1', resource=4,
-                                    contract=[7]*32, resource_revision=1, policy_revision='1',
+            change = state.get('change')
+            if change == 'denied':
+                return dict(err=dict(code='AccessDenied', sqlstate=list(b'42501'), message='Denied',
+                                     retry='never', operation=None, diagnostic=None))
+        return dict(assistance=dict(coverage='limited' if change == 'limited' else 'complete', status='ready',
+                                    profile='configuration_v1' if state['text'].startswith('SET ') else 'catalog_v1',
+                                    resource=4, contract=[7]*32, resource_revision=2 if change == 'generation' else 1,
+                                    policy_revision='2' if change == 'policy' else '1',
                                     range=dict(start=state['start'], end=state['cursor'], quoted=False),
                                     items=[dict(text=item, kind='keyword', detail='SQL grammar') for item in candidates]))
     def quiet(terminal):
@@ -543,6 +550,7 @@ def unique(binary):
                 ('CREATE ', 7, 'TABLE', 'CREATE TABLE'),
                 ('CRE', 0, 'CREATE', 'CREATE'),
                 ('DELETE', 6, 'FROM', 'DELETE FROM'),
+                ('SET query.statement_t', 4, 'query.statement_timeout', 'SET query.statement_timeout'),
             ):
                 state.update(text=text, cursor=len(text), start=start, candidate=candidate, calls=0)
                 validating.clear()
@@ -559,6 +567,24 @@ def unique(binary):
                 expect_draft(terminal, [('transit> ' + text).rstrip()], (0, 9+len(text)))
                 terminal.send('\x03')
                 expect_draft(terminal, ['transit>'], (0, 9))
+            # Matching spelling alone cannot validate a settings suggestion.
+            state.update(text='SET query.statement_t', cursor=21, start=4, candidate='query.statement_timeout')
+            for change in ('generation', 'policy', 'limited', 'denied'):
+                state.update(calls=0, change=change)
+                validating.clear()
+                release.clear()
+                terminal.send('SET query.statement_t\t')
+                assert validating.wait(3)
+                quiet(terminal)
+                release.set()
+                if change != 'denied':
+                    terminal.expect('> query.statement_timeout')
+                    terminal.send('\x07')
+                    expect_draft(terminal, ['transit> SET query.statement_t'], (0, 30))
+                    terminal.send('\x03')
+                expect_draft(terminal, ['transit>'], (0, 9))
+                assert state['calls'] == 2, state
+            state.pop('change')
             # Losing uniqueness during validation displays the current choices.
             state.update(text='CREATE', cursor=6, start=6, candidate='TABLE', calls=0, ambiguous=True)
             validating.clear()

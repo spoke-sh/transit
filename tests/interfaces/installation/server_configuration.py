@@ -2,10 +2,13 @@
 import json
 import hashlib
 import os
+import socket
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from interfaces.cli.table_console import results, records
 
 
@@ -17,6 +20,168 @@ def yaml_config(value, indent=0):
         else:
             lines.append(' ' * indent + key + ': ' + json.dumps(item) + '\n')
     return ''.join(lines)
+
+
+def checkpoint_reads(fixture, signed, pending):
+    """Run a separate gateway on a copy. Keep real signed checks and control their positions."""
+    from interfaces.installation.server_application_faults import exchange, post
+    from interfaces.sql_sessions.faults import Faults
+    from runner.paths import ROOT
+    directory = fixture.root / 'configuration-reads'
+    directory.mkdir()
+    checkpoint = directory / 'configuration.json'
+    gateway = directory / 'gateway.json'
+    config = json.loads((fixture.installation / 'gateway.json').read_text())
+    headers = {'Content-Type': 'application/json', 'Host': f"127.0.0.1:{config['port']}"}
+    port = fixture.reserve_port()
+    config['port'] = port
+    config['configuration']['path'] = str(checkpoint)
+    checkpoint.write_bytes((fixture.installation / 'configuration.json').read_bytes())
+    route = '/configuration/v1'
+
+    @contextmanager
+    def owner():
+        with subprocess.Popen([fixture.cli, '__transit_gateway_v1', str(gateway)],
+                              stdout=subprocess.DEVNULL) as child:
+            try:
+                deadline = time.monotonic() + 10
+                while True:
+                    assert child.poll() is None and time.monotonic() < deadline
+                    try:
+                        with socket.create_connection(('127.0.0.1', port), timeout=1):
+                            break
+                    except ConnectionRefusedError:
+                        time.sleep(.02)
+                yield child
+            finally:
+                child.kill()
+                child.wait(timeout=10)
+
+    def request(cursor=None):
+        return signed(dict(settings=dict(name=None, cursor=cursor, origins=False)), 1)
+
+    def read(cursor=None):
+        return post(port, route, request(cursor), headers=headers)['result']['settings']
+
+    def state():
+        return json.loads(checkpoint.read_text())
+
+    def fenced(child):
+        before = checks
+        try:
+            status, _ = exchange(port, route, request(), headers)
+            assert status >= 400, status
+        except ConnectionError:
+            pass  # Host admission also needs the failed configuration owner.
+        assert child.poll() is None and checks == before
+
+    # Keep the old inode live so two atomic replacements cannot look like
+    # an unchanged checkpoint through inode reuse.
+    def cold_read():
+        with checkpoint.open('rb') as old:
+            read()
+            assert not os.path.samestat(os.fstat(old.fileno()), checkpoint.stat())
+
+    with closing(Faults(config['upstream'])) as proxy:
+        config['upstream'] = proxy.url
+        gateway.write_text(json.dumps(config))
+        floor = state()['position']
+        checks = 0
+
+        def guard():
+            nonlocal checks
+            checks += 1
+            return floor
+
+        proxy.guard_position = guard
+        with owner():
+            cold_read()
+            registry = json.loads((ROOT / 'contracts/configuration-settings-v1.json').read_text())['settings']
+            checks = 0
+            with checkpoint.open('rb') as warm:
+                for _ in range(2):
+                    names, cursor = [], None
+                    for _ in range(128):
+                        page = read(cursor)
+                        names.extend(row['name'] for row in page['rows'])
+                        cursor = page['next']
+                        if cursor is None:
+                            break
+                    assert cursor is None and names == [row['name'] for row in registry]
+                assert checks == 4 * ((len(registry) + 7) // 8), checks
+                assert os.path.samestat(os.fstat(warm.fileno()), checkpoint.stat())
+
+            # Both advances must already be durable at the next boundary.
+            def advance():
+                nonlocal floor
+                assert state()['position'] == floor
+                floor += 1
+                return guard()
+
+            before = checks
+            proxy.guard_position = advance
+            read()
+            assert checks == before + 2 and state()['position'] == floor
+            for phase in (1, 2):
+                before = checks
+                def rollback():
+                    position = guard()
+                    return position - 1 if checks == before + phase else position
+                proxy.guard_position = rollback
+                post(port, route, request(), 400, headers)
+                assert checks == before + phase and state()['position'] == floor
+
+            def revoke():
+                proxy.arm_settings('authorize', 'AccessDenied', after=True)
+                proxy.guard_position = guard
+                return guard()
+
+            proxy.guard_position = revoke
+            before = checks
+            post(port, route, request(), 403, headers)
+            assert checks == before + 2
+            assert [item['failed'] for item in proxy.disarm_settings()] == [True]
+
+        # Model a visible replacement without completing directory sync.
+        replacement = checkpoint.with_suffix('.replacement')
+        replacement.write_bytes(checkpoint.read_bytes())
+        replacement.replace(checkpoint)
+        with owner() as child:
+            cold_read()
+            assert state()['position'] == floor
+
+            def fail_save():
+                checkpoint.rename(replacement)
+                checkpoint.mkdir()
+                proxy.guard_position = guard
+                return guard()
+
+            floor += 1
+            proxy.guard_position = fail_save
+            post(port, route, request(), 400, headers)
+            checkpoint.rmdir()
+            replacement.rename(checkpoint)
+            fenced(child)
+
+        # Fail a pending reload's ordinal write. Recovery must repair both
+        # indexes before disclosing the next page.
+        history = directory / 'configuration-history'
+        history.mkdir()
+        outcome = pending['outcome']
+        ordinal = history / f"ordinal-{outcome['ordinal']}.json"
+        ordinal.mkdir()
+        checkpoint.write_text(json.dumps(dict(state(), pending=pending)))
+        with owner() as child:
+            post(port, route, request(), 400, headers)
+            ordinal.rmdir()
+            fenced(child)
+        with owner():
+            assert read()['generation'] == outcome['generation']
+            assert state()['pending'] is None and state()['position'] == floor
+            assert json.loads(ordinal.read_text()) == outcome
+            operation = history / ('operation-' + bytes(outcome['operation']).hex() + '.json')
+            assert json.loads(operation.read_text()) == pending
+    print('Configuration reads: both guards, stable and advancing floors, denial, same-boot replacement, failed writes and history repair passed.', flush=True)
 
 
 def run(fixture):
@@ -135,6 +300,7 @@ def run(fixture):
         state = json.loads(checkpoint.read_text())
         outcome = accepted['result']['reload']
         state['pending'] = dict(request=request['configuration'],principal=10,role=None,outcome=outcome)
+        checkpoint_reads(fixture, signed, state['pending'])
         temporary = checkpoint.with_suffix('.recovery-test')
         temporary.write_text(json.dumps(state)); temporary.replace(checkpoint)
         history_dir = fixture.installation / 'configuration-history'

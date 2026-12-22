@@ -9,6 +9,48 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed settings completion timing — 2026-12-21
+
+The [pinned SQL lane](#pinned-table-recovery-runs--2026-12-21) stopped at
+Tab on `SET query.statement_t`. On a separate checkout of
+[`259241144`](https://github.com/spoke-sh/transit/commit/259241144d6a16c96e2454c086df07c52ecd29b5),
+two sequential ReleaseSafe runs used the same [installed sessions driver](../../../tests/interfaces/sql_sessions/native.py),
+TLS client and local disk with fresh installations under `/var/tmp`.
+The second run replaced only the configuration host with the
+[`56fbc7bc0` change](https://github.com/spoke-sh/transit/commit/56fbc7bc0eab6365ef492a522f1205e7fa8ad875).
+The one-second terminal request budget and ten-second display check stayed
+fixed. Temporary timing probes measured client requests, the server's
+registry walk and each guard and save. The diagnostic builds are separate
+from clean qualification.
+
+| Request | Client elapsed (ms) | Registry walk (ms) | Unchanged checks out of 34 | Checkpoint saves |
+| --- | ---: | ---: | ---: | ---: |
+| Control, earlier direct call | 479.828 | 470.497 | 33 | 34 |
+| Control, Tab acquisition | 1,000.209 | 1,169.526 | 34 | 34 |
+| Candidate, earlier direct call | 117.888 | 108.788 | 33 | 1 |
+| Candidate, Tab acquisition | 105.530 | 95.970 | 34 | 0 |
+| Candidate, Tab validation | 101.008 | 92.072 | 34 | 0 |
+
+The control timed out before validation. Its 17 pages spent 1,064.38 ms
+in the two save calls per page, including serialization, replacement and
+synchronization. The server finished after the terminal stopped waiting.
+The candidate synchronized the advance on the earlier call, ran both
+checks on every page and displayed the completed setting after 251.319 ms.
+The installed sessions driver finished. These are individual observations
+of one schedule. They establish neither a latency percentile nor the cause
+of the earlier failure on `cc8817bcc`.
+
+The control used `zig build test-sql-wire-gateway -Doptimize=ReleaseSafe -- sessions`
+in the SQL wire shell. The second run invoked the same Python driver through
+the test launcher with the replacement probe. The shared executable SHA-256
+was `33ddee78c9acd2b2dd412d46312d45c34674f633de174107898a910b5a51f3a0`.
+The two configuration probes were
+`0c4334aa00655c37f86af7df27ed4dfd2341096c7b7836a32f5411b4b54e7e56` and
+`93954ebfa66fb770cbe8bf24e9ece4d716a2ec09f4176bdcd1ac5367303e2d93`.
+The native authority, catalog and SQL ledger binaries matched across runs.
+The control's failed installation remains private. The comparison covers
+neither Table decision recovery nor the console regression gate.
+
 ## Pinned Table recovery runs — 2026-12-21
 
 The [local recovery check](../../../tests/storage/README.md#verify-saved-table-recovery-runs)

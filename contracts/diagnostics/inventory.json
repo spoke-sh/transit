@@ -1477,7 +1477,7 @@
     },
     "apps/transit-cli/server/Configuration.zig": {
       "errors": {
-        "AuthorityRollback": 3,
+        "AuthorityRollback": 2,
         "ConfigurationCounterExhausted": 1,
         "ConfigurationOperationConflict": 1,
         "ConfigurationSnapshotChanged": 2,
@@ -1500,6 +1500,7 @@
         "history()": "<inferred>",
         "increment()": "<inferred>",
         "matchingArtifacts()": "<inferred>",
+        "observe()": "<inferred>",
         "operationPath()": "<inferred>",
         "ordinalPath()": "<inferred>",
         "origins()": "<inferred>",
@@ -1512,7 +1513,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 72,
+        "try": 73,
         "catch": 7
       },
       "imports": [
