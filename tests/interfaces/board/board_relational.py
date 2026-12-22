@@ -1,5 +1,6 @@
 """Real direct Board queries, original pin journal, current rights and host loss."""
 from runner.paths import ROOT
+from concurrent.futures import Future
 import copy
 import json
 import os
@@ -13,6 +14,62 @@ from catalog.tables.catalog_abi import CONTRACT, Native
 from harness.services import free_port, wait_ready
 
 SQL = 'SELECT l.k, COUNT(*) AS rows, COUNT(r.v) AS present, SUM(r.v) AS total FROM rel_left l LEFT JOIN rel_right r ON l.k = r.k GROUP BY l.k'
+REQUEST_TIMEOUT = 10
+
+
+class ReplyFault:
+    """Pair each unknown Board outcome with its original accepted Table reply."""
+
+    def __init__(self):
+        self.pending = None
+        self.accepted = []
+
+    def intercept(self, action, status, data, respond):
+        pending = self.pending
+        if pending is None or pending[0] not in action:
+            return False
+        tag, reply = pending
+        assert status == 200, status
+        parsed = json.loads(data)
+        assert ('pin' if tag == 'pin' else 'released') in parsed['result']
+        parsed['context'][0] ^= 1
+        self.pending = None
+        try:
+            respond(status, json.dumps(parsed).encode())
+        except (BrokenPipeError, ConnectionResetError):
+            # Only this deliberately lost reply may outlive Board's socket.
+            # The authority's successful response is still required above.
+            pass
+        self.accepted.append(tag)
+        reply.set_result((action[tag], parsed['result']))
+        return True
+
+    def lose(self, tag, action, request, saved):
+        assert self.pending is None
+        reply = Future()
+        self.pending = tag, reply
+        deadline = time.monotonic() + REQUEST_TIMEOUT
+        diagnostic = request(action, 503)['diagnostic']
+        assert diagnostic['code'] == 'catalog.direct_outcome_unknown' and diagnostic['outcome'] == 'unknown', diagnostic
+        assert diagnostic['cause'] in ('InvalidTableResponse', 'AuthorityTimeout'), diagnostic
+        # Board's upstream timeout can beat the proxy. Keep the node alive until
+        # the proxy observes acceptance and consumes this fault, before any
+        # retry or restart can deliver it to recovery instead.
+        try:
+            selected, result = reply.result(timeout=max(0, deadline - time.monotonic()))
+        except TimeoutError:
+            raise AssertionError(f'No accepted {tag} reply for the interrupted Board request') from None
+        record = saved()
+        pin = record['pins'][0]
+        owner = selected['owner'] if tag == 'pin' else selected['handle']['owner']
+        assert owner['operation'] == pin['operation'] == int(diagnostic['identity']['id'])
+        if tag == 'pin':
+            assert record['input'] == action['query']['open'] and record['state'] == 'acquiring'
+            assert pin['handle'] is None and result['pin']['owner'] == owner
+        else:
+            assert record['reference'] == action['query']['close'] and record['state'] == 'closing'
+            assert pin['handle'] == selected['handle'] and not pin['released']
+        return record, result
 
 
 def exercise(library, board, root, authority, service, profile, restart, policy, fault, proof, browser=False):
@@ -78,7 +135,7 @@ def exercise(library, board, root, authority, service, profile, restart, policy,
         for attempt in range(8):
             req = urllib.request.Request(origin + path, payload, headers)
             try:
-                response = http.open(req, timeout=10)
+                response = http.open(req, timeout=REQUEST_TIMEOUT)
             except urllib.error.HTTPError as error:
                 response = error
             with response:
@@ -198,22 +255,12 @@ def exercise(library, board, root, authority, service, profile, restart, policy,
         # An accepted acquisition with a lost reply keeps its original operation
         # in the journal. An identical retry obtains that exact pin and cut.
         original, _ = propose(203)
-        fault['next'] = 'pin'
-        failure = request(dict(query=dict(open=original)), 503)
-        assert failure['diagnostic']['outcome'] == 'unknown', failure
-        interrupted = saved()
-        assert interrupted['state'] == 'acquiring' and interrupted['pins'][0]['handle'] is None
-        accepted = fault['accepted'][-1]
-        assert accepted['action']['owner']['operation'] == interrupted['pins'][0]['operation']
+        _, accepted = fault.lose('pin', dict(query=dict(open=original)), request, saved)
         opened = request(dict(query=dict(open=original)))['query']['opened']
-        assert saved()['pins'][0]['handle'] == accepted['result']['pin']
+        assert saved()['pins'][0]['handle'] == accepted['pin']
         # Release acceptance has the same uncertainty rule and survives both
         # service replacements without replaying the query or changing its cut.
-        fault['next'] = 'release'
-        failure = request(dict(query=dict(close=opened['reference'])), 503)
-        assert failure['diagnostic']['outcome'] == 'unknown', failure
-        record = saved()
-        assert record['state'] == 'closing' and not record['pins'][0]['released']
+        record, _ = fault.lose('release', dict(query=dict(close=opened['reference'])), request, saved)
         stop(crash=True)
         restart()
         child = start()
@@ -224,9 +271,7 @@ def exercise(library, board, root, authority, service, profile, restart, policy,
         # Replacement with an accepted pin whose handle was never received closes
         # the original owner, including the not-yet-dispatched second pin.
         original, _ = propose(204)
-        fault['next'] = 'pin'
-        assert request(dict(query=dict(open=original)), 503)['diagnostic']['outcome'] == 'unknown'
-        record = saved()
+        record, _ = fault.lose('pin', dict(query=dict(open=original)), request, saved)
         stop(crash=True)
         restart()
         child = start()
