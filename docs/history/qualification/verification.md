@@ -9,6 +9,94 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Merged settings build and Table recovery — 2026-12-23
+
+Can a [caller recover a Table write](../../handbook/reference/callers.md#recovering-a-table-write)
+after losing its reply, including when another write has since repopulated
+a cleared Table? All 31 [expected records](../../roadmap/06-streams-queues-and-durable-runtime.md#merged-build-acceptance)
+matched on [Transit `7ba7b8941`](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696).
+Neither storage run completed. The [SDK lock](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/flake.lock)
+still selected `3aa8d583ca6b619bbf40619f6c4622dac291bf83`.
+
+The clean candidate after [#517](https://github.com/spoke-sh/transit/pull/517)
+used definition `c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`
+and flake lock SHA-256 `f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3`.
+From December 22 to 23 UTC, each invocation of
+`nix develop --command just ci clean --lane "$lane" --work-root "$work"`
+made a fresh checkout on local disk. Runs were sequential. Other work
+was visible on the host during parts of the runs. These observations
+cannot attribute either failure to host load or establish latency.
+
+| Lane in execution order | Passed | Observation |
+| --- | ---: | --- |
+| `storage-query` A | 19/34 | Query scenario 4 and Exchange passed. Task 20, `station-transaction`, hit the 180-second subprocess deadline in [`timers_pool`](../../../tests/runtime/station/transactional.py). |
+| `interfaces-sql` | 8/8 | [Installed SET completion](../../../tests/interfaces/sql_sessions/native.py) over TLS, session recovery and the transaction task passed. |
+| `storage-query` B | 16/34 | Query scenario 4 passed. In task 17, `exchange-storage`, retention passed and [lifecycle setup](../../../tests/storage/exchange_capture.py) returned `AuthorityTimeout` before the 600-second phase limit. Station did not run. |
+
+**Direct recovery.** In each completed `direct-table-service` task, four
+contention orders, six capacity and authorization cases and the signed
+11-decision history matched. Both INSERT and TRUNCATE covered all eight
+WAL interruptions. Only `before` and `partial` lacked a decision at reopen.
+Each case ended with one Table decision and zero retry appends. One
+retention history per run placed decision 7 and reset 14 among checkpoints
+4, 11 and 18. The cleared observations, collection epochs 3 and 5, name
+reuse and the 65-entry inventory matched.
+
+**SQL recovery.** Ordinary and parameterized submissions each recovered
+11 original outcomes after 11 lost replies, including the duplicate-key
+rejection. Each settled one unrelated CREATE with zero foreground Catalog
+or retry appends. The [reset schedule](../../../tests/interfaces/sql_sessions/truncate.py)
+recorded 13 charges, three stale rejections, denial at publication and
+disclosure, one lost reply and recovery of the original two matched and
+two changed rows. The retained cuts returned two and zero rows. The new
+row `[3]` survived. The stale handle was rejected. Native SQL, PostgreSQL,
+MySQL and console checks passed. The reset summary identified all seven
+binary roles. The node and gateway matched both SQL decision runs.
+
+**Diagnostics.** Between SQL and run B, the [installed driver](../../../tests/storage/tables/direct_table_service.py)
+ran with `TRANSIT_STATION_TRANSACTION_CASES=timers_pool` in
+`station-transaction` mode on a fresh installation. It used the same
+authority, caller and server binaries from A and the same 180-second
+deadline. The selected case passed with `complete=false`. The failed
+full run did not identify the last completed timer or pool step.
+
+In B the proxy logged a broken pipe while writing a response. Similar
+disconnects occurred during the successful Exchange task in A. The logs
+cannot identify which operation timed out or its durable outcome. On a
+fresh installation the same driver in `exchange-lifecycle-gc` mode passed
+with B's authority, caller and Exchange binaries and unchanged deadlines.
+Collection reported 462 reclaimed objects. Physical inspection confirmed
+removal of one expired segment and retention of both held segments.
+Neither focused check completes a failed task.
+
+**Independent review.** The [saved-run command](../../../tests/storage/README.md#verify-saved-table-recovery-runs)
+on clean verifier `c4b8ebf7aff3c218e406b95a3607c97d50b287c1`
+used `--revision 7ba7b89415272dd81f3b55e43b773d5e17735696`.
+Pairing each storage directory separately with the same SQL directory
+returned exit 1 in both cases. Each report lists 20 direct and two SQL
+recovery records plus eight direct and one SQL reset records. Omitting
+`--revision` rejected both inputs to the first report before accepting any
+records. The reports check saved evidence for consistency. They cannot
+establish physical WAL history independently, fill gaps on the
+[earlier pin](#pinned-table-recovery-runs--2026-12-21) or qualify the
+SDKs, formal and core lanes or console latency on this build.
+
+The original task logs, reports and failed installations remain private.
+Each report includes the preparation, run metadata, task result and log
+digests along with the recorded binary identities.
+
+| Local artifact | SHA-256 |
+| --- | --- |
+| A direct Table log | `42801beed3af1301793c314d7c082c7d138753146ca970587e1179203394b380` |
+| A Station failure | `cffe0406e5ebb24b59c4f937c94bc11ee637ecb0e6213c9ecccf6c8cc5358b85` |
+| SQL sessions log | `ac4b147a635e513f940944647eac2838dd3aa3d9cc3fbc45328b6360ed538b47` |
+| A and SQL report | `6782e7aa1502edce72f003c3fa5c3f02588b68adac6bd3c6d6e5912125ca9b9e` |
+| Isolated Station log | `e76422fc9d1fce44758f5acba27510e691c089f7877430e3629b2feb2e7ec298` |
+| B direct Table log | `da8fd1f094ee5480fb709b2a43f9c6d78f152648a5a954ddcb45f868df99ea07` |
+| B Exchange failure | `b548b762cd14932b3e325372259163d65ff090bd007ce0eda58a489ed33fd2b4` |
+| B and SQL report | `285d15d1f5a908d44b6e81e40bdd575d8628e370e28c109b295e89793be595ef` |
+| Isolated Exchange log | `064da0902203656e2f7383204131b50514193f5ead725845c7caa0c90c932d76` |
+
 ## Installed settings completion timing — 2026-12-21
 
 The [pinned SQL lane](#pinned-table-recovery-runs--2026-12-21) stopped at

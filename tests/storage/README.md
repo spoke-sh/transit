@@ -19,7 +19,7 @@ and recovery. Read the [storage reference](../../docs/handbook/reference/storage
 | Private Stream/KV capture publication, retained reads and cleanup across collection and replacement | [Exchange storage schedule](exchange_capture.py), [signed caller](../catalog/exchange_storage.zig); `just test::exchange-storage` |
 | Competing Table and Queue decisions, lost replies, paged history and account charges across restarts | [Schedule and WAL checks](tables/token_contention.py), [instrumented node](local/token_contention_node.zig), [signed caller](../catalog/tables/direct_token_contention.zig) · `just test::direct-table-service token-contention` |
 | Single-partition Table decision counts, including retries and rejections | [Signed and SQL checks](tables/token_decisions.py), [definition refusals and lost reply](tables/token_definitions.py), [stopped WAL decoder](local/table_decisions.zig) · `just test::direct-table-service token-decisions` |
-| Independent review of the pinned recovery captures | [Saved Table runs](#verify-saved-table-recovery-runs), [fast controls](tables/test_recovery_runs.py) |
+| Independent review of pinned recovery and reset captures | [Saved Table runs](#verify-saved-table-recovery-runs), [fast controls](tables/test_recovery_runs.py) |
 | Current token rights, final-slot races, account reservations and bounded recovery under pressure | [Installed schedules](tables/token_capacity.py), [evidence checks](tables/test_direct_table_service.py) · `just test::direct-table-service token-capacity` |
 | Interrupted Table writes, sync failures, damaged tails and token reconstruction before admission | [Disk checks](tables/append_interruption.py), [I/O barriers](local/append_interruption.zig) · `just test::direct-table-service append-interruption` |
 | Receipt recovery after checkpoint replacement, WAL trim, physical collection and reuse of a retired Table's name | [Signed service](tables/token_retention.py), [collector](local/direct_collection.zig) · `just test::direct-table-service token-retention` |
@@ -134,10 +134,20 @@ collection, with a shorter scheduler delay during traversal and sweep.
 
 ## Verify saved Table recovery runs
 
-Use the [offline verifier](tables/recovery_runs.py) in a separate checkout
-with the Git object for `cc8817bccb5831254f79da4b1a797e35dbb060d0`. It reads
-the lane inventory and flake lock from that commit. For each successful
-`just ci clean --lane` run on the pin, keep the entire directory under
+Use the [offline verifier](tables/recovery_runs.py) from a separate checkout
+with the Git object for the tested revision. The verifier reads the lane
+inventory and flake lock from that commit. Select the build explicitly
+when reviewing reset coverage. A capture cannot choose its own expected
+source or contract definition.
+
+| Tested Transit commit | Direct records | SQL records |
+| --- | ---: | ---: |
+| [Original single-decision build](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0) (default) | 20 | 2 |
+| [Merged settings build](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696) | 20 plus 8 empty reset interruptions | 2 plus 1 reset summary |
+
+Run the full `storage-query` and `interfaces-sql` lanes sequentially on
+the same clean revision. For each successful `just ci clean --lane` run,
+keep the entire directory under
 `.cache/ci/clean/` containing `preparation.json`, `preparation/` and `runs/`.
 Pass the two directories in storage and SQL order from the repository root.
 For a failed task, supply the retained work directory containing
@@ -145,15 +155,28 @@ For a failed task, supply the retained work directory containing
 task and checks the records of an earlier successful Table task if present.
 This diagnostic always exits nonzero.
 
+For the merged build, use this command. Omit the `--revision` line only
+when reviewing the original pair of captures.
+
 ```sh
 nix develop --command python3 -B tests/runner/launch.py \
-  tests/storage/tables/recovery_runs.py "$storage_capture" "$sql_capture"
+  tests/storage/tables/recovery_runs.py \
+  --revision 7ba7b89415272dd81f3b55e43b773d5e17735696 \
+  "$storage_capture" "$sql_capture"
 ```
 
 The report identifies the verifier checkout separately from the tested
 source, contract definition, log digests and recorded binary identities.
 Exit zero requires both complete lanes, untruncated installed task logs and
 the [expected Table schedules](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#local-table-recovery-acceptance).
+Each lane's `cases` lists its recovery schedules. For the
+[merged build](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#merged-build-acceptance),
+`reset_cases` lists the extra schedules. The direct retention record is
+counted once and covers both sides of the reset. Compare its three
+checkpoint positions and reset position in `retention`. The SQL
+`reset_binaries` identify all seven roles. The node and gateway must match
+both SQL decision runs within that task.
+
 Keep the original artifacts with the report. The verifier checks consistency
 within saved evidence. It cannot authenticate the archive, remeasure binaries,
 inspect a private WAL or establish the console, SDK or other milestone gates.
