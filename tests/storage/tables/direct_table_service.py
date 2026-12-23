@@ -339,7 +339,10 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         accepted_inspections = []
         pressure_scan = []
         capture_pressure_scan = False
-        board_fault = {"next": None, "accepted": []}
+        board_fault = None
+        if mode in ("board", "board-browser"):
+            from interfaces.board import board_relational
+            board_fault = board_relational.ReplyFault()
         managed_fault = {"pages_before_failure": None, "failed": False, "staging_reply_lost": False, "attachments_withheld": 0}
         application_faults = ApplicationFaults() if mode in ("managed", "managed-board", "managed-board-browser") else None
         from storage.tables import token_contention
@@ -367,6 +370,13 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
         class Proxy(BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
+
+            def respond(self, status, data):
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
 
             def do_POST(self):
                 nonlocal growth_sequence, authority
@@ -762,16 +772,6 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
                                 history_faults.add(key)
-                        if mode in ("board", "board-browser"):
-                            for selected, tag in ((pin, "pin"), (release, "release")):
-                                if selected and board_fault["next"] == tag:
-                                    assert response.status == 200, data
-                                    parsed = json.loads(data)
-                                    assert ("pin" if tag == "pin" else "released") in parsed["result"]
-                                    board_fault["accepted"].append(dict(action=selected, result=parsed["result"]))
-                                    board_fault["next"] = None
-                                    parsed["context"][0] ^= 1
-                                    data = json.dumps(parsed).encode()
                         history = envelope["action"].get("retain_history")
                         historical = envelope["delegation"] and envelope["delegation"]["binding"]["retention"] == "history"
                         for action, key, result in ((pin, "delegated_pin", "pin"), (history, "history_pin", "pin"), (release, "history_release" if historical else "delegated_release", "released")):
@@ -807,13 +807,11 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                                 parsed["context"][0] ^= 1
                                 data = json.dumps(parsed).encode()
                                 fault["changed"] = True
+                        if board_fault is not None and board_fault.intercept(envelope["action"], response.status, data, self.respond):
+                            return
                     elif self.path == "/v1/command":
                         fault["commands"].append(next(iter(envelope["request"]["command"])))
-                    self.send_response(response.status)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
+                    self.respond(response.status, data)
                 finally:
                     connection.close()
 
@@ -1542,8 +1540,7 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                     assert list((root / "native").rglob("*.tseg"))
                     print(f"Direct relational callers: {fault['requests']} public requests, original retained joins, current denial, node/caller replacement, budget and ordered overflow passed.")
                     return
-                if mode in ("board", "board-browser"):
-                    from interfaces.board.board_relational import exercise
+                if board_fault is not None:
                     subprocess.run([caller, endpoint, "board-inspector", str(profile)], check=True, timeout=180)
                     def board_restart():
                         nonlocal authority
@@ -1553,9 +1550,9 @@ def run(node, caller, mode="tables", *artifacts, peers=None):
                         authority = start()
                     def board_policy(allow):
                         subprocess.run([caller, endpoint, "caller-allow" if allow else "caller-deny", str(profile)], check=True, timeout=180)
-                    exercise(*artifacts, root, url, endpoint, json.loads(profile.read_text()), board_restart, board_policy, board_fault, caller, mode == "board-browser")
-                    assert board_fault["next"] is None
-                    assert len(board_fault["accepted"]) == 3, board_fault
+                    board_relational.exercise(*artifacts, root, url, endpoint, json.loads(profile.read_text()), board_restart, board_policy, board_fault, caller, mode == "board-browser")
+                    assert board_fault.pending is None
+                    assert board_fault.accepted == ["pin", "release", "pin"]
                     assert set(fault["commands"]) <= {"authorization"}, fault["commands"]
                     assert list((root / "native").rglob("*.tseg"))
                     print(f"Direct Board: {fault['requests']} public requests; original pin recovery, node/Board replacements, cached/terminal current denial, private origin and explicit cleanup passed.")

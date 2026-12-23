@@ -8,6 +8,7 @@ semantics; these drivers add protocol, presentation and installation boundaries.
 | --- | --- |
 | Native protocol, schemas and signed fixtures | [native/](native/), [fixture validator](native/native_fixtures.py) |
 | Read-only inspection and telemetry | [inspection/](inspection/), [original-request retry controls](inspection/inspection_retry_test.py), [Board](board/) |
+| Board relational pin recovery | [Board requests](board/board_relational.py), [direct Table proxy](../storage/tables/direct_table_service.py), [reply-loss controls](../storage/tables/test_direct_table_service.py) |
 | CLI diagnostics and interactive console | [cli/](cli/), [console](cli/console.py), [diagnostic inventory](cli/diagnostic_inventory.py) |
 | Isolated application tests | [Offline CLI and installed SQL oracle](https://github.com/spoke-sh/transitc/blob/main/tests/integration/application_test.py), [real local authority and failure schedules](cli/application_test_host.zig) |
 | Application source builds | [Locked offline modules, source-free SQL, restart and revocation](https://github.com/spoke-sh/transitc/blob/main/tests/integration/application_build.py) |
@@ -39,6 +40,15 @@ The standalone Helm lifecycle takes a matching static release prefix with
 checks authenticated SQL, retained replacement and missing-installation refusal,
 and retains private failure state for diagnosis. The chart render checks run in
 `just test::deployments`; they do not substitute for this live proof.
+
+## Board relational pin recovery
+
+`just test::relational-callers` and `just transit-board::relational-browser`
+exercise lost pin and release replies on local disk. Board can report an unknown
+outcome while the Table request is still in flight. Before retrying or restarting
+either process, the driver waits within the original request budget for the proxy
+to observe a successful reply. The operation must match both the Board diagnostic
+and the saved journal. Missing or mismatched evidence fails the test.
 
 ## Installed collection
 

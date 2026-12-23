@@ -1,5 +1,6 @@
 """Fault selection and joined HTTP handler cleanup preserve real proof failures."""
 import base64
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 import hashlib
 from http.client import HTTPConnection
@@ -14,6 +15,7 @@ import threading
 import unittest
 from unittest.mock import Mock, call, patch
 
+from interfaces.board import board_relational
 from storage.tables import append_interruption as interruption
 from storage.tables import token_capacity as capacity
 from storage.tables import token_decisions as decisions
@@ -407,6 +409,57 @@ class ApplicationFaultSelection(unittest.TestCase):
                 self.assertEqual(faults.select(request, response), "attachment")
                 self.assertIsNone(faults.select(request, response))
                 self.assertEqual(faults.passed, {"attachment"})
+
+
+class BoardReplyLoss(unittest.TestCase):
+    def setUp(self):
+        self.fault = board_relational.ReplyFault()
+        self.owner = dict(operation=42)
+        self.action = dict(query=dict(open=dict(id="cc")))
+        self.pin = dict(pin=dict(owner=self.owner))
+        self.reply = json.dumps(dict(context=[1], result=self.pin)).encode()
+        self.record = dict(input=self.action["query"]["open"], state="acquiring",
+                           pins=[dict(operation=42, handle=None)])
+        self.timeout = dict(diagnostic=dict(code="catalog.direct_outcome_unknown", outcome="unknown",
+                                            cause="AuthorityTimeout", identity=dict(id="42")))
+
+    def test_timeout_before_acceptance_cannot_move_the_fault_to_recovery(self):
+        waiting = threading.Event()
+
+        class ObservedReply(Future):
+            def result(self, timeout):
+                waiting.set()
+                return super().result(timeout)
+
+        request = Mock(return_value=self.timeout)
+        saved = Mock(return_value=self.record)
+        respond = Mock(side_effect=BrokenPipeError)
+        with patch.object(board_relational, "Future", ObservedReply), ThreadPoolExecutor(1) as worker:
+            interrupted = worker.submit(self.fault.lose, "pin", self.action, request, saved)
+            self.assertTrue(waiting.wait(2))
+            saved.assert_not_called()
+            self.assertFalse(self.fault.intercept({"pin_status": {}}, 200, self.reply, respond))
+            self.assertTrue(self.fault.intercept(self.pin, 200, self.reply, respond))
+            self.assertEqual(json.loads(respond.call_args.args[1])["context"], [0])
+            self.assertEqual(interrupted.result(timeout=2), (self.record, self.pin))
+        request.assert_called_once_with(self.action, 503)
+        self.assertFalse(self.fault.intercept(self.pin, 200, self.reply, respond))
+        respond.assert_called_once()
+        self.assertEqual(self.fault.accepted, ["pin"])
+
+    def test_missing_or_misdirected_acceptance_cannot_prove_reply_loss(self):
+        with patch.object(board_relational, "REQUEST_TIMEOUT", 0):
+            with self.assertRaisesRegex(AssertionError, "No accepted pin"):
+                self.fault.lose("pin", self.action, Mock(return_value=self.timeout), Mock())
+
+        fault = board_relational.ReplyFault()
+
+        def other_owner(*_):
+            fault.intercept(dict(pin=dict(owner=dict(operation=43))), 200, self.reply, Mock())
+            return self.timeout
+
+        with self.assertRaises(AssertionError):
+            fault.lose("pin", self.action, other_owner, lambda: self.record)
 
 
 class ProxyCleanup(unittest.TestCase):
