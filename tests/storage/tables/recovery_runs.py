@@ -29,6 +29,7 @@ MERGED = Build("7ba7b89415272dd81f3b55e43b773d5e17735696",
 BUILDS = {build.revision: build for build in (ORIGINAL, MERGED)}
 DIRECT = "test::direct-table-service"
 SQL = "test::sql-sessions"
+STATION = "test::station-transaction"
 TASKS = {"storage-query": DIRECT, "interfaces-sql": SQL}
 
 
@@ -122,10 +123,14 @@ def inspect_lane(root, lane, inventory, lock, build=ORIGINAL):
         if row["exit_code"] != 0:
             report.update(failed_task=task, exit_code=row["exit_code"])
             files.append(path)
-        elif task == TASKS[lane]:
-            require(log["omitted_bytes"] == 0 and log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
+        elif task == TASKS[lane] or (build == MERGED and task == STATION):
+            require(type(log["omitted_bytes"]) is int and log["omitted_bytes"] == 0 and
+                    log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
                     f"incomplete {task} log")
-            report.update(check_cases(path, task, lock, build))
+            if task == STATION:
+                report["station"] = check_station(path, lock, build)
+            else:
+                report.update(check_cases(path, task, lock, build))
             files.append(path)
     report["sha256"] = {path.name: capture.identity(path)["sha256"] for path in files}
     return report
@@ -321,6 +326,47 @@ RESET_BINARIES = {
 def check_binary(tool, name):
     require(tool["path"] == name and type(tool["bytes"]) is int and tool["bytes"] > 0 and
             re.fullmatch("[0-9a-f]{64}", tool["sha256"]), f"invalid binary identity for {name}")
+
+
+def log_records(path):
+    with path.open("rb") as log:
+        for line in log:
+            if line.lstrip().startswith(b"{"):
+                yield json.loads(line, object_pairs_hook=unique_fields)
+
+
+# The schedule belongs to the pinned build. A later checkout may have a
+# different case order, replacement principals or interruption boundaries.
+STATION_FAULTS = ("head", "begin", "claim", "input", "acquire", "dispatch",
+                  "draft", "staged", "executed", "decision", "cleared")
+STATION_RECOVERY = ("small", "large", *STATION_FAULTS, "poison", "exception",
+                    "capacity", "stop", "stale")
+STATION_SERVICES = {"calls": 1202, "timers_pool": 1209, "services": 1210, "server_services": 1214}
+
+
+def check_station(path, lock, build):
+    summaries = (row for row in log_records(path) if row.get("profile") == "private_transactional_station")
+    row = next(summaries, None)
+    require(row is not None and next(summaries, None) is None, "expected exactly one Station summary")
+    check_source(row["source"], lock, build)
+    require(row["complete"] is True and row["passed"] is True, "incomplete or failed Station schedule")
+    tools = row["binaries"]
+    roles = ("native-authority-fixture", "transit-direct-table-proof", "transit")
+    require(isinstance(tools, list) and len(tools) == len(roles), "wrong Station binaries")
+    for tool, role in zip(tools, roles, strict=True):
+        check_binary(tool, role)
+    cases = [*STATION_RECOVERY, *STATION_SERVICES]
+    require([item["case"] for item in row["outcomes"]] == cases, "wrong Station case inventory or order")
+    for index, item in enumerate(row["outcomes"]):
+        case = item["case"]
+        require(item["passed"] is True and item["original_binding_unchanged"] is True and
+                item["worker_sigkill"] is (case in STATION_FAULTS or case == "server_services") and
+                type(item["owner_sigkill_restarts"]) is int and
+                item["owner_sigkill_restarts"] == (1 if case in STATION_SERVICES else 2) and
+                type(item["replacement_principal"]) is int and
+                item["replacement_principal"] == STATION_SERVICES.get(case, 1000 + index),
+                f"incorrect Station recovery for {case}")
+    return {"cases": cases, "binaries": tools}
 
 
 def check_binaries(row, task):
