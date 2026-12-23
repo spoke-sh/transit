@@ -1883,6 +1883,7 @@
         "apps/transit-node/LocalCollection.zig",
         "apps/transit-node/local_collection_test.zig",
         "tests/interfaces/installation/server_direct_collection.py",
+        "tests/interfaces/installation/server_direct_history.py",
         "tests/storage/local/installed_collection.zig",
         "tests/storage/local/local_native_collection_faults.py",
         "tests/storage/local/local_native_collection_faults.zig",
@@ -1900,6 +1901,7 @@
         "test::local-data-collection",
         "test::local-catalog",
         "test::server-direct-collection",
+        "test::server-direct-tables",
         "test::growing",
         "test::s3",
         "test::tier-data-collection"
@@ -1909,6 +1911,7 @@
         "Epoch publication fence, trusted-time grace and current/retained roots",
         "Corruption during marking, lost delete reply and native owner/provider recovery",
         "Installed local server starts both passes. Reopen during marking and reader grace, then verify the two exact unlinks, cleaned allocation queues, retained SQL history and independent owners",
+        "Release a signed Table snapshot during a fixed compaction pass. Check publication order on disk and retained old and merged segments after restart",
         "SIGKILL before and after intent replacement, after each unlink and after FIFO consumption. Both sizes and owners preserve the exact remaining files and consume the selected allocation once across two reopens",
         "After reopening with a pending deletion, loss of time or maintenance authority preserves the checkpoint, consumed prefix and candidate. Restoring both permits the same pass to resume",
         "Verified relocation followed by actual old immutable object absence",

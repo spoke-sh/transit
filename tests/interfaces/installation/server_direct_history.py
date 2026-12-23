@@ -1,5 +1,6 @@
 """Join installed SQL receipts to retained Table history through physical recovery."""
 import base64
+from functools import partial
 import hashlib
 import json
 import time
@@ -241,7 +242,7 @@ class History:
         assert basis['interpretation'] == self.declaration['interpretation']
         print(f"Checkpoint {basis['next_lsn']}, WAL cleaned/floor/tail {cleaned}/{floor}/{tail}", flush=True)
 
-    def phase(self, label, reached, *, checkpoint=None, final=False, **settings):
+    def phase(self, label, reached, *, checkpoint=None, final=False, stopped=None, **settings):
         self.fixture.stop(kill=True)
         self.fixture.reopen(**settings)
         deadline = time.monotonic() + 180
@@ -252,6 +253,8 @@ class History:
             assert time.monotonic() < deadline, (label, before)
             time.sleep(.15)
         self.fixture.stop(kill=True)
+        if stopped is not None:
+            stopped()
         if checkpoint is not None:
             self.checkpoint(checkpoint, final=final)
         self.fixture.reopen()
@@ -267,10 +270,59 @@ class History:
             if target['checkpoint_lsn'] is not None:
                 assert resumed['checkpoint_lsn'] == target['checkpoint_lsn']
         print(f"{label} recovered at {after['position']['next_lsn']}, archive "
-              f"{after['archive_through']}, target {target}", flush=True)
+              f"{after['archive_through']}, archive target {after['maintenance']['archive_target']}, "
+              f"compaction target {after['maintenance']['compaction_target']}", flush=True)
         return before, after
 
-    def relocate(self):
+    def release_during_compaction(self, flushed, locations):
+        extra = self.pin(self.observe(), 910005)
+        assert extra.inspect(self.physical) == locations
+        target = dict(source_lsn=flushed['maintenance']['compaction_source_lsn'],
+                      before_segment=flushed['next_segment'], after_segment=0)
+
+        def active(state):
+            work = state['maintenance']
+            assert work['compacted_source_lsn'] < target['source_lsn'], 'Missed active compaction'
+            assert work['compaction_target'] in (None, target), work
+            return work['compaction_target'] is not None
+
+        _, paused = self.phase('compaction target', active, compact=True)
+        assert active(paused)
+        extra.release()
+        assert active(self.observe())
+        assert self.direct(dict(snapshot=extra.snapshot), expected=409)['err'] == 'QueryExpired'
+        return extra.snapshot, target
+
+    def check_publications(self, snapshot, target):
+        # The signed observations can race the merge. Recover its actual order
+        # against the exact release from the joined, untrimmed installation.
+        handle = snapshot['handle']
+        release = dict(owner=handle['owner'], basis=handle['content'])
+        positions = {}
+
+        def visit(partition, lsn, body):
+            if partition != self.partition:
+                return
+            assert body[:40] == b'TACCEPT1' + bytes.fromhex(self.definition)
+            record = json.loads(body[44:44 + int.from_bytes(body[40:44], 'little')])
+            action, root = record['action'], record['root']
+            if action.get('release') == release:
+                name = 'release'
+            elif 'compaction' in action:
+                name = 'merge'
+                assert root['next_segment'] == target['before_segment'] + 1
+            else:
+                return
+            assert root['maintenance']['compaction_target'] == target
+            assert root['changed_lsn'] == self.mutations[-1].changed
+            assert root['next_lsn'] == lsn + 1 and name not in positions
+            positions[name] = lsn + 1
+
+        frames(self.data, self.definition, visit)
+        assert positions.keys() == {'release', 'merge'}, positions
+        print(f"Compaction source {target['source_lsn']}, accepted positions {positions}", flush=True)
+
+    def relocate(self, release_during_merge):
         _, flushed = self.phase('flush', lambda s: s['pending']['complete'] and s['pending']['rows'] == 0,
                                 flush=True)
         native = self.data / 'native'
@@ -286,7 +338,17 @@ class History:
             return (work['compaction_target'] is None and
                     work['compacted_source_lsn'] == work['compaction_source_lsn'] > 0)
 
-        _, merged = self.phase('compaction', compacted, compact=True)
+        stopped = None
+        if release_during_merge:
+            snapshot, target = self.release_during_compaction(flushed, entries)
+            stopped = partial(self.check_publications, snapshot, target)
+
+        _, merged = self.phase('compaction', compacted, compact=True, stopped=stopped)
+        if release_during_merge:
+            assert self.direct(dict(snapshot=snapshot), expected=409)['err'] == 'QueryExpired'
+            assert merged['maintenance']['compacted_source_lsn'] == target['source_lsn']
+            for entry, row in zip(separate.inspect(self.physical), ORIGINAL, strict=True):
+                assert segment_rows(native, self.definition, [entry], separate.columns, [row]) in paths
         latest = self.pin(merged, 910004)
         entries = latest.inspect(self.physical)
         assert segment_rows(native, self.definition, entries, latest.columns, ORIGINAL) not in paths
@@ -370,18 +432,18 @@ class History:
               flush=True)
 
 
-def prepare_history(fixture):
+def prepare_history(fixture, *, release_during_merge=False):
     history = History(fixture)
     history.write('UPDATE items SET value = 11 WHERE id = 1', (1, 1), UPDATED)
     history.write('UPDATE items SET value = 10 WHERE id = 1', (1, 1), ORIGINAL)
     history.write('UPDATE items SET value = 10 WHERE id = 1', (1, 0), ORIGINAL)
     fixture.stop(kill=True)
     history.capture(history.mutations)
-    history.relocate()
+    history.relocate(release_during_merge)
     return history, history.archive()
 
 
 def retained_history(fixture):
-    history, bounds = prepare_history(fixture)
+    history, bounds = prepare_history(fixture, release_during_merge=True)
     history.replay(*bounds)
     history.release(*bounds)
