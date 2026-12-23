@@ -13,35 +13,30 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** Verify that releasing one Table snapshot during compaction
-preserves another reader's rows across restart. A captured query must stay
-fresh across the merge and detect a later row change. First collect the
-[P0 controls](#repeat-the-installed-control) on the unchanged runtime. Then
-exercise [both publication orders and the query reader](#release-a-pin-during-compaction).
-Review the [three results separately](#control-and-compaction-acceptance).
-The [interrupted collection and flush cases](#interrupted-maintenance-acceptance)
-already cover owner loss during unlink and flush. The local console control
-missed its budgets, so P4.2a, P4.2 and review unit 2 remain open.
+**Next delivery:** Isolate the first recurring console budget miss on the
+[unchanged installed runtime](#repeat-the-installed-control). Measure the
+submission work behind Table reads after a write. Separate the device cost
+from the requests made per verified result. The [compaction cases](#compaction-readers)
+cover reader release, restart and captured freshness. Finish the remaining
+[P4.5 fault inventory](#p4--schedule-archival-checkpoints-compaction-and-collection)
+before combining workloads in P4.4.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
-The first two have executable two-row cases. P1–P3 and P7 supply the owners
-and regression cases. P0 still needs a usable comparison and compatibility
-inventory. P4–P6 need combined installed evidence and fixes for any measured
-gaps. P8 requires all four acceptance matrices on one candidate. The
-[source review](#starting-point-for-the-remaining-work) distinguishes prior
-results from these gates.
+P1–P3 and P7 supply the owners and regression cases. The first two units
+remain open until P0 and P4.2a have a reproducible comparison. P4–P6 need
+combined installed evidence and fixes for measured gaps. P8 requires all
+four acceptance matrices on one candidate. The [source review](#starting-point-for-the-remaining-work)
+distinguishes prior results from these gates.
 
-**Planning review target:** 2026-12-23. Review P0 variance, missing counters,
-the new crash cases and the cost of one installed collection pass. Compare
-each owner's progress, scheduler steps, grace wait and total elapsed time
-with the clean lane budget. Separate disk admission delay from execution
-time. Check access to original
-failure artifacts and isolated disk, browser, SDK, deployment and release
-runners. Estimate the remaining work from measured run times, observed failures
-and available engineering capacity. If those inputs are incomplete, name the blocking owner
-and set the next review date. The review count assumes reuse of existing
-contracts and fixtures. A missing operation or incompatible format needs an
-explicit scope and forecast review before dependent work.
+**Planning review target:** 2026-12-30. Allow one week after the December 23
+review to check isolated disk availability with the P0 and P5 owners, compare
+the repeated controls and cost the remaining fault runs with the P4 owner.
+The observed variability and missing per-statement storage counters prevent
+a completion forecast. Revisit the estimate with measured lane times, disk
+admission delays, runner availability and engineering capacity. If still
+blocked, name the outstanding dependency and set the next review date.
+A missing operation or incompatible format needs an explicit scope and
+forecast review before dependent work.
 
 ## Design
 
@@ -562,14 +557,15 @@ larger workloads and failure schedules.
   phase and bounded failure information. Do not invent one contiguous
   "flushed LSN" if the layout contains gaps or non-row records. Directory-wide
   summaries must state whether observations are independent.
-- [ ] P0.5 Map changed fields and formats to
+- [x] P0.5 Map changed fields and formats to
   [current-v1 cutover](../handbook/reference/versioning.md), generated contracts,
   binding resources, signing fixtures and installed configurations. Every
   incompatible merged slice must rotate the shared definition and migrate its
   consumers together. Never default missing persisted fields or run mismatched
   binaries against retained installations. Use separate candidate installations;
   preserve older data with its matching build. This plan promises no automatic
-  conversion of an incompatible installation.
+  conversion of an incompatible installation. The [test inventory](#compaction-readers)
+  changes no v1 surface. Repeat the review for each new diff.
 
 #### Repeat the installed control
 
@@ -583,7 +579,7 @@ readiness took 19,511 ms against 6,661 ms. The cause remains open.
   [coordinated disk access](../../tests/runner/README.md#concurrent-local-disk-proofs).
   Record disk wait and compilation separately. The console gate acquires
   the exclusive lock automatically. Reserve the same isolation for mutations.
-- [ ] Run the following pair twice, sequentially, from the repository root.
+- [x] Run the following pair twice, sequentially, from the repository root.
   Use a fresh directory and installation each time. Preserve a failed arm
   with its original operation identities. Resolve an uncertain result on
   that installation before interpreting its timing.
@@ -595,7 +591,7 @@ nix develop --command just test::mutation-latency --output "$run_dir/mutations.j
 nix develop .#ci-experience --command just test::console-latency-gate --output "$run_dir/console"
 ```
 
-- [ ] Compare the two uninstrumented runs by phase. Use the
+- [x] Compare the two uninstrumented runs by phase. Use the
   [gate report and transcripts](../../tests/performance/README.md) to separate
   fresh and retained readiness, first verified result, recurring statements
   and process resources. Reassess each saved set with the
@@ -606,12 +602,29 @@ nix develop .#ci-experience --command just test::console-latency-gate --output "
   failing phase in a separate diagnostic run. Retain the failing control and
   repeat both arms after any fix. A driver change requires equivalent inputs
   and assertions on both binaries.
-- [ ] Record observed spread, missing counters and the workload, repetitions,
+- [x] Record observed spread, missing counters and the workload, repetitions,
   allowed variance and improvement criteria for [P5](#p5--qualify-and-reduce-the-remaining-live-read-and-wait-costs).
   These small mutation runs cannot support tail percentiles. If the controls
   disagree, identify the next measurement and its owner at the planning
   review. The disk and query cases can proceed once the original controls
   are preserved. Their results cannot clear a failed comparison.
+
+The [repeated controls](../history/qualification/storage.md#repeated-installed-controls)
+completed but missed the same read budget. The median no-op UPDATE varied
+by 153 ms. The worst installation's median Table read after write varied
+by 142 ms. The shared machine does not establish a stable noise allowance.
+
+- [ ] P0 and P5.1 should repeat both arms on a reserved host, retaining
+  synchronous writes and the same cache and worker settings. For each
+  baseline and candidate run five fresh installations with 15 cycles per
+  installation. Compare the gate's `refresh_read` statistic across three
+  alternating baseline/candidate pairs. Measure successful sync calls and
+  bytes per verified refresh in separate matched diagnostic runs. Attribute
+  calls to the request, distinguishing concurrent maintenance. Reject
+  incomplete traces. Use the full range across unchanged repeats as the
+  noise allowance for each measure. Require a reduction beyond that range
+  in both time and work in every pair with all existing budgets passing.
+  Track startup provisioning and PSS growth separately.
 
 To pass P0, map each acceptance row to its caller, owner, command, scheduled fault,
 independent assertion and evidence location. Resolve P0.5 for each proposed
@@ -1289,7 +1302,7 @@ move the rows. The [Table owner](../../packages/zig/transit-storage/src/TablePar
 serializes publications. Exercise both orders between bounded units without
 introducing a second writer or a production fault hook.
 
-- [ ] **P4.5b — Preserve an independent reader.** Extend the
+- [x] **P4.5b — Preserve an independent reader.** Extend the
   [disk child](../../tests/storage/local/local_storage_faults.zig) from
   `table-compact-init`. Partition 17 has keys 1 and 2 in segments 1 and 2,
   with an original pin on key 1. Use `copySnapshot` with a distinct owner.
@@ -1297,7 +1310,7 @@ introducing a second writer or a production fault hook.
   `rows = 2` to accept the [fixed target](../../packages/zig/transit-storage/src/TableMaintenanceState.zig).
   At exclusive tail 5 require `source_lsn = 3`, `before_segment = 3` and
   `after_segment = 0`. Keep the copy live for the whole schedule.
-- [ ] In separate directories run the orders below. Interrupt one publication
+- [x] In separate directories run the orders below. Interrupt one publication
   per run with the [flush stop protocol](#recover-an-interrupted-table-flush).
   Cover staging syncs, final guard denial, torn append, each acceptance sync,
   metadata replacement and lost reply for release and merge. Reopen before
@@ -1309,13 +1322,13 @@ introducing a second writer or a production fault hook.
 | Release then merge | Original released, current segments 1 and 2 | Both current rows in segment 3 | Target cleared, source 3 covered |
 | Merge then release | Both current rows in segment 3, original readable | Original released, same merged locations | Target cleared, source 3 covered |
 
-- [ ] Finish the specified order, retrying `releaseSnapshot` with the saved
+- [x] Finish the specified order, retrying `releaseSnapshot` with the saved
   original handle and resuming the same target. After another reopen require
   an idle maintenance call and an idempotent release at tail 8. Throughout recovery,
   read key 1 from segment 1 through the copy. After release, the original
   must return `TableSnapshotReleased`. Check history through each recovered
   tail, including the physical records. Release the copy after final readback.
-- [ ] Check the public boundary in a separate arm of `server-direct-tables`.
+- [x] Check the public boundary in a separate arm of `server-direct-tables`.
   Acquire a second signed pin on the separate segments before enabling
   compaction. Use `History.phase` to stop at a non-null target and reopen
   with compaction disabled. Require the same unfinished target, release one
@@ -1323,7 +1336,7 @@ introducing a second writer or a production fault hook.
   the order from the stopped WAL. A target that completed before the pause
   is a missed boundary. Preserve the existing history lease and both
   [fixed replay intervals](#retained-history-across-restart).
-- [ ] **P4.5c — Check computation freshness.** Extend the
+- [x] **P4.5c — Check computation freshness.** Extend the
   [named query schedule](../../tests/query/execution/direct_captured_query.py)
   and its [typed caller](../../tests/query/execution/direct_captured_query.zig).
   With automatic compaction disabled, insert keys 0 and 1 separately on the
@@ -1332,7 +1345,7 @@ introducing a second writer or a production fault hook.
   `changed_lsn` values. Before consuming the result, call
   [`RelationalResult.freshness`](../../packages/zig/transit-query/docs/relational-capture.md)
   under the reader's grant.
-- [ ] Reopen the same node with compaction enabled. Compare signed
+- [x] Reopen the same node with compaction enabled. Compare signed
   [projection locations](../../contracts/DIRECT_TABLE_V1.md#retained-projection-coverage)
   before and after the merge. Require two input segments and one new output
   segment with both original identities at distinct ordinals.
@@ -2102,8 +2115,8 @@ remains attributable to that test merge.
   items open. Report P4.3 and the flush case separately.
 - [ ] Carry the measured steps and bytes into [P4.4](#combined-resource-test)
   after review unit 2.
-  P4.5 still requires the wider publication races, including pin release and
-  compaction freshness, and P8 still requires the common candidate.
+  P4.5 still requires the wider publication races with policy changes,
+  allocation and reuse. P8 still requires the common candidate.
 
 ### Control and compaction acceptance
 
@@ -2114,7 +2127,7 @@ remains attributable to that test merge.
   Attach the P0.5 inventory and acceptance-row mapping. Require the installed
   verifier to reject a foreign segment and incomplete location coverage
   before signing off review unit 1.
-- [ ] **P4.5b.** Run `just test local-storage-faults` and `just test table-compaction`.
+- [x] **P4.5b.** Run `just test local-storage-faults` and `just test table-compaction`.
   Match every stop to the [expected prefix](#release-a-pin-during-compaction).
   Require exactly the original receipts at positions 1 and 3, `changed_lsn = 3`,
   zero history floor and final `next_segment = 4`. Make the verifier reject a
@@ -2126,7 +2139,7 @@ remains attributable to that test merge.
   and the merged rows with the [independent verifier](../../tests/interfaces/installation/server_direct_projection.py).
   Recover all five SQL outcomes. Replay both updates, the no-op and the
   delete exactly once. Revoking SELECT must deny even an empty history read.
-- [ ] **P4.5c.** Run `just test named-relational` and `just test relational-maintenance`.
+- [x] **P4.5c.** Run `just test named-relational` and `just test relational-maintenance`.
   Verify the following observations against the signed source positions.
   Reject a skipped merge, a substituted capture or a reader that reports
   freshness from the output count alone.
@@ -2387,6 +2400,19 @@ pinned retained installations.
 
 ## Delivered scope and evidence
 
+### Compaction readers
+
+The [storage record](../history/qualification/storage.md#snapshot-release-and-query-freshness-across-compaction--2026-12-22)
+covers 56 additional process stops and four denied publications across both
+orders of release and merge. A signed reader retained the original segments
+after another reader released its snapshot. Captured joins stayed fresh
+through compaction and detected a real change outside the predicate.
+The [test sources](https://github.com/spoke-sh/transit/tree/cc8f40a9a794591afe741a5cd41938ab3b731a96)
+change no operation, stored field, wire format, signing input, generated
+binding or installed setting. P0.5 retains the shared definition. The
+[acceptance matrices](#acceptance-and-measurement-matrix) map the required
+checks to their owners. The failed local comparison keeps P0 and P4.2 open.
+
 ### Interrupted collection and Table flush
 
 The [storage results](../history/qualification/storage.md#interrupted-local-collection-and-fixed-cut-table-flush--2026-12-21)
@@ -2396,7 +2422,7 @@ each collector recovered 37 stops. The Table recovered 18 flush stops and a
 denied final guard without moving the row at the exclusive cut. P0.5 found
 no change to v1 operations, stored formats, signing inputs, bindings or
 installation settings. P4.4 still needs concurrent resource measurements.
-P4.5 still needs races with pin release and compaction freshness checks.
+The [compaction cases](#compaction-readers) extend the earlier flush evidence.
 
 ### Installed SQL row placement and reply recovery
 
