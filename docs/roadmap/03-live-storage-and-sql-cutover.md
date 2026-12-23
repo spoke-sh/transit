@@ -2151,19 +2151,35 @@ remains attributable to that test merge.
 
 ### Acceptance and measurement matrix
 
-| Required outcome | Public/installed scenario | Evidence and principal failure schedules |
-| --- | --- | --- |
-| WAL-only durability | `transit console`, typed direct caller and installed PostgreSQL/MySQL write/read before any flush | Same accepted identity and independently known rows after lost reply and process restart; no required segment per INSERT |
-| Accepted physical storage | Cross documented flush threshold, inspect progress, then query point/range/full scans | Verified referenced segment and paged manifest at the accepted cut; delete/update and old pin survive flush/restart. D1 records the accepted paged-manifest/deletion gate |
-| Lazy compatible ALTER | Mix WAL-only and segment rows, acquire old pin, ADD/rename/DROP, write new rows, compact and restart | Independent old/current schema oracles, stable identities/defaults, no row-proportional compatible DDL rewrite, revoked metadata/row disclosure denied |
-| Maintenance safety | Active readers/writers, unlimited history and explicitly opted-in expiry | Archive/checkpoint/trim crash boundaries, A→B→A history, snapshot-to-tail continuity, no logical mutation from compaction, complete retained graph before deletion |
-| Native owners and payloads | Named KV/Document, process input/state/output, captured results, effect outcomes and standalone payload lifecycle | Disk restart, conflicts/tombstones, trim/pin retention, no redispatched effect, one-attempt payload verification and opted-in deletion |
-| Original operation recovery | Bootstrap, DML/DDL, large saved intents and interrupted publication | Exact original request across owner replacement; no new SQL/identity, duplicate allocation or timeout-as-rejection; bounded recovery exhaustion stays explicit |
-| Authorization and fencing | Revoke before publication and after buffering; retire/drop/recreate | Final current-policy fence, original object/definition bindings, old creators rejected, no reads from stale authorization cache |
-| Bounded data plane | Many Tables/objects and datasets exceeding cache/resident limits, oversized direct requests through supported staged operations | Fixed operation/cache/spill/scheduler budgets, independent complete readback, disk/allocation/RSS accounting, control progress under pressure; no native actor frame dependence |
-| Result safety | SQL, Flight and affected SDK consumers, including empty and multi-page results | Same retained basis, owned buffer lifetimes, current access after buffering, cancellation/early close, no successful completion from EOF or incomplete prefix |
-| Installed packaging and observation | Single executable, default Board and headless profiles, public inspection | Resolved root/backend and pending/error state are accurate; denied inspection stays denied; no sibling runtime or external storage daemon required |
-| Performance and waiting | Matched old/new ReleaseSafe installed SQL/typed/Flight paths, cold/warm and maintenance-active arms | Independent values/counts; WAL syncs, bytes, page/range reads, requests, CPU/RSS/spill, idle polling and bootstrap/restart latency; report regressions |
+The last column in each of the four matrices assigns the existing test to
+run or extend for P0. Use `just test::NAME` for unqualified names and
+`just` with the displayed module path for other recipes. Supply the arguments
+and placement from the [task guide](../../tasks/README.md). A task can cover
+part of a row. Keep any missing fault, caller or observation open for P8.
+
+For each row retain the [runner records](../../tests/runner/README.md)
+and link the original evidence from the corresponding qualification topic.
+Use [storage](../history/qualification/storage.md) for the lifecycle rows,
+[SQL](../history/qualification/sql.md) for result safety,
+[performance](../history/qualification/performance.md) for measured costs,
+[deployment](../history/qualification/deployment.md) for packaging and the
+three retirement matrices, and [runtime](../history/qualification/runtime.md)
+for delivery and service behavior. Include the separate SDK and placement
+checks from the [validation gates](#validation-and-delivery-gates).
+
+| Required outcome | Public/installed scenario | Evidence and principal failure schedules | Test owners |
+| --- | --- | --- | --- |
+| WAL-only durability | `transit console`, typed direct caller and installed PostgreSQL/MySQL write/read before any flush | Same accepted identity and independently known rows after lost reply and process restart; no required segment per INSERT | `server-direct-tables`, `server-direct-faults`, `sql-wire-types` |
+| Accepted physical storage | Cross documented flush threshold, inspect progress, then query point/range/full scans | Verified referenced segment and paged manifest at the accepted cut; delete/update and old pin survive flush/restart. D1 records the accepted paged-manifest/deletion gate | `direct-table-maintenance`, `server-direct-tables` |
+| Lazy compatible ALTER | Mix WAL-only and segment rows, acquire old pin, ADD/rename/DROP, write new rows, compact and restart | Independent old/current schema oracles, stable identities/defaults, no row-proportional compatible DDL rewrite, revoked metadata/row disclosure denied | `server-direct-tables`, `table-projection` |
+| Maintenance safety | Active readers/writers, unlimited history and explicitly opted-in expiry | Archive/checkpoint/trim crash boundaries, A→B→A history, snapshot-to-tail continuity, no logical mutation from compaction, complete retained graph before deletion | `local-storage-faults`, `server-direct-tables`, `server-direct-collection`, `named-relational` |
+| Native owners and payloads | Named KV/Document, process input/state/output, captured results, effect outcomes and standalone payload lifecycle | Disk restart, conflicts/tombstones, trim/pin retention, no redispatched effect, one-attempt payload verification and opted-in deletion | `local-payload-service`, `direct-kv`, `document-local`, `exchange-storage` |
+| Original operation recovery | Bootstrap, DML/DDL, large saved intents and interrupted publication | Exact original request across owner replacement; no new SQL/identity, duplicate allocation or timeout-as-rejection; bounded recovery exhaustion stays explicit | `server-faults`, `server-direct-faults` |
+| Authorization and fencing | Revoke before publication and after buffering; retire/drop/recreate | Final current-policy fence, original object/definition bindings, old creators rejected, no reads from stale authorization cache | `authorization-tables`, `direct-table-service`, `server-sql-lifetimes` |
+| Bounded data plane | Many Tables/objects and datasets exceeding cache/resident limits, oversized direct requests through supported staged operations | Fixed operation/cache/spill/scheduler budgets, independent complete readback, disk/allocation/RSS accounting, control progress under pressure; no native actor frame dependence | `direct-table-maintenance`, `table-build-memory`, `server-activation` |
+| Result safety | SQL, Flight and affected SDK consumers, including empty and multi-page results | Same retained basis, owned buffer lifetimes, current access after buffering, cancellation/early close, no successful completion from EOF or incomplete prefix | `server-sql-lifetimes`, `sql-result-allocations`, `flight-faults` |
+| Installed packaging and observation | Single executable, default Board and headless profiles, public inspection | Resolved root/backend and pending/error state are accurate; denied inspection stays denied; no sibling runtime or external storage daemon required | `server-single-executable`, `server-board`, `server-logging` |
+| Performance and waiting | Matched old/new ReleaseSafe installed SQL/typed/Flight paths, cold/warm and maintenance-active arms | Independent values/counts; WAL syncs, bytes, page/range reads, requests, CPU/RSS/spill, idle polling and bootstrap/restart latency; report regressions | `mutation-latency`, `console-latency-gate`, `server-activation` |
 
 Use the current [test owners](../../tests/README.md),
 [task inventory](../../tests/runner/suite.json) and
@@ -2240,18 +2256,18 @@ to trace former Ursula cases to their replacement checks. Keep optional MinIO
 testing separate from the default local path and record unsupported remote
 shared-WAL assumptions with M25.
 
-| Scenario | Required observation |
-| --- | --- |
-| Installed local server | One copied `transit` supports console, Board, enabled SQL listeners, application hosting and retained restart with no sibling node executable |
-| External native server | External workers using the exclusive native disk owner preserve signed access, maintenance, required delivery, readiness withdrawal and original outcomes after server/child loss |
-| Authority and failure controls | Lost replies recover the original accepted identity; revocation remains effective after restart; stale owners and incompatible artifacts reject |
-| Component schedules | Cache pressure, independent bootstrap, paused progress and injected SQL/browser failures retain original assertions through internal fixtures |
-| Application test command | Listener-free `LocalRuntime` ownership, bounded execution and deterministic cleanup remain intact |
-| Removed override and alias | Old configuration and incompatible installation records fail visibly; no fallback selection, record rewriting or data initialization |
-| Build and fixture boundaries | Runtime builds without test/SDK sources; fixture inputs are verified; missing artifacts fail; no fault hooks ship |
-| Distribution | x86_64 and aarch64 archives and OCI manifests omit `transit-node`; installer and SDK release tests work against the reduced bundle |
-| Published image | The `transit` image starts the server, accepts and reads real data, and recovers retained data after replacement/restart |
-| Cleanup | Graceful stop, forced stop and failed startup join owned children; installation data and unresolved work remain recoverable |
+| Scenario | Required observation | Test owners |
+| --- | --- | --- |
+| Installed local server | One copied `transit` supports console, Board, enabled SQL listeners, application hosting and retained restart with no sibling node executable | `server-single-executable`, `server-sql-types` |
+| External native server | External workers using the exclusive native disk owner preserve signed access, maintenance, required delivery, readiness withdrawal and original outcomes after server/child loss | `local-owner-recovery`, `server-applications` |
+| Authority and failure controls | Lost replies recover the original accepted identity; revocation remains effective after restart; stale owners and incompatible artifacts reject | `server-direct-faults`, `server-faults` |
+| Component schedules | Cache pressure, independent bootstrap, paused progress and injected SQL/browser failures retain original assertions through internal fixtures | `local-catalog`, `server-sql-faults`, `server-board` |
+| Application test command | Listener-free `LocalRuntime` ownership, bounded execution and deterministic cleanup remain intact | `application-test-host` |
+| Removed override and alias | Old configuration and incompatible installation records fail visibly; no fallback selection, record rewriting or data initialization | `server-single-executable`, `runtime-upgrade` |
+| Build and fixture boundaries | Runtime builds without test/SDK sources; fixture inputs are verified; missing artifacts fail; no fault hooks ship | `bindings::runtime-boundary`, `packages-build` |
+| Distribution | x86_64 and aarch64 archives and OCI manifests omit `transit-node`; installer and SDK release tests work against the reduced bundle | `release`, `release-install` |
+| Published image | The `transit` image starts the server, accepts and reads real data, and recovers retained data after replacement/restart | `standalone-chart` |
+| Cleanup | Graceful stop, forced stop and failed startup join owned children; installation data and unresolved work remain recoverable | `server-faults`, `server-single-executable` |
 
 ### Validation and delivery gates
 
@@ -2314,19 +2330,19 @@ not authorize registry deletion, publication or channel promotion.
 Verify server-owned delivery wherever the profile requires a courier. Exercise
 courier-free transactional services separately through `test::server-activation`.
 
-| Scenario | Required observation |
-| --- | --- |
-| Fresh server, default and `--no-ui` | Existing initialization completes, SQL/query use works, required roles need no sibling runtime binaries |
-| Application installed after startup | Self-messages and inter-role outputs deliver without adding destinations or starting services manually |
-| Lost or malformed delivery acknowledgement | Retry preserves the original signed identity; destination admission and source provenance occur once |
-| Kill delivery role with pending output; restart manager | Retained work reaches its original outcome; no source-operation replay, changed destination or duplicate admission |
-| Revoke destination send or service delivery rights | Authoritative denial/blocked or terminal service failure follows the owning contract; restart does not restore rights |
-| Ordered outputs and competing delivery | Per-route order and original output identity hold; any difference between standalone and query-host error handling is resolved in the owning semantics |
-| Authority/storage interruption and pressure | Bounded retry and current recovery gates preserve accepted work; existing control progress and provider-specific evidence remain covered |
-| Large retained output history and idle server | Discovery and resident work stay bounded; notifications are hints with authoritative rechecks; no backlog-sized memory or permanent busy loop |
-| Graceful stop, manager SIGKILL and exhausted restart budget | Owned children/waits are joined or killed under the existing lifecycle; failure is visible and original history remains recoverable |
-| Local, Compose and reference replacement | Stable application identities, current grants and the actual placement's recovery/isolation guarantees survive |
-| New release and installer upgrade | No delivery publication; installed server works; only obsolete managed links are removed after success |
+| Scenario | Required observation | Test owners |
+| --- | --- | --- |
+| Fresh server, default and `--no-ui` | Existing initialization completes, SQL/query use works, required roles need no sibling runtime binaries | `server-single-executable`, `server` |
+| Application installed after startup | Self-messages and inter-role outputs deliver without adding destinations or starting services manually | `server-applications` |
+| Lost or malformed delivery acknowledgement | Retry preserves the original signed identity; destination admission and source provenance occur once | `server-application-faults`, `callers` |
+| Kill delivery role with pending output; restart manager | Retained work reaches its original outcome; no source-operation replay, changed destination or duplicate admission | `server-application-faults`, `server-faults` |
+| Revoke destination send or service delivery rights | Authoritative denial/blocked or terminal service failure follows the owning contract; restart does not restore rights | `server-application-faults`, `authorization` |
+| Ordered outputs and competing delivery | Per-route order and original output identity hold; any difference between standalone and query-host error handling is resolved in the owning semantics | `callers`, `station` |
+| Authority/storage interruption and pressure | Bounded retry and current recovery gates preserve accepted work; existing control progress and provider-specific evidence remain covered | `server-application-capacity`, `server-activation` |
+| Large retained output history and idle server | Discovery and resident work stay bounded; notifications are hints with authoritative rechecks; no backlog-sized memory or permanent busy loop | `server-capacity`, `server-activation` |
+| Graceful stop, manager SIGKILL and exhausted restart budget | Owned children/waits are joined or killed under the existing lifecycle; failure is visible and original history remains recoverable | `server-faults` |
+| Local, Compose and reference replacement | Stable application identities, current grants and the actual placement's recovery/isolation guarantees survive | `launchers::local::test-station`, `launchers::compose::test-station`, `launchers::reference::test-station` |
+| New release and installer upgrade | No delivery publication; installed server works; only obsolete managed links are removed after success | `release`, `release-install` |
 
 ### Validation and review units
 
@@ -2341,22 +2357,22 @@ control or candidate latency run separately from a later passing gate.
 
 ### Station service acceptance matrix
 
-| Scenario | Required observation |
-| --- | --- |
-| Server without Station declarations | Default and headless startup, SQL and existing delivery/maintenance remain functional; no speculative application scanning |
-| Fresh and later local application installation | Observer identity is bound before dependent initialization; declared services activate without a separate command |
-| External staged provisioning and restart | Authority can bootstrap before watches exist; accepted service obligations survive restart and gate their own readiness |
-| Timeout across worker, service and manager loss | Original correlation/deadline/observer survive; late or duplicate evidence cannot reopen a wait or invoke its callback twice |
-| Failed child and backoff | Supervisor retains policy and attempt count; only recorded intent permits retry; the same failed head input is preserved |
-| Lost/malformed administrative acknowledgement | Exact pending request or authoritative recovery establishes the original result; replacement never charges a second retry |
-| Observer/lifecycle revocation while active or idle | Current access fails visibly; service and manager restart do not restore grants; identities cannot substitute for one another |
-| Provider stop, unknown placement and stale failure | Retry waits for confirmed stop and exact generation/failure; fresh activation uses the runtime controller |
-| Exhausted retries, suspension and permanent retirement | Distinct inspectable outcomes; no silent discard, automatic PID replacement or resurrection |
-| Concurrent resource changes and many retained records | Complete paged scans reach records beyond the first page; stale cursors restart safely; active memory and work remain bounded |
-| Clock/storage failure and admission pressure | Explicit unavailable/blocked observations and bounded retry; no expiry, skipped work or fabricated success |
-| Graceful stop, SIGKILL and restart-budget exhaustion | Owned children terminate/join; original data and registration evidence remain recoverable; no competing sequencer |
-| Missing, changed or incompatible registration/artifact | Startup/update rejects before dependent execution; no silent adoption, observer reassignment or empty reset |
-| Release installation and image inventory | Both architecture manifests omit the artifact; the installed single executable serves real timers/retries; obsolete managed links retire safely |
+| Scenario | Required observation | Test owners |
+| --- | --- | --- |
+| Server without Station declarations | Default and headless startup, SQL and existing delivery/maintenance remain functional; no speculative application scanning | `server-single-executable`, `server-activation` |
+| Fresh and later local application installation | Observer identity is bound before dependent initialization; declared services activate without a separate command | `server-applications`, `launchers::local::test-station` |
+| External staged provisioning and restart | Authority can bootstrap before watches exist; accepted service obligations survive restart and gate their own readiness | `server-applications`, `launchers::reference::test-station` |
+| Timeout across worker, service and manager loss | Original correlation/deadline/observer survive; late or duplicate evidence cannot reopen a wait or invoke its callback twice | `station`, `server-application-faults` |
+| Failed child and backoff | Supervisor retains policy and attempt count; only recorded intent permits retry; the same failed head input is preserved | `server-application-faults` |
+| Lost/malformed administrative acknowledgement | Exact pending request or authoritative recovery establishes the original result; replacement never charges a second retry | `server-application-faults` |
+| Observer/lifecycle revocation while active or idle | Current access fails visibly; service and manager restart do not restore grants; identities cannot substitute for one another | `server-application-faults`, `authorization` |
+| Provider stop, unknown placement and stale failure | Retry waits for confirmed stop and exact generation/failure; fresh activation uses the runtime controller | `launchers::reference::test-station`, `runtime-upgrade` |
+| Exhausted retries, suspension and permanent retirement | Distinct inspectable outcomes; no silent discard, automatic PID replacement or resurrection | `station`, `runtime-upgrade` |
+| Concurrent resource changes and many retained records | Complete paged scans reach records beyond the first page; stale cursors restart safely; active memory and work remain bounded | `server-application-capacity`, `server-activation` |
+| Clock/storage failure and admission pressure | Explicit unavailable/blocked observations and bounded retry; no expiry, skipped work or fabricated success | `server-application-capacity`, `local-storage-faults` |
+| Graceful stop, SIGKILL and restart-budget exhaustion | Owned children terminate/join; original data and registration evidence remain recoverable; no competing sequencer | `server-faults`, `server-application-faults` |
+| Missing, changed or incompatible registration/artifact | Startup/update rejects before dependent execution; no silent adoption, observer reassignment or empty reset | `runtime-upgrade`, `server-application-faults` |
+| Release installation and image inventory | Both architecture manifests omit the artifact; the installed single executable serves real timers/retries; obsolete managed links retire safely | `release`, `release-install` |
 
 ### Validation and review gates
 
