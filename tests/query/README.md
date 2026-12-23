@@ -19,6 +19,14 @@ expectations and qualification boundaries.
 | Table predicates, projections, collation and ranges | [Native Table scenarios](tables/) |
 | Operation helpers with query semantics | [File operations](files/operations/), [unified operations and recovery](unified/operations/) |
 
+`just test::named-relational` compares a [captured result](execution/direct_captured_query.zig)
+before and after the [node](execution/direct_captured_query.py) merges two
+single-row segments. The caller verifies signed locations, reopens the original
+job and compares both source cuts. Deleting a missing key preserves freshness.
+Deleting key 1 makes the source stale even though the join counts only key 0.
+The self-join shares that change across aliases. A separate right Table stays
+fresh. Only the terminal read verifies complete delivery.
+
 Use the owning [test recipes](../../tasks/test.just) for native binaries, pinned
 reference parsers and explicit backend choices. Python drivers use
 `python3 -B tests/runner/launch.py tests/query/AREA/DRIVER.py`. Installed language

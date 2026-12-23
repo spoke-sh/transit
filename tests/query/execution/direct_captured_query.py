@@ -74,6 +74,7 @@ def run(node, caller, python_native=None, ruby_host=None, java_packages=None, do
         thread = None
         faults = {"pin": False, "release": False, "cleanup_release": False}
         freshness_faults = {1062: 0, 1063: 0}
+        compaction_restarts = []
         history_gap = False
         naming_faults = set()
         naming_pending = {}
@@ -180,6 +181,32 @@ def run(node, caller, python_native=None, ruby_host=None, java_packages=None, do
                                 response = json.loads(data)
                                 response["context"][0] ^= 1
                                 data = json.dumps(response).encode()
+                    if named_only and self.path == "/table/v1" and "release" in envelope["action"]:
+                        # The caller has verified the exact two locations and
+                        # closed its inspection pin. Run only compaction between
+                        # its two reads, then restore the original node profile.
+                        release = envelope["action"]["release"]
+                        object_id = release["object"]["object"]
+                        owner = release["handle"]["owner"]
+                        phase = owner["operation"] - (90000 + 2 * object_id)
+                        if object_id in freshness_faults and owner["principal"] == 101 and phase in (0, 1):
+                            assert status == 200 and json.loads(data)["result"] == {"released": {}}
+                            assert (object_id, phase) not in compaction_restarts
+                            stop(authority)
+                            authority = None
+                            if phase == 0:
+                                settings["maintenance"] = {"principal": 0, "seed_file": str(seed),
+                                                           "interval_ms": 25, "operation_timeout_ms": 2000}
+                                settings["storage"] = {"maintenance": {
+                                    "collection_every_records": 1_000_000_000,
+                                    "flush": {"enabled": False}, "archive": {"enabled": False},
+                                    "compact": True}}
+                            else:
+                                settings.pop("maintenance")
+                                settings.pop("storage")
+                            config.write_text(json.dumps(settings))
+                            authority = start()
+                            compaction_restarts.append((object_id, phase))
                     if self.path == "/table/v1" and "observe" in envelope["action"]:
                         object_id = envelope["action"]["observe"]["interpretation"]["object"]["object"]
                         fault = freshness_faults.get(object_id, 2)
@@ -285,6 +312,7 @@ def run(node, caller, python_native=None, ruby_host=None, java_packages=None, do
                 # both query shapes also verify retirement and source DROP.
                 subprocess.run([caller, endpoint, "capture-named", str(profile)], check=True, timeout=1200)
                 assert all(value == 2 for value in freshness_faults.values()), freshness_faults
+                assert compaction_restarts == [(1062, 0), (1062, 1), (1063, 0), (1063, 1)], compaction_restarts
                 expected = {(principal, magic) for principal in (151, 152) for magic in (b"NRD1", b"NRP1", b"NRT1")}
                 assert naming_faults == naming_recovered == expected and not naming_pending and not proxy_failures
                 assert not list(root.glob("named-pending-*.json"))
