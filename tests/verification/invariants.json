@@ -1939,6 +1939,7 @@
         "Partial and whole-log trim resumes after floor publication and interrupted segment deletion",
         "Conditional and immutable object publication at each sync/descriptor boundary with independently hashed values and exact retries",
         "Fixed-cut Table flush interrupted during staging, final guard, WAL publication and reply. Fresh owners recover the exact placements, pending prefix, original receipts and pinned row across repeated retries",
+        "Release a snapshot before and after automatic segment relocation. Fresh owners recover both publication orders, the independent copy and the exact logical history through the recovered tail",
         "Injected NoSpaceLeft before, during and after real file writes; InputOutput at every append and object sync with exact recovery"
       ],
       "limits": "Process death preserves the operating system and page cache. Syscall errors are injected with real partial disk writes, not by exhausting the host filesystem. No host power loss, filesystem rollback, automatic retention authority or orphan collection guarantee.",

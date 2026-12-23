@@ -100,6 +100,22 @@ reads the pin from WAL 0, checks both current locations and scans the recovered
 tail for exactly the original two receipts. Negative controls change the cut,
 duplicate publication or substitute staged locations while preserving values.
 
+## Snapshot release during a segment merge
+
+The same [disk driver](local/local_storage_faults.py) starts with two single-row
+segments. One pin covers the first row and a second owner copies it. A one-row
+maintenance budget checks skip progress separately. With a two-row budget the
+automatic pass must publish a merged segment.
+
+The parent saves both handles, then interrupts release and relocation in both
+orders between target acceptance and completion. Each run stops one publication
+at a staging or WAL boundary, or denies its final guard. Before retrying, the
+parent checks the published WAL metadata and the recovered prefix separately.
+The copy must still read segment 1. The original becomes unreadable exactly
+when its release survives. After completion a repeated release and another
+maintenance call leave tail 8, two original receipts and one merged segment.
+The parent releases the copy last.
+
 ## Collection recovery
 
 `just test::local-data-collection` exercises explicit Table history expiry,
