@@ -468,21 +468,44 @@ def station_summary():
                                original_binding_unchanged=True, passed=True) for i, name in enumerate(names)])
 
 
+def exchange_records():
+    phases = ["retention-prepare", "retention-recover", "lifecycle-gc-setup", "lifecycle-await-expiry",
+              "lifecycle-verify-gc", "lifecycle-setup", "conflicts", "growth", "growth-read", "access-prepare"]
+    phases.extend(f"access-{kind}-{source}" for kind in ("first", "terminal", "empty")
+                  for source in ("metadata", "stream"))
+    phases.extend(f"tamper-{kind}" for kind in ("corrupt", "missing", "substitute", "reorder", "prefix", "allocation"))
+    records = [dict(capture_phase=name, allocator_peak_bytes=32 * 1024 * 1024, allocator_live_bytes=0)
+               for name in phases]
+    records.insert(1, dict(capture_collection=dict(phase="complete", aborted=False, reclaimed_objects=1)))
+    records.insert(5, dict(lifecycle_collection=dict(phase="complete", aborted=False, reclaimed_objects=3)))
+    return records
+
+
 class StorageRuns(LaneCapture):
     lane = "storage-query"
-    tasks = [runs.STATION]
+    tasks = [runs.DIRECT, runs.EXCHANGE, runs.STATION]
     build = runs.MERGED
 
     def setUp(self):
         super().setUp()
         self.station = station_summary()
+        tools = [dict(path="transit-token-contention-node", bytes=9, sha256="d" * 64), self.station["binaries"][1]]
+        self.write_records(runs.DIRECT, [dict(row, binaries=tools, source=self.station["source"],
+                                             definition=self.build.definition, passed=True) for row in direct_rows(True)])
+        self.write_records(runs.EXCHANGE, exchange_records())
         self.write_records(runs.STATION, [self.station])
 
-    def test_station_coverage_and_digest(self):
+    def test_storage_coverage_and_task_digests_are_separate(self):
         report = self.verify()
+        self.assertEqual((len(report["cases"]), len(report["reset_cases"])), (20, 8))
         self.assertEqual(report["station"]["cases"], [row["case"] for row in self.station["outcomes"]])
         self.assertEqual(report["station"]["binaries"], self.station["binaries"])
-        self.assertEqual(report["sha256"]["001.log"], self.results[0]["diagnostics"]["artifact"]["sha256"])
+        self.assertEqual(report["exchange"]["phases"], [r["capture_phase"] for r in exchange_records()
+                                                       if "capture_phase" in r])
+        self.assertEqual(report["exchange"]["reclaimed_objects"], {"capture_collection": 1, "lifecycle_collection": 3})
+        self.assertEqual(report["exchange"]["allocator_peak_bytes"], 32 * 1024 * 1024)
+        for result in self.results:
+            self.assertEqual(report["sha256"][result["log"]], result["diagnostics"]["artifact"]["sha256"])
 
     def test_station_rejects_partial_success_and_conflicting_summaries(self):
         row = self.station
@@ -515,7 +538,55 @@ class StorageRuns(LaneCapture):
         self.fail_last_task()
         report = self.verify()
         self.assertEqual(report["failed_task"], runs.STATION)
+        self.assertIn("exchange", report)
+        self.assertEqual(len(report["cases"]), 20)
         self.assertNotIn("station", report)
+
+    def test_failed_exchange_and_unreached_station_cannot_supply_coverage(self):
+        self.results.pop()
+        self.meta["result_count"] = 2
+        self.fail_last_task()
+        report = self.verify()
+        self.assertEqual(report["failed_task"], runs.EXCHANGE)
+        self.assertEqual(len(report["cases"]), 20)
+        self.assertNotIn("exchange", report)
+        self.assertNotIn("station", report)
+
+    def test_reject_truncated_task_logs_with_valid_hashes(self):
+        for result in self.results[1:]:
+            with self.subTest(task=result["task"]):
+                result["diagnostics"]["omitted_bytes"] = 1
+                with self.assertRaisesRegex(ValueError, "incomplete .* log"):
+                    self.verify()
+                result["diagnostics"]["omitted_bytes"] = 0
+
+    def test_exchange_requires_exact_phase_and_collection_order(self):
+        rows = exchange_records()
+        for records in (rows[3:7], rows[:-1], rows + rows[-1:], rows[:4] + rows[5:],
+                        rows[:5] + [rows[1]] + rows[6:], rows[:7] + [rows[8], rows[7]] + rows[9:],
+                        rows[:3] + [dict(rows[3], **rows[5])] + rows[4:]):
+            self.write_records(runs.EXCHANGE, records)
+            with self.assertRaisesRegex(ValueError, "Exchange"):
+                self.verify()
+
+    def test_exchange_rejects_unfinished_collection_and_invalid_memory(self):
+        rows = exchange_records()
+        lifecycle = rows[5]["lifecycle_collection"]
+        for row, field, value in [
+            (rows[1]["capture_collection"], "reclaimed_objects", 0),
+            (lifecycle, "aborted", True), (lifecycle, "aborted", 0),
+            (lifecycle, "phase", "mark"), (lifecycle, "reclaimed_objects", 2),
+            (rows[3], "allocator_live_bytes", 1), (rows[3], "allocator_live_bytes", False),
+            (rows[7], "allocator_peak_bytes", True), (rows[7], "allocator_peak_bytes", 0),
+            (rows[-1], "allocator_peak_bytes", 32 * 1024 * 1024 + 1),
+        ]:
+            with self.subTest(field=field, value=value):
+                original = row[field]
+                row[field] = value
+                self.write_records(runs.EXCHANGE, rows)
+                with self.assertRaisesRegex(ValueError, "Exchange"):
+                    self.verify()
+                row[field] = original
 
 
 if __name__ == "__main__":

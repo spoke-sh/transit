@@ -30,6 +30,7 @@ BUILDS = {build.revision: build for build in (ORIGINAL, MERGED)}
 DIRECT = "test::direct-table-service"
 SQL = "test::sql-sessions"
 STATION = "test::station-transaction"
+EXCHANGE = "test::exchange-storage"
 TASKS = {"storage-query": DIRECT, "interfaces-sql": SQL}
 
 
@@ -123,12 +124,14 @@ def inspect_lane(root, lane, inventory, lock, build=ORIGINAL):
         if row["exit_code"] != 0:
             report.update(failed_task=task, exit_code=row["exit_code"])
             files.append(path)
-        elif task == TASKS[lane] or (build == MERGED and task == STATION):
+        elif task == TASKS[lane] or (build == MERGED and task in (STATION, EXCHANGE)):
             require(type(log["omitted_bytes"]) is int and log["omitted_bytes"] == 0 and
                     log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
                     f"incomplete {task} log")
             if task == STATION:
                 report["station"] = check_station(path, lock, build)
+            elif task == EXCHANGE:
+                report["exchange"] = check_exchange(path)
             else:
                 report.update(check_cases(path, task, lock, build))
             files.append(path)
@@ -367,6 +370,48 @@ def check_station(path, lock, build):
                 item["replacement_principal"] == STATION_SERVICES.get(case, 1000 + index),
                 f"incorrect Station recovery for {case}")
     return {"cases": cases, "binaries": tools}
+
+
+# These are the structured completions emitted by the pinned Exchange driver.
+# A start banner or a collection from a different installation cannot stand in
+# for a completion at its place in the schedule.
+EXCHANGE_COLLECTIONS = {"capture_collection": 1, "lifecycle_collection": 3}
+EXCHANGE_STEPS = (
+    "retention-prepare", "capture_collection", "retention-recover",
+    "lifecycle-gc-setup", "lifecycle-await-expiry", "lifecycle_collection", "lifecycle-verify-gc",
+    "lifecycle-setup", "conflicts", "growth", "growth-read", "access-prepare",
+    "access-first-metadata", "access-first-stream", "access-terminal-metadata", "access-terminal-stream",
+    "access-empty-metadata", "access-empty-stream", "tamper-corrupt", "tamper-missing",
+    "tamper-substitute", "tamper-reorder", "tamper-prefix", "tamper-allocation",
+)
+
+
+def check_exchange(path):
+    keys = {"capture_phase", *EXCHANGE_COLLECTIONS}
+    records = (row for row in log_records(path) if keys.intersection(row))
+    phases = []
+    collections = {}
+    peak = 0
+    for step in EXCHANGE_STEPS:
+        row = next(records, None)
+        key = step if step in EXCHANGE_COLLECTIONS else "capture_phase"
+        require(row is not None and keys.intersection(row) == {key}, f"expected Exchange step {step}")
+        if key == "capture_phase":
+            require(row[key] == step, f"expected Exchange phase {step}")
+            size = row["allocator_peak_bytes"]
+            live = row["allocator_live_bytes"]
+            require(type(size) is int and 0 < size <= 32 * 1024 * 1024 and type(live) is int and live == 0,
+                    f"invalid Exchange memory evidence for {step}")
+            peak = max(peak, size)
+            phases.append(step)
+        else:
+            summary = row[key]
+            require(summary["phase"] == "complete" and summary["aborted"] is False and
+                    type(summary["reclaimed_objects"]) is int and
+                    summary["reclaimed_objects"] >= EXCHANGE_COLLECTIONS[key], f"incomplete Exchange {key}")
+            collections[key] = summary["reclaimed_objects"]
+    require(next(records, None) is None, "unexpected extra Exchange record")
+    return {"phases": phases, "reclaimed_objects": collections, "allocator_peak_bytes": peak}
 
 
 def check_binaries(row, task):
