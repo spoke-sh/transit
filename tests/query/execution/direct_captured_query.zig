@@ -1019,6 +1019,12 @@ fn relationalCase(init: std.process.Init, client: c.DirectTableClient, admin: an
         const original = try q.RelationalResult.open(client.allocator, resources, bundle, options, disclosure, @splat(66));
         defer original.deinit();
         const first = try initialFreshness(client, original);
+        try t.expect(first.count == 2 and vector.count == first.count);
+        for (vector.entries[0..2], first.entries[0..2], bundle.sources) |cut, entry, captured_source| {
+            try t.expectEqualDeep(captured_source.interpretation.interpretation, entry.interpretation);
+            try t.expectEqual(cut.partition, entry.captured.partition);
+            try t.expectEqual(cut.position, entry.captured.next_lsn);
+        }
         try original.close();
         try mergeSource(init, client, first.entries[0], .{ left_operation + 1, left_operation + 100 });
         break :blk first;
@@ -1154,23 +1160,27 @@ fn initialFreshness(client: c.DirectTableClient, result: *q.RelationalResult) !q
     return first;
 }
 
-fn freshnessProof(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, independent: bool, name: []const u8, result: *q.RelationalResult, first: q.RelationalFreshness) !void {
-    const merged = try result.freshness(&.{ client, client });
-    try t.expect(merged.fresh() and first.count == 2 and merged.count == 2);
-    for (first.entries[0..2], merged.entries[0..2]) |before, after| {
+fn expectPhysicalProgress(previous: q.RelationalFreshness, current: q.RelationalFreshness) !void {
+    try t.expect(current.count == 2 and current.fresh());
+    for (previous.entries[0..2], current.entries[0..2]) |before, after| {
         try t.expectEqualDeep(before.captured, after.captured);
         try t.expectEqualDeep(before.interpretation, after.interpretation);
         try t.expectEqual(before.current.?.changed_lsn, after.current.?.changed_lsn);
+        if (before.captured.partition == previous.entries[0].captured.partition) {
+            try t.expect(after.current.?.accepted.next_lsn > before.current.?.accepted.next_lsn);
+        }
     }
-    try t.expect(merged.entries[0].current.?.accepted.next_lsn > first.entries[0].current.?.accepted.next_lsn);
+}
+
+fn freshnessProof(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, independent: bool, name: []const u8, result: *q.RelationalResult, first: q.RelationalFreshness) !void {
+    const merged = try result.freshness(&.{ client, client });
+    try expectPhysicalProgress(first, merged);
     const operation: u64 = if (independent) 1800 else 1700;
     const mutations = @import("fixture_direct_maintained_query");
     // Accepted no-ops advance the log but not the source's logical-change mark.
     try mutations.mutation(init, client, name, operation, 999, false);
     const noop = try result.freshness(&.{ client, client });
-    try t.expect(noop.fresh());
-    try t.expect(noop.entries[0].current.?.accepted.next_lsn > merged.entries[0].current.?.accepted.next_lsn);
-    try t.expectEqual(first.entries[0].current.?.changed_lsn, noop.entries[0].current.?.changed_lsn);
+    try expectPhysicalProgress(merged, noop);
     try mutations.mutation(init, client, name, operation + 1, 1, false);
     const changed = try result.freshness(&.{ client, client });
     try t.expect(!changed.fresh());
