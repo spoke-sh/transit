@@ -2133,7 +2133,7 @@ remains attributable to that test merge.
   zero history floor and final `next_segment = 4`. Make the verifier reject a
   resurrected handle, a missing copy, staged bytes substituted for accepted
   locations and a second merge, even with correct current values.
-- [ ] Run `server-direct-tables`, `server-direct-faults`, `server-direct-collection`
+- [x] Run `server-direct-tables`, `server-direct-faults`, `server-direct-collection`
   and `direct-table-maintenance` with `just test`. Require `QueryExpired` only
   for the released handle. Check the surviving pin's original segment bytes
   and the merged rows with the [independent verifier](../../tests/interfaces/installation/server_direct_projection.py).
@@ -2412,6 +2412,8 @@ change no operation, stored field, wire format, signing input, generated
 binding or installed setting. P0.5 retains the shared definition. The
 [acceptance matrices](#acceptance-and-measurement-matrix) map the required
 checks to their owners. The failed local comparison keeps P0 and P4.2 open.
+The [clean checkout results](../history/qualification/storage.md#clean-checkout-results-for-the-compaction-tests)
+record the remaining gap in local storage qualification.
 
 ### Interrupted collection and Table flush
 

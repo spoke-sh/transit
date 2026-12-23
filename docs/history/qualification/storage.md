@@ -175,6 +175,36 @@ disk admission. They leave the two failed controls intact.
   device flushes. PSS does not measure heap allocation. Neither run
   establishes a matched performance improvement.
 
+### Clean checkout results for the compaction tests
+
+The [committed test candidate](https://github.com/spoke-sh/transit/tree/f5991f8cb4586dabefa2843cf2d387d5fccb7364)
+used `just ci clean --lane NAME` with a private work root on physical disk.
+The [runner](../../../tests/runner/ci_clean.py) retained completion records
+under `.cache/ci/clean/f5991f8cb458-transit-ci-*/`. Failed attempts have
+their own logs and installations. A session interruption stopped the first
+`core` and `storage-query` runs. Fresh checkouts passed all 30 `core`
+tasks and all five `interfaces-relational` tasks.
+
+In `installation-ui` a host library path paired PostgreSQL 18.6's `psql`
+with 16.15's `libpq`. Clearing the inherited path restored the pinned
+library and `server-logging` passed. A fresh run passed the new release case
+but the separate collection case recorded one 2,002 ms scan timeout against
+a 2,000 ms deadline. Both owners reached the wait phase. The next run
+passed collection but Board's `managed-verify` reached its 900-second limit.
+The final run passed all 24 tasks, including both cases. Its signed release
+again preceded the merge at 21 and 22. Collection completed 3,309 marking
+and 2,875 sweep steps with no scheduler failures and retained the original
+cuts at 4, 22 and 44.
+
+Two further `storage-query` attempts passed the direct Table tests and
+transactional queries. One passed Exchange, then Station's `timers_pool`
+timed out at 180 seconds after 19 successful tasks. The same binaries passed
+that case alone in 126 seconds on a new installation. The other attempt
+passed 16 tasks before Exchange growth reached 3,600 seconds. The caller
+reported 256 request chunks and no final saved descriptor. The response
+and terminal outcome remain unverified. No uncertain operation was replayed
+as a fresh write. Neither attempt qualifies the full lane.
+
 ## Interrupted local collection and fixed-cut Table flush — 2026-12-21
 
 After an owner dies, which files can a collector still remove and which
