@@ -162,14 +162,18 @@ source or contract definition.
 | [Merged settings build](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696) | 20 plus 8 empty reset interruptions | 2 plus 1 reset summary |
 
 Run the full `storage-query` and `interfaces-sql` lanes sequentially on
-the same clean revision. For each successful `just ci clean --lane` run,
-keep the entire directory under
+the same clean revision. Leave `TRANSIT_STATION_TRANSACTION_CASES` and
+`TRANSIT_STATION_TRANSACTION_BASELINE` unset. Use an idle physical disk.
+The [launcher](../runner/README.md#concurrent-local-disk-proofs) admits
+the Station and Exchange drivers in shared mode.
+
+For each successful `just ci clean --lane` run, keep the entire directory under
 `.cache/ci/clean/` containing `preparation.json`, `preparation/` and `runs/`.
 Pass the two directories in storage and SQL order from the repository root.
 For a failed task, supply the retained work directory containing
 `preparation.json` and `src/.cache/ci/`. The report names the first failed
-task and checks the records of an earlier successful Table task if present.
-This diagnostic always exits nonzero.
+task and checks any earlier completed schedules. This diagnostic always
+exits nonzero. Keep each attempt separate even when a focused repeat passes.
 
 For the merged build, use this command. Omit the `--revision` line only
 when reviewing the original pair of captures.
@@ -192,6 +196,20 @@ counted once and covers both sides of the reset. Compare its three
 checkpoint positions and reset position in `retention`. The SQL
 `reset_binaries` identify all seven roles. The node and gateway must match
 both SQL decision runs within that task.
+
+On the merged build, two more entries under `lanes.storage-query` show
+which installed checks completed. Each requires a successful task and its
+own untruncated log, identified in `sha256`. They add no Table records.
+
+| Entry | What to inspect |
+| --- | --- |
+| `station` | All 22 [Station cases](../runtime/README.md#private-transactional-station) in order, with the authority, caller and server identities. The verifier checks the recorded interruptions, owner restarts, replacement principals and unchanged bindings. A successful subset still fails verification. |
+| `exchange` | All 22 [Exchange phase completions](exchange_capture.py) in order, the largest reported allocator peak and the reclaimed object counts for both collections. Each phase must finish with zero live bytes and a positive peak of at most 32 MiB. The retention and lifecycle collections must complete without abort and reclaim at least one and three objects respectively. |
+
+Exchange phase records carry no per-phase source or binary identities.
+Review them within the verified task and lane. The installed driver owns
+the lost-reply assertions and the physical checks for expired and held
+segments.
 
 Keep the original artifacts with the report. The verifier checks consistency
 within saved evidence. It cannot authenticate the archive, remeasure binaries,
