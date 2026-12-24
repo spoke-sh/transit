@@ -2,9 +2,12 @@
 //! deadline can stop before or after it; interrupting its WAL publication would
 //! unnecessarily force replacement of the shared foreground storage owner.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const storage = @import("transit_storage");
 
 pub fn append(comptime record_bytes: usize, io: std.Io, queue: *storage.LocalWal.LocalWal, position: u64, payloads: []const []const u8) !void {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.inventory);
+    defer if (ReadWork != void) previous_work.restore();
     if (payloads.len == 0 or payloads.len > storage.TransitObjectStore.max_put_batch) return error.InvalidAllocationHistory;
     for (payloads) |payload| if (payload.len != record_bytes) return error.InvalidAllocationHistory;
     try io.checkCancel();

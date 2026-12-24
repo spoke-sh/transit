@@ -831,7 +831,7 @@ console-latency *args:
     fault=false
     for arg in "$@"; do
         case "$arg" in
-            --resident-pages|--resident-pages=*|--local-trace) fault=true ;;
+            --resident-pages|--resident-pages=*|--local-trace|--read-work) fault=true ;;
             --remote-sql) has_remote=true ;;
             --instrument) has_instrument=true ;;
         esac

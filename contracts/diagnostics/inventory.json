@@ -1250,6 +1250,7 @@
         "server/Process.zig",
         "server/Server.zig",
         "std",
+        "transit_node_role",
         "transit_test_protocol"
       ]
     },
@@ -2723,6 +2724,7 @@
         "catch": 0
       },
       "imports": [
+        "root",
         "std",
         "transit_storage"
       ]
@@ -2785,6 +2787,7 @@
         "NativeObjects.zig",
         "ObjectTier.zig",
         "Store.zig",
+        "root",
         "std",
         "transit_core",
         "transit_fuze",
@@ -13244,6 +13247,7 @@
         "WorkerHandoff.zig",
         "bootstrap.zig",
         "delivery.zig",
+        "root",
         "std",
         "transit_memory",
         "transit_observability",
@@ -37573,6 +37577,7 @@
       },
       "imports": [
         "Placement.zig",
+        "root",
         "root.zig",
         "std",
         "transit_sql_client",
@@ -37632,6 +37637,7 @@
       },
       "imports": [
         "builtin",
+        "root",
         "std",
         "transit_http_server",
         "transit_memory",
@@ -37787,6 +37793,7 @@
         "Shutdown.zig",
         "WireSessionDriver.zig",
         "builtin",
+        "root",
         "std",
         "transit_http_server",
         "transit_io",
@@ -40445,6 +40452,7 @@
         "catch": 2
       },
       "imports": [
+        "root",
         "root.zig",
         "std"
       ]
@@ -47244,6 +47252,7 @@
         "FilePublication.zig",
         "SyncBatch.zig",
         "TransitObjectStore.zig",
+        "root",
         "std",
         "transit_protocol"
       ]
@@ -47310,6 +47319,7 @@
       },
       "imports": [
         "TransitLog.zig",
+        "root",
         "std",
         "transit_protocol"
       ]
@@ -50048,9 +50058,10 @@
       "open_error_set_uses": 1,
       "propagation": {
         "try": 0,
-        "catch": 2
+        "catch": 3
       },
       "imports": [
+        "root",
         "std"
       ]
     },

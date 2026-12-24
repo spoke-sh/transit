@@ -1,6 +1,7 @@
 //! Exclusive local owner shared by bounded request lanes. No physical collection
 //! is inferred from an unpublished root or from quota pressure.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const core = @import("transit_core");
 const storage = @import("transit_storage");
 const Allocations = @import("NativeAllocations.zig");
@@ -197,6 +198,8 @@ pub fn put(self: *Self, key: []const u8, bytes: []const u8, control: bool) !void
 }
 
 pub fn putTracked(self: *Self, key: []const u8, bytes: []const u8, control: bool, source: bool) !void {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.inventory);
+    defer if (ReadWork != void) previous_work.restore();
     try dataKey(key);
     if (bytes.len > storage.TransitObjectStore.max_object_bytes) return error.ObjectTooLarge;
     var digest: [32]u8 = undefined;
@@ -211,6 +214,8 @@ pub fn putTracked(self: *Self, key: []const u8, bytes: []const u8, control: bool
 }
 
 pub fn putBatch(self: *Self, batch: []const storage.TransitObjectStore.ImmutablePut, output: []storage.TransitObjectStore.ObjectMeta, control: bool, source: bool) !void {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.inventory);
+    defer if (ReadWork != void) previous_work.restore();
     const Objects = storage.TransitObjectStore;
     try Objects.validateBatch(batch, output);
     for (batch) |item| try dataKey(item.key);
@@ -357,6 +362,8 @@ pub fn putNative(self: *Self, epoch: u64, kind: @FieldType(Allocations.Allocatio
 }
 
 pub fn putNativeTracked(self: *Self, epoch: u64, kind: @FieldType(Allocations.Allocation, "kind"), address: [32]u8, bytes: []const u8, control: bool, source: bool) !void {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.inventory);
+    defer if (ReadWork != void) previous_work.restore();
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
     const allocation: Allocations.Allocation = .{ .epoch = epoch, .kind = kind, .address = address, .meta = .{ .size = bytes.len, .sha256 = digest } };
@@ -372,6 +379,8 @@ pub fn putNativeTracked(self: *Self, epoch: u64, kind: @FieldType(Allocations.Al
 pub const NativePut = struct { kind: @FieldType(Allocations.Allocation, "kind") = .page, address: [32]u8, bytes: []const u8 };
 
 pub fn putNativeBatch(self: *Self, epoch: u64, batch: []const NativePut, control: bool, source: bool) !void {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.inventory);
+    defer if (ReadWork != void) previous_work.restore();
     const Objects = storage.TransitObjectStore;
     if (batch.len == 0 or batch.len > Objects.max_put_batch) return error.InvalidObjectBatch;
     var keys: [Objects.max_put_batch][96]u8 = undefined;

@@ -1,4 +1,5 @@
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const g = @import("transit_sql_service");
 const pg = @import("transit_postgres");
 const mysql = @import("transit_mysql");
@@ -465,6 +466,8 @@ fn writeDeadline(io: std.Io, active: std.Io.Timeout, milliseconds: u32) !std.Io.
     return until;
 }
 fn runAccount(runtime: *g.DatabaseRuntime, diagnostics: *telemetry.Runtime) void {
+    const previous_work = if (ReadWork != void) ReadWork.background();
+    defer if (ReadWork != void) previous_work.restore();
     var interval_ms: u32 = 2;
     var cleanup_failure: u16 = 0;
     var direct_failure: u16 = 0;
@@ -663,6 +666,8 @@ fn serve(init: std.process.Init, diagnostics: *telemetry.Runtime, config: *const
 }
 
 fn expireSessions(registry: *g.Registry, io: std.Io) !void {
+    const previous_work = if (ReadWork != void) ReadWork.background();
+    defer if (ReadWork != void) previous_work.restore();
     _ = io;
     while (true) {
         registry.sweep();
@@ -671,6 +676,8 @@ fn expireSessions(registry: *g.Registry, io: std.Io) !void {
 }
 
 fn recoverSessions(registry: *g.Registry, io: std.Io, diagnostics: *telemetry.Runtime) !void {
+    const previous_work = if (ReadWork != void) ReadWork.background();
+    defer if (ReadWork != void) previous_work.restore();
     var previous: ?anyerror = null;
     var interval_ms: u32 = 2;
     while (true) {

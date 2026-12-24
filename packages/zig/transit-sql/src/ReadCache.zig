@@ -1,6 +1,7 @@
 //! Bounded hot Table snapshot cache with database-owned recovery slots. A warm
 //! SELECT borrows a pin without writing a local file or a new durable operation.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const g = @import("root.zig");
 const c = g.catalog;
 const p = c.protocol;
@@ -96,6 +97,7 @@ fn key(self: *Self, client: c.DirectTableClient, index: usize) !c.DirectClientTo
     return .{ .definition = p.Growth.current_definition, .connection = client.connection, .account = g.AccountIdentity.internal(self.gateway.account, "read-cache", &route), .token = token };
 }
 noinline fn open(self: *Self, client: c.DirectTableClient, index: usize) !?c.DirectClientToken.Progress {
+    if (ReadWork != void) ReadWork.count("slot_inspect");
     return c.DirectClientToken.inspect(client, try self.key(client, index));
 }
 noinline fn bindInitial(self: *Self, client: c.DirectTableClient, index: usize, value: Record) !c.DirectClientToken.Progress {
@@ -200,6 +202,7 @@ pub fn acquireCurrentWithMetadata(self: *Self, client: c.DirectTableClient, tabl
     for (&self.entries) |*slot| if (slot.*) |*entry| {
         if (entry.record.stream == null and std.meta.eql(entry.record.table, table) and entry.record.changed_lsn == metadata.changed_lsn) {
             entry.users = try std.math.add(u32, entry.users, 1);
+            if (ReadWork != void) ReadWork.acquired(entry.record, "borrow");
             return entry.record;
         }
     };
@@ -275,6 +278,13 @@ noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: 
     else
         try self.bindInitial(client, index, record);
     record.handle = try pinCurrentSnapshot(client, table, record);
+    if (ReadWork != void) {
+        if (cached != null) {
+            ReadWork.acquired(record, "replace");
+        } else if (previous_record != null) {
+            ReadWork.acquired(record, "cleanup");
+        } else ReadWork.acquired(record, "first");
+    }
     self.entries[index] = .{ .record = record, .state = next_state, .users = 1 };
     return record;
 }
@@ -392,6 +402,7 @@ pub fn close(self: *Self, client: c.DirectTableClient, record: Record) !void {
         if (entry.record.operation != record.operation) continue;
         if (!std.meta.eql(entry.record, record) or entry.users == 0) return error.InvalidSqlReadRecovery;
         entry.users -= 1;
+        if (ReadWork != void) ReadWork.closed(client, record);
         if (entry.record.stream != null and entry.users == 0) {
             var closing = entry.*;
             slot.* = null;

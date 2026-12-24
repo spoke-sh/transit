@@ -1456,6 +1456,13 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     direct_fault_test.addFileArg(b.path("tests/runner/launch.py"));
     direct_fault_test.addFileArg(b.path("tests/interfaces/installation/server_direct_faults.py"));
     for ([_]*std.Build.Step.Compile{ fault_server, fault_server, fault_server, fault_server, fault_server }) |artifact| direct_fault_test.addArtifactArg(artifact);
+    const read_work_test = b.addExecutable(.{ .name = "transit-read-work-test", .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/interfaces/installation/read_work_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "transit_storage", .module = storage.module("transit_storage") }},
+    }) });
+    direct_fault_test.step.dependOn(&b.addRunArtifact(read_work_test).step);
     direct_fault_test.has_side_effects = true;
     direct_fault_test.stdio = .inherit;
     b.step("test-server-direct-faults", "Prove installed direct Table recovery and control during data-owner failures").dependOn(&direct_fault_test.step);

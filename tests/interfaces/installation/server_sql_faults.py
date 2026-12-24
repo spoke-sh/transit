@@ -44,8 +44,15 @@ def run(cli, node, host, board, gateway):
         recovered = json.loads(path.read_text())
         assert recovered['identity'] == frozen['identity'] and recovered['principals'] == frozen['principals']
         assert set(recovered['principals']) == {'table'}
-        publish_evidence(fixture.boundary.directory / 'drop-activation.json', dict(principal=recovered['principals']['table']))
         apply(fixture, fixture.installation / 'sql/accounts/owner/bind-credential.json', 'binding')
+        # First activation binds the token. Only a later generation updates
+        # its progress, which is the accepted reply the fault host withholds.
+        wait_status(fixture, lambda s: s['service']['state'] == 'accepting' and account(s, 'owner')['initialized'])
+        fixture.stop()
+        first = json.loads(path.read_text())
+        assert first['initialized'] and first['generation'] > recovered['generation']
+        publish_evidence(fixture.boundary.directory / 'drop-activation.json', dict(principal=recovered['principals']['table']))
+        fixture.start()
         wait_file(fixture.boundary.directory / 'dropped-activation.json', timeout=120)
         accepted = json.loads((fixture.boundary.directory / 'dropped-activation.json').read_text())
         receipt = accepted['state']
@@ -53,6 +60,7 @@ def run(cli, node, host, board, gateway):
         assert receipt['revision']['partition'] == receipt['receipt']['position']['partition']
         assert receipt['revision']['next_lsn'] > receipt['receipt']['position']['next_lsn']
         frozen_init = json.loads(path.read_text())
+        assert frozen_init['generation'] > first['generation']
         kill()
         (fixture.boundary.directory / 'release-activation').touch()
         fixture.start(); fixture.ready(timeout=300)

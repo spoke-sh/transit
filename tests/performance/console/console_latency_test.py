@@ -17,6 +17,118 @@ from performance.mutations.mutation_latency import distribution
 from performance.console.startup import timings as startup_timings, run as startup_run
 
 
+class ReadWork(unittest.TestCase):
+    def rows(self):
+        from performance.console import read_work as work
+        cut = 0
+        for index, (cycle, case) in enumerate(work.EXPECTED, 1):
+            ticket = f'{index:032x}'
+            row = dict.fromkeys(work.FIELDS, 0)
+            empty = dict.fromkeys(work.IO, 0)
+            ops = {key: dict(dict.fromkeys(work.TIMING, 0), io=empty.copy()) for key in work.OPERATIONS}
+            row.update(ordinal=index, activation=7, session=8, ticket=ticket,
+                       requests=1, finished=1, execute=1, authorization=1,
+                       background=dict(empty, file_sync=1, file_ok=1), unassigned=empty.copy(),
+                       owners={key: empty.copy() for key in work.OWNERS}, operations=ops)
+            ops['other']['calls'] = 1
+            if case.startswith('select_'):
+                if case in ('select_cold', 'select_after_write', 'select_after_update', 'select_after_delete'):
+                    cut += 1
+                    row['first' if cut == 1 else 'replace'] = 1
+                    for key in ('pin', 'stage', 'bind' if cut == 1 else 'update'):
+                        ops[key]['calls'] = 1
+                    ops['release']['calls'] = int(cut > 1)
+                    for owner in ('table', 'catalog', 'inventory', 'objects'):
+                        for field in ('writes', 'logical', 'written_bytes', 'payload_bytes',
+                                      'file_sync', 'file_ok', 'dir_sync', 'dir_ok'):
+                            row['owners'][owner][field] = 1
+                            ops['pin']['io'][field] += 1
+                else:
+                    row['borrow'] = 1
+                ops['scan']['calls'] = 1
+                ops['inspect']['calls'] = int(cut == 1 and case == 'select_cold')
+                row.update(cut=cut, changed_lsn=cut, closed=1, close_result=1,
+                           slot_inspect=int(case == 'select_cold'))
+            row['children'] = row['joined'] = sum(x['calls'] for x in ops.values())
+            yield [cycle, case, ticket, row, 8]
+
+    def verify(self, rows, binary='a'):
+        from performance.console.read_work import Verifier
+        verifier = Verifier({'node': 'a'})
+        for args in rows:
+            verifier.accept(*args)
+        verifier.complete({'node': binary})
+
+    def test_attribution_requires_exact_join_and_completion(self):
+        rows = list(self.rows())
+        self.assertEqual(len(rows), 159)
+        self.verify(rows)
+        for bad in (rows[:-1], rows[:1] + rows, [rows[1], rows[0], *rows[2:]], rows + rows[:1]):
+            with self.assertRaises(ValueError):
+                self.verify(bad)
+        with self.assertRaises(ValueError):
+            self.verify(rows, binary='b')
+        for key in ('activation', 'session', 'ticket', 'ordinal', 'lost', 'children',
+                    'finished', 'execute', 'closed', 'cut', 'changed_lsn', 'confirmed', 'slot_inspect', 'close_result'):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bad = copy.deepcopy(rows[:2])
+                bad[1][3][key] = 0 if bad[1][3][key] else 1
+                self.verify(bad + rows[2:])
+
+    def test_lost_observation_or_interrupted_oracle_cannot_complete(self):
+        from performance.console.read_work import Driver
+        with tempfile.TemporaryDirectory() as root:
+            for index, failure in enumerate(('lost', 'prefix', 'private', 'overflow', 'refusal')):
+                with self.subTest(failure=failure), redirect_stdout(io.StringIO()) as output:
+                    driver = Driver(Path(root) / str(index), {'cli': __file__}, False)
+                    driver.begin(0, 'select_cold')
+                    row = next(self.rows())[3]
+                    row['ticket'] = driver.marker.read_text()
+                    if failure == 'lost':
+                        probe = Mock()
+                        probe.snapshot.side_effect = EOFError('private')
+                        driver.interrupt(probe)
+                    else:
+                        driver.stop()
+                        if failure == 'refusal':
+                            row['operations']['pin']['failures'] = 1
+                            row['finished'] = 0
+                        if failure == 'private':
+                            row['sql'] = 'private'
+                        driver.result.write_text('x' * 16385 if failure == 'overflow' else json.dumps(row))
+                        if failure == 'prefix':
+                            driver.collect({'local:table': 8})
+                            self.assertEqual(output.getvalue(), '')
+                        else:
+                            with self.assertRaises(ValueError):
+                                driver.collect({'local:table': 8})
+                        driver.interrupt(Mock())
+                    diagnostic = json.loads(output.getvalue())
+                    self.assertEqual(diagnostic['outcome'], 'interrupted')
+                    if failure == 'refusal':
+                        self.assertEqual(diagnostic['operations']['pin']['failures'], 1)
+                    elif failure != 'prefix':
+                        self.assertEqual(diagnostic['lost'], 1)
+                    self.assertNotIn('private', output.getvalue())
+
+    def test_silent_storage_probe_cannot_prove_an_acquisition(self):
+        rows = list(self.rows())
+        cold, warm = rows[0][3], rows[1][3]
+        cold['owners'] = warm['owners']
+        cold['operations']['pin']['io'] = warm['operations']['pin']['io']
+        with self.assertRaisesRegex(ValueError, 'Missing storage work'):
+            self.verify(rows)
+
+    def test_correct_process_sum_does_not_prove_foreground_work(self):
+        rows = list(self.rows())
+        warm = rows[1][3]
+        for key in ('file_sync', 'file_ok'):
+            warm['background'][key] = 0
+            warm['operations']['other']['io'][key] = warm['owners']['table'][key] = 1
+        with self.assertRaisesRegex(ValueError, 'Warm read'):
+            self.verify(rows)
+
+
 class StartupTimings(unittest.TestCase):
     def test_failed_launch_is_reported_without_private_exception_text(self):
         fixture = type('Fixture', (), {'no_ui': True})()

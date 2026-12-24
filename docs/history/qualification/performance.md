@@ -9,6 +9,139 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Storage work per verified Table read — 2026-12-23
+
+All nine SELECTs immediately after an INSERT, UPDATE or DELETE replaced
+an idle snapshot and caused 48–57 syncs each. The 23 SELECTs that borrowed
+a current snapshot caused none. These figures count requests at the local
+filesystem boundary. They cannot establish media cost or a latency improvement.
+
+### Installed attribution
+
+The [fixture and driver](https://github.com/spoke-sh/transit/tree/7f79b54a242750101e15472113eef7497c02f6b8)
+ran the [three-cycle schedule](../../../tests/performance/README.md#attributing-storage-work-to-a-table-read)
+on physical NVMe ext4 under Linux x86-64. The machine had 48 logical CPUs
+and 121 GiB of memory. Each fresh installation used four CPUs, default pages,
+synchronous durability, a 10 ms query worker interval, one persistent local
+console, one mutation per case and two warm reads. OS caches remained intact.
+The pinned shells supplied Zig `0.17.0-dev.2267+48abf1a34` and Python 3.13.15.
+The ReleaseSafe diagnostic build took 654 seconds. Disk admission took
+2,305 seconds for counting and 167 seconds for confirmation, outside
+statement timing. The host was shared throughout.
+
+Each installation verified all 159 statements. For `items`, the driver
+checked empty completion, the row (1, 10) after INSERT, (1, 100) after
+UPDATE, unchanged and absent updates, empty completion after DELETE and
+the absent delete. JSON readback and the original matched/changed counts
+agreed. All 33 Table reads finished in execute and closed their results
+without another fetch. The second installation additionally checked
+all 33 cuts against the original owner's signed pin status and snapshot.
+Those extra calls are excluded from the following measurements.
+
+| SELECT case | Foreground syncs in cycle order | Bytes written in cycle order |
+| --- | --- | --- |
+| First empty read | 48 | 30,719 |
+| After INSERT | 48, 51, 51 | 34,135, 36,578, 37,315 |
+| After UPDATE | 48, 51, 57 | 34,115, 36,777, 41,345 |
+| After DELETE | 48, 51, 57 | 30,616, 33,126, 37,326 |
+| All 23 unchanged borrows | 0 each | 0 each |
+
+The first read inspected the cache slot, staged its record, bound a token
+and acquired a pin. Each replacement made one release, stage, progress
+update and acquisition. Repeated reads retained the same handle and
+`changed_lsn`, including across no-op mutations. Authorization observations
+and scans still ran. The [test fixture](../../../tests/interfaces/installation/ReadWork.zig)
+assigned work by request scope across both the response task and file
+barriers. The independent placement counts bounded the dispatch totals.
+There were no unassigned writes, failed local dispatches or missing children.
+Background work across the 159 statements included 210 file syncs and
+95 directory syncs. None of those syncs fell inside the nine replacement
+statements.
+
+| Owner during replacement | File syncs per read | Directory syncs per read | All nine reads |
+| --- | --- | --- | --- |
+| Allocation journal and markers | 13–16 | 8 | 199 |
+| Immutable objects and descriptors | 10–16 | 8 | 182 |
+| Table WAL | 4 | 2 | 54 |
+| Catalog WAL | 2 | 1 | 27 |
+
+The same 462 syncs grouped by request comprised 9 per stage, 12–15 per
+progress update, 12–15 per release and 15–21 per acquisition. The median
+owner intervals were 45.8, 70.7, 62.3 and 68.2 ms respectively. Each
+median admission and response delivery interval was below 7 microseconds.
+The intervals include instrumentation and waiting. They do not partition
+device latency. Each replacement submitted 23,133–30,286 logical bytes
+and wrote 30,616–41,345 bytes through 29–38 write requests. Heap allocation
+counts and device traffic were unavailable.
+
+The first attempt at [the response boundary](https://github.com/spoke-sh/transit/tree/3393bf365a510cc20457918dd7e4677a8889841d)
+correctly rejected the first empty SELECT. It observed cache acquisition
+but all 48 syncs were unassigned. Propagating the scope into the
+[client response task](../../../packages/zig/transit-client/src/root.zig)
+closed that gap. The final verifier also requires explicit slot inspections,
+joined work and storage observations for every acquisition.
+
+### Decision for the next experiment
+
+Allocation tracking and object publication accounted for 381 of 462 syncs.
+Test whether the recovery record and progress update can share a bounded
+publication batch. No individual barrier has been shown redundant.
+[Staging](../../../packages/zig/transit-sql/src/ReadCache.zig) currently
+persists the original owner before pin acquisition. A candidate must preserve
+that ordering, the revision check, current authorization, creator fencing,
+retention and recovery after a lost release, update or pin reply. Kill the
+owner at each boundary and verify the original handle or its recorded
+closure before comparing costs. Keep the current sync order until those
+proofs and the [matched controls](../../roadmap/03-live-storage-and-sql-cutover.md#repeat-the-installed-control)
+are available.
+
+### Ordinary controls and provenance
+
+The [unchanged merge](https://github.com/spoke-sh/transit/tree/5a8683af868c131c3e0cb71cc58fe8ba8cf1365d)
+passed `server-direct-tables`, `server-direct-faults` and
+`direct-table-maintenance` before the paired controls. Both mutation runs
+completed 21 mutations
+and 15 reads with no unknown outcomes. Median unchanged UPDATE times
+were 212.7 and 200.6 ms. Each ordinary console run used five fresh
+installations and 15 cycles per installation. Both missed the 99.6 ms
+read-after-change budget. Independent reassessment of each original set
+of transcripts reproduced its report exactly. Disk admission for mutation
+and console took 65 and 1,175 seconds in the first pair, then 194 and 70
+seconds in the second. These waits are excluded from the measures below.
+The host was not reserved. P0 and P4.2a remain open.
+
+| Ordinary measure | First run | Second run |
+| --- | --- | --- |
+| Fresh readiness (ms) | 11,908.931 | 11,910.364 |
+| Fresh first verified result (ms) | 12,314.002 | 12,239.405 |
+| Median retained readiness (ms) | 1,504.938 | 1,504.78 |
+| Median retained first result (ms) | 1,807.301 | 1,812.958 |
+| Refresh read (ms) | 293.0 | 291.0 |
+| Warm read (ms) | 18.0 | 18.0 |
+| Peak PSS (bytes) | 1,298,777,088 | 1,295,955,968 |
+| PSS growth ratio | 1.1536 | 1.1443 |
+| Missed budgets | 47 | 46 |
+
+Private records in `.cache/milestone3/read-APX1jPsK/` include `inputs`,
+the original control transcripts, independent reassessments, failed
+attempts and `build3/` reports. The ordinary and diagnostic executables
+and drivers have distinct identities.
+
+| Input or output | SHA-256 |
+| --- | --- |
+| Ordinary mutation executable | `2a37127b242368573397dc62dd3528ab22634333dbfcf698c09baf80687ef4fd` |
+| Ordinary console executable | `dde3d5a604802c74464ccc8d0b863c8954696e81817f3cc39ed8dbba23998832` |
+| Diagnostic executable | `83f0e98df21034e3efd654fe26608210eda55b10ba2fad999f459cef0d2dc2e1` |
+| Diagnostic console driver | `f3419554ca85843a9fbbc73050ae3db2915818b5f68039749a8cd78f45c17e7e` |
+| Attribution verifier | `2801dc4ebc6acc430c9ee638ad0a52d23f90884a1187428052426191b4efd70e` |
+| Statement driver | `659fa86ded3a67d5bc775b91e2e6b0c0b0b6b52910e9fff2afd84e82a31d06d1` |
+| Work counts | `12669e029d4a96d41b080ab95b1d9109d4d2eba6e30863649b37a9ebc0f009ff` |
+| Signed confirmation | `7c9a0c354737f665581bf6ad0bf163169129e78b11d8e777c0c8c9ad3ad3634d` |
+
+| Ordinary mutation driver | `143ebd2db7bf3a5d34a3eb8b3979ae51989c3b49017c040626146c5033a892be` |
+| Ordinary console driver | `fb1223c2eca51603cb001bc388828a8c187935b952f925f9b29d23f0cc9890ac` |
+| Console budgets | `d3fcbdc583e6e445d9c840aa7e51b91712597242aa28bc13e0b51d7fe8f3db67` |
+
 ## Batched transactional Station comparison and 12-profile Stream/Queue baseline — 2026-11-18
 
 At clean committed source `8dc5df3e1d88f527add7e02755658dacb909665b`

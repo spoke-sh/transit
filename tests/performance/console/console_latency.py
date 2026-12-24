@@ -59,10 +59,10 @@ def representation_sample(batch, historical=False):
     return result
 
 
-def override(fixture, role, fields, probe_gate=None, stderr_path=None):
+def override(fixture, role, fields, probe_gate=None, stderr_path=None, work_path=None, confirm=False):
     """Change only this owned fixture's generated child configuration."""
     fields = {key: value for key, value in fields.items() if value is not None}
-    if not fields and stderr_path is None:
+    if not fields and stderr_path is None and work_path is None:
         return
     if role == 'node':
         probe = subprocess.run(
@@ -96,6 +96,11 @@ diagnostic_path = {str(stderr_path) if stderr_path else None!r}
 if diagnostic_path:
     with open(diagnostic_path, 'ab', buffering=0) as diagnostic:
         os.dup2(diagnostic.fileno(), 2)
+work_path = {str(work_path) if work_path else None!r}
+if work_path:
+    os.environ['TRANSIT_TEST_READ_WORK'] = work_path
+    if {confirm!r}:
+        os.environ['TRANSIT_TEST_CONFIRM_CUT'] = '1'
 os.execv({invocation[0]!r}, {invocation!r} + sys.argv[1:])
 ''')
     wrapper.chmod(0o700)
@@ -213,6 +218,10 @@ def main():
     parser.add_argument('--remote-sql', action='store_true', help='historical installed gateway placement for matched controls')
     parser.add_argument('--instrument', action='store_true',
                         help='count typed local attempts, or HTTP attempts/work with --remote-sql; adds diagnostic overhead')
+    parser.add_argument('--read-work', action='store_true',
+                        help='attribute local storage work in the three-cycle instrumented statement schedule')
+    parser.add_argument('--confirm-cuts', action='store_true',
+                        help='separate read-work correctness run with extra signed snapshot checks')
     parser.add_argument('--local-trace', action='store_true',
                         help='separate debug run with bounded local-owner/client duration records')
     parser.add_argument('--owner-metrics', action=argparse.BooleanOptionalAction, default=True,
@@ -245,6 +254,12 @@ def main():
         parser.error('--warm-reads requires --statements --repeat 1')
     if args.resources and not args.statements:
         parser.error('--resources requires --statements')
+    if args.confirm_cuts and not args.read_work:
+        parser.error('--confirm-cuts requires --read-work')
+    if args.read_work and (not args.instrument or not args.statements or args.remote_sql or args.local_trace
+                           or args.resident_pages is not None or args.worker_interval_ms != 10
+                           or (args.cycles, args.repeat, args.warm_reads) != (3, 1, 2)):
+        parser.error('--read-work requires local --instrument --statements --cycles 3 --repeat 1 --warm-reads 2 --worker-interval-ms 10 with default pages and no trace')
     if args.local_trace and (not args.instrument or args.remote_sql):
         parser.error('--local-trace requires --instrument with co-hosted SQL')
     if args.statements and (args.rows or args.single or args.age_queries or args.representations or args.historical_result_profile):
@@ -278,7 +293,12 @@ def main():
             fixture.config['logging'] = dict(level='debug', format='json')
         if args.startup_restarts is not None:
             fixture.config['logging'] = dict(level='debug' if args.startup_debug else 'info', format='json')
-        override(fixture, 'node', node_fields, stderr_path=trace_path)
+        work = None
+        if args.read_work:
+            from performance.console.read_work import Driver
+            work = Driver(fixture.root / 'read-work', binaries, args.confirm_cuts)
+        override(fixture, 'node', node_fields, stderr_path=trace_path,
+                 work_path=work.directory if work else None, confirm=args.confirm_cuts)
         override(fixture, 'query_host', {'interval_ms': args.worker_interval_ms,
                                        'idle_max_interval_ms': 0 if args.worker_interval_ms is not None else None})
         if args.startup_default:
@@ -292,6 +312,9 @@ def main():
                   'interfaces/installation/server.py',
                   'performance/mutations/mutation_latency.py', 'harness/http_probe.py',
                   'harness/processes.py', 'harness/sql_placement.py')},
+              **({'read_work': True, 'confirm_cuts': args.confirm_cuts,
+                  'read_work_sha256': digest(ROOT / 'tests/performance/console/read_work.py'),
+                  'schedule_sha256': digest(ROOT / 'tests/performance/console/gate.py')} if work else {}),
               'source_revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
               'source_diff_sha256': hashlib.sha256(subprocess.check_output(['git', 'diff', '--binary', 'HEAD'], cwd=ROOT)).hexdigest(),
               'system': platform.platform(), 'machine': platform.machine(), 'logical_cpus': os.cpu_count(),
@@ -358,7 +381,7 @@ def main():
             from performance.console.statements import run
             run(fixture, args.repeat, probes,
                 resource_observer=(lambda pid: snapshot(fixture.process.pid, pid)) if args.resources else None,
-                cpu_observer=cpu, cycles=args.cycles, warm_reads=args.warm_reads)
+                cpu_observer=cpu, cycles=args.cycles, warm_reads=args.warm_reads, read_work=work)
             idle_sample('idle_after_statements')
             success = True
             return

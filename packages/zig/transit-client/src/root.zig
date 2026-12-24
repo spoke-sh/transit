@@ -1,5 +1,7 @@
 //! Native v1 protocol HTTP client. No storage or provider credentials.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
+const WorkContext = if (ReadWork != void) ReadWork.Context else void;
 pub const ResourceReader = @import("ResourceReader.zig");
 pub const BlockBatch = @import("BlockBatch.zig");
 pub const SnapshotReader = @import("SnapshotReader.zig");
@@ -213,7 +215,12 @@ pub const Client = struct {
         defer select.cancelDiscard();
         try concurrentBefore(&select, .timeout, timeout, .{ io, deadline }, deadline);
         const Task = struct {
-            fn run(client: *Client, route: []const u8, command: @TypeOf(signed), until: std.Io.Clock.Timestamp, bounds: OwnedLimits, destination: *ResponseSlot(T, owned)) anyerror!void {
+            fn run(client: *Client, route: []const u8, command: @TypeOf(signed), until: std.Io.Clock.Timestamp, bounds: OwnedLimits, destination: *ResponseSlot(T, owned), context: WorkContext) anyerror!void {
+                // The response task owns local dispatch. Its deadline sibling
+                // never performs the request or inherits its diagnostic scope.
+                const previous = if (ReadWork != void) ReadWork.enter(context);
+                defer if (ReadWork != void) previous.restore();
+                defer if (ReadWork != void) ReadWork.count("joined");
                 if (until.durationFromNow(client.http.io).raw.nanoseconds <= 0) return error.AuthorityTimeout;
                 try client.performInto(T, route, command, owned, bounds, .{ .until = until }, destination);
                 try (Deadline{ .until = until }).check(client.http.io);
@@ -222,7 +229,8 @@ pub const Client = struct {
         // async permits inline execution, which would defeat the timeout when
         // no async worker is available. Admission waits for real concurrency;
         // the transport itself is invoked at most once, with the same deadline.
-        try concurrentBefore(&select, .response, Task.run, .{ self, path, signed, deadline, limits, response }, deadline);
+        const context = if (ReadWork != void) ReadWork.capture();
+        try concurrentBefore(&select, .response, Task.run, .{ self, path, signed, deadline, limits, response, context }, deadline);
         switch (try select.await()) {
             .response => |result| try result,
             .timeout => return error.AuthorityTimeout,

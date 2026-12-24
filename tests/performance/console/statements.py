@@ -39,12 +39,14 @@ def phases(timing):
     return int(match[1]), result
 
 
-def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_observer=None, cycles=1, warm_reads=1):
+def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_observer=None, cycles=1, warm_reads=1, read_work=None):
     shell = Console(fixture, mode='table', config=config)
     samples = defaultdict(list)
     expected = []
     try:
         def call(case, sql):
+            if read_work:
+                read_work.begin(cycle, case)
             before = {name: probe.snapshot() for name, probe in probes.items()}
             starts = {name: probe.trace()['completed'] for name, probe in probes.items() if hasattr(probe, 'trace')}
             def emit_traces():
@@ -85,7 +87,11 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
                 raise
             emit_traces()
             total, measured_phases = phases(measurement['timing'])
+            if read_work:
+                read_work.stop()
             attempts = {name: dict(probe.snapshot() - before[name]) for name, probe in probes.items()}
+            if read_work:
+                read_work.collect(attempts['local'])
             for name, counts in attempts.items():
                 if name == 'local':
                     continue  # Aggregate typed attempts do not classify operations.
@@ -96,11 +102,11 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
                             'document_select_empty_warm', 'document_select_warm'):
                     assert counts.get('table:pin', 0) == 0, counts
             samples[case].append(total * 1_000_000)
-            print(json.dumps(dict(phase='statement', case=case, cycle=cycle, sql=sql, console_pid=shell.process.pid,
+            print(json.dumps(dict(phase='statement', case=case, cycle=cycle, console_pid=shell.process.pid,
                                   **measurement, timer_ms=total, phases=measured_phases,
                                   attempts=attempts, node_cpu_seconds=node_cpu_seconds,
                                   started_unix_ns=started_unix_ns, finished_unix_ns=finished_unix_ns,
-                                  stdout=value)), flush=True)
+                                  **({} if read_work else dict(sql=sql, stdout=value)))), flush=True)
             if resource_observer is not None:
                 print(json.dumps(dict(phase='client_resources', case=case, cycle=cycle,
                                       **resource_observer(shell.process.pid))), flush=True)
@@ -145,7 +151,7 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
         ):
             setup_value, setup_measurement = shell.call(setup_sql)
             assert setup_value == 'Statement completed. Matched 0; changed 0.\n', setup_value
-            print(json.dumps(dict(phase='workload_setup', sql=setup_sql, console_pid=shell.process.pid, **setup_measurement)), flush=True)
+            print(json.dumps(dict(phase='workload_setup', **({} if read_work else dict(sql=setup_sql)), console_pid=shell.process.pid, **setup_measurement)), flush=True)
 
         stream_next_offset = 0
         # Each cycle returns to the verified empty table and settled queue in the same session.
@@ -280,8 +286,14 @@ def run(fixture, repeat, probes, *, config=None, resource_observer=None, cpu_obs
                 output = call('queue_nack', f"NACK ON QUEUE tasks RECEIPT X'{nack_hex}';")
                 assert output == 'Statement completed.\n', output
                 verify_table(call('queue_claim_after_ack', "CLAIM id, value FROM tasks LIMIT 1 WITH LEASE '30s';"), [])
+        if read_work:
+            read_work.complete()
         print(json.dumps(dict(phase='statement_summary', distributions={
             case: distribution(values) for case, values in samples.items()})), flush=True)
+    except BaseException:
+        if read_work:
+            read_work.interrupt(probes['local'])
+        raise
     finally:
         shell.close()
 

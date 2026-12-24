@@ -30,6 +30,8 @@ class Launch(unittest.TestCase):
             self.assertTrue((ROOT / 'tests' / path).is_file())
             self.assertEqual(driver_mode(path, []), 'exclusive')
         self.assertIsNone(driver_mode('performance/console/gate.py', ['--from-dir=records']))
+        self.assertEqual(driver_mode('performance/console/console_latency.py', ['--read-work']), 'exclusive')
+        self.assertIsNone(driver_mode('performance/console/console_latency.py', ['--instrument']))
         self.assertIsNone(driver_mode('runner/test_layout.py', []))
         checks = json.loads((ROOT / 'tests/runner/checks.json').read_text())
         for check in checks['profiles']['fast']:

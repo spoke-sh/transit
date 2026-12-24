@@ -291,3 +291,59 @@ batch. The decoder peak excludes its borrowed input frame; the report includes
 the largest frame separately. Allocation counts can vary when the underlying
 allocator grows an arena in place. These isolated costs exclude sockets, source
 execution, authority checks and storage.
+
+### Attributing storage work to a Table read
+
+Use two fresh local installations. The first measures work. The second adds
+signed `pin_status` and `snapshot` calls after each `items` borrow closes to
+check the recorded owner, definition, logical change position and selected
+cut. Both run the same 159 statements and independently check command counts,
+rows and terminal results. Neither run qualifies a latency budget.
+
+```sh
+mkdir -p .cache/milestone3
+out="$(mktemp -d .cache/milestone3/read-XXXXXXXX)"
+rev="$(git rev-parse HEAD)"
+for mode in counts confirm; do
+  set --
+  if [ "$mode" = confirm ]; then set -- --confirm-cuts; fi
+  nix develop .#ci-experience --command just test::console-latency \
+    --binary-revision "$rev" --statements --repeat 1 --cycles 3 --warm-reads 2 \
+    --worker-interval-ms 10 --resources --instrument --read-work "$@" \
+    > "$out/$mode.jsonl" || exit 1
+done
+```
+
+Use a clean checkout. The [driver](console/read_work.py) checks the selected
+binary hashes again at completion. The launcher acquires exclusive local
+disk admission after compilation. Keep the ordinary [gate](console/gate.py)
+and mutation controls separate.
+
+The installed fault fixture reads a private ticket at the driver's existing
+placement observations. The native SQL instance and session must match
+throughout. Only requests carrying that statement ordinal and their joined
+file barriers contribute foreground work. The placement delta includes
+other callers and supplies only an upper bound on local attempts. Known
+maintenance and SQL background workers have a separate `background` total.
+Other backend work without a request scope goes to `unassigned`.
+
+Each `read_work` row reports the cycle, ordinal, case and run-local identifiers.
+The `owners` and `operations` fields are two views of the same foreground work.
+Do not add them together. For the Table cases, `catalog` and `table` track WAL
+appends, `inventory` includes allocation journal and marker publication, and
+`objects` covers immutable content and descriptors. `logical` and
+`payload_bytes` count submitted frames and objects. `writes` counts backend
+write attempts and `written_bytes` counts only bytes returned by successful
+writes, including short writes. File and directory syncs report attempts,
+successes and failures separately. These are filesystem requests. Device
+traffic, heap allocations and physical media latency are unavailable.
+Admission, owner work and typed Table response delivery use separate elapsed
+intervals. They include waits and cannot establish CPU cost.
+
+Require a successful exit and `read_work_complete`. An interrupted statement,
+missing record, changed activation, inconsistent counts or overflow cannot
+qualify a prefix. Keep failed installations private. The verifier deliberately
+omits SQL, row contents and durable handles from diagnostic summaries.
+The [independent I/O fixture](../interfaces/installation/read_work_test.zig)
+runs with `server-direct-faults` and checks concurrent barriers against
+descriptor-level counts.
