@@ -1367,26 +1367,22 @@ introducing a second writer or a production fault hook.
 
 #### Remaining maintenance faults
 
-The [compaction readers](#compaction-readers) establish both orders of a
-release and a merge. The next P4.5 review should record the boundary of
-that proof while the P0 controls run. Use the [test recipes](../../tasks/test.just)
-to distinguish a nested disk run from another independent schedule.
+- [x] **P4.5d inventory.** Compare the [maintenance obligations](#maintenance-contract-verification)
+  with the [test recipes](../../tasks/test.just) at
+  [the #523 merge](https://github.com/spoke-sh/transit/tree/5a8683af868c131c3e0cb71cc58fe8ba8cf1365d).
+  Each of `table-archives`, `table-checkpoints` and `table-compaction` nests
+  `local-storage-faults`. Count each distinct stop once. The links to
+  qualification history identify executed revisions. Source inspection
+  alone leaves the corresponding installed fault open.
 
-- [ ] **P4.5d.** Reconcile the following cases against the original
-  [maintenance obligations](#maintenance-contract-verification). For each,
-  link the exact stop, surviving publication, authority check, retry result
-  and evidence revision. Mark missing observations explicitly.
+| Boundary | What the checks establish | Missing schedule and owner |
+| --- | --- | --- |
+| Policy or writer changes after staging | [Flush denial](../history/qualification/storage.md#process-death-and-recovery) kept tail 3 until retry at cut 2. [Merge denial](../history/qualification/storage.md#both-publication-orders-on-disk) preserved the prefix and both orders converged at tail 8. The [partition tests](../../packages/zig/transit-storage/src/table_partition_test.zig) deny the final archive and checkpoint guard, recover the old root and retry the original cut. The [WAL fence](../../tests/storage/local/local_storage_faults.py) exercises a stale writer separately. | Start with the [disk child](../../tests/storage/local/local_storage_faults.zig). Change the epoch after staging an archive but before acceptance. Reopen and verify the original target, no partial coverage and one publication by the current owner. Repeat for policy revision and checkpoint. |
+| Reuse while deletion is pending | [Process stops](../history/qualification/storage.md#process-death-and-recovery) preserve the intent and consume the candidate once. The [direct owner](../../packages/zig/transit-backend-local/src/data_collection_test.zig) preserves newer reuse. The [native owner](../../packages/zig/transit-backend-local/src/collection_test.zig) joins a paused creator. [Node tests](../../apps/transit-node/local_collection_test.zig) refuse clock loss and revocation with deletion pending. [Installed recovery](../history/qualification/storage.md#installed-collection-and-retained-readers) stops during mark and grace. | Extend [installed collection](../../tests/interfaces/installation/server_direct_collection.py) through a pending deletion. Reuse the key across restart, withhold authority and trusted time separately, then restore each and prove only the original allocation can be consumed. |
+| Metadata, sync or quota failure | [Collection components](../../packages/zig/transit-backend-local/src/data_collection_test.zig) reject corrupted progress and quota exhaustion. `storage-io-faults` injects disk errors. The [installed workload](../../tests/storage/tables/maintenance.md) observes convergence and retained reads. | Use the [maintenance caller](../../tests/storage/tables/direct_table_service.py) and a test-only storage owner to inject each refusal. Check the blocked target, continued control service, recovery of the original receipts and replacement of a poisoned owner before retry. |
 
-| Existing checks to inspect | Question that still needs a separate answer |
-| --- | --- |
-| `table-archives`, `table-checkpoints`, `table-compaction`, `local-storage-faults` | If policy or the writer epoch changes between staging and publication, does the original target survive without exposing a partial root? |
-| `local-native-collection`, `local-data-collection`, `local-catalog`, `server-direct-collection` | After a new allocation or reuse across an interrupted sweep, can the collector delete only the original unreachable allocation? Which cases recheck policy and trusted time on restart? |
-| `storage-io-faults` and the installed maintenance caller | Which metadata corruption, sync failure and quota refusals reach a live owner, block unsafe progress and converge after recovery? |
-
-- [ ] Assign each uncovered case to its owning fixture. Start with the
-  first missing publication or reuse race. A component fault and a successful
-  installed run do not prove an installed fault. Keep P4.5 open until those
-  observations exist and keep [P4.4](#combined-resource-test) behind unit 2.
+- [ ] Execute the missing schedules above. Keep P4.5 open until they pass
+  and keep [P4.4](#combined-resource-test) behind unit 2.
 
 #### Combined resource test
 
