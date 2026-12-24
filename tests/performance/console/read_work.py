@@ -57,7 +57,8 @@ class Verifier:
         self.tickets = set()
         self.previous = None
 
-    def accept(self, cycle, case, ticket, row, local_attempts):
+    def inspect(self, cycle, case, ticket, row):
+        """Check the join and all labels before exposing even a failed observation."""
         index = len(self.tickets)
         require(index < len(EXPECTED) and (cycle, case) == EXPECTED[index], 'Wrong statement order')
         require(row.keys() == set(FIELDS) | {'ticket', 'operations', 'owners', 'background', 'unassigned'},
@@ -67,8 +68,6 @@ class Verifier:
                 'Missing, duplicate or foreign statement')
         identity = (row['activation'], row['session'])
         require(all(identity) and self.identity in (None, identity), 'SQL activation or session changed')
-        require(row['requests'] == row['finished'] > 0 and row['execute'] == 1 and
-                row['children'] == row['joined'] and not row['lost'], 'Incomplete work attribution')
         owners, operations = row['owners'], row['operations']
         require(owners.keys() == set(OWNERS) and operations.keys() == set(OPERATIONS), 'Missing work class')
         storage(row['background'])
@@ -82,6 +81,12 @@ class Verifier:
             foreground.update(storage(item['io']))
         require(foreground == by_owner, 'Foreground and owner counts disagree')
         calls = {k: op['calls'] for k, op in operations.items()}
+        return identity, calls, foreground
+
+    def accept(self, cycle, case, ticket, row, local_attempts):
+        identity, calls, foreground = self.inspect(cycle, case, ticket, row)
+        require(row['requests'] == row['finished'] > 0 and row['execute'] == 1 and
+                row['children'] == row['joined'] and not row['lost'], 'Incomplete work attribution')
         # Placement also covers other callers. It can disprove, never assign, a dispatch.
         require(0 < sum(calls.values()) <= local_attempts, 'Inconsistent placement counters')
         if case.startswith('select_'):
@@ -141,11 +146,14 @@ class Driver:
     def stop(self):
         self.marker.unlink()
 
-    def collect(self, attempts):
+    def read(self):
         with self.result.open('rb') as stream:
             data = stream.read(16385)
         require(len(data) <= 16384, 'Work record overflow')
-        row = json.loads(data)
+        return json.loads(data)
+
+    def collect(self, attempts):
+        row = self.read()
         current = self.pending
         self.verifier.accept(current['cycle'], current['case'], current['ticket'], row, sum(attempts.values()))
         self.result.unlink()
@@ -164,8 +172,13 @@ class Driver:
             if self.marker.exists():
                 self.stop()
                 probe.snapshot()
+            if 'owners' not in self.pending:
+                row = self.read()
+                current = self.pending
+                self.verifier.inspect(current['cycle'], current['case'], current['ticket'], row)
+                current.update(row)
         except Exception:
-            pass  # Preserve the original failure, even if the owner is gone.
+            self.pending['lost'] = 1  # Preserve the original failure even if the owner is gone.
         print(json.dumps(dict(self.pending, outcome='interrupted')), flush=True)
 
     def complete(self):

@@ -70,7 +70,7 @@ class ReadWork(unittest.TestCase):
     def test_lost_observation_or_interrupted_oracle_cannot_complete(self):
         from performance.console.read_work import Driver
         with tempfile.TemporaryDirectory() as root:
-            for index, failure in enumerate(('lost', 'prefix', 'private', 'overflow')):
+            for index, failure in enumerate(('lost', 'prefix', 'private', 'overflow', 'refusal')):
                 with self.subTest(failure=failure), redirect_stdout(io.StringIO()) as output:
                     driver = Driver(Path(root) / str(index), {'cli': __file__}, False)
                     driver.begin(0, 'select_cold')
@@ -82,6 +82,9 @@ class ReadWork(unittest.TestCase):
                         driver.interrupt(probe)
                     else:
                         driver.stop()
+                        if failure == 'refusal':
+                            row['operations']['pin']['failures'] = 1
+                            row['finished'] = 0
                         if failure == 'private':
                             row['sql'] = 'private'
                         driver.result.write_text('x' * 16385 if failure == 'overflow' else json.dumps(row))
@@ -92,7 +95,12 @@ class ReadWork(unittest.TestCase):
                             with self.assertRaises(ValueError):
                                 driver.collect({'local:table': 5})
                         driver.interrupt(Mock())
-                    self.assertEqual(json.loads(output.getvalue())['outcome'], 'interrupted')
+                    diagnostic = json.loads(output.getvalue())
+                    self.assertEqual(diagnostic['outcome'], 'interrupted')
+                    if failure == 'refusal':
+                        self.assertEqual(diagnostic['operations']['pin']['failures'], 1)
+                    elif failure != 'prefix':
+                        self.assertEqual(diagnostic['lost'], 1)
                     self.assertNotIn('private', output.getvalue())
 
     def test_correct_process_sum_does_not_prove_foreground_work(self):
