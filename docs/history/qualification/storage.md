@@ -9,6 +9,66 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Archive and checkpoint publication fences — 2026-12-24
+
+Can a writer lose authority after staging an archive or checkpoint and
+still change what the next owner recovers? The
+[automatic target](../../../contracts/TRANSIT_STORAGE_V1.md#resumable-table-maintenance-targets)
+fixes the source at 3 in the [disk fixture](../../../tests/storage/README.md#archive-and-checkpoint-publication-after-a-fence).
+The [test changes](https://github.com/spoke-sh/transit/tree/d0d9c93b11eb3508bb606952436a1d937f50ce52)
+use the [runtime merged in #524](https://github.com/spoke-sh/transit/tree/35c6d041b042246f36f248ce7ba53785d0abb54f).
+No runtime operation, stored field, wire format, signing input, generated
+binding or installation setting changed. The shared v1 definition remains
+`c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`.
+
+The pinned environment used Zig `0.17.0-dev.2267+48abf1a34`, Python 3.13.15
+and Just 1.51.0 on Linux x86-64 with 48 logical CPUs, 121 GiB host memory
+and local NVMe ext4. Private records under
+`.cache/milestone3/fence-yqe2XfVu/` include `base.inputs`, `head.inputs`,
+`base.log`, `disk.log`, `native1.log` and the individual task logs.
+The ReleaseSafe binary SHA-256 changed from
+`cfcced1fc921cb5b6e31eab5e2143deffcda5be26c3012d6547c45d529043b6e`
+to `95bd1527c8ad4dbece34b91525adaf88eb81c2e468d0b8a14813f39ed54ffc1c`.
+
+### Staged objects and accepted frames
+
+The unchanged `local-storage-faults` run passed 267 SIGKILL schedules.
+The [extended driver](https://github.com/spoke-sh/transit/tree/ed29f9891988e97759ecee02266a5320f875230d)
+passed 279. Each new run used a fresh physical directory under
+`/var/tmp`, one WAL owner, one resident Table page and synchronous I/O.
+Neither run requested exclusive disk admission. Each of the four cases
+stopped after the durable fence, after stale rejection or after a fresh
+acceptance before reply. Count those 12 stops once across nested tasks.
+
+| Staged work | Changed epoch | Refusal after reopening | Tail after refusal | Tail after lost reply |
+| --- | --- | --- | ---: | ---: |
+| Archive through 3 | Writer | `StaleWriterEpoch` | 4 | 5 |
+| Archive through 3 | Policy | `StalePolicyEpoch` | 4 | 5 |
+| Checkpoint at 5 | Writer | `StaleWriterEpoch` | 5 | 6 |
+| Checkpoint at 5 | Policy | `StalePolicyEpoch` | 5 | 6 |
+
+The rejected append required recovery. The parent verified all three staged
+frames and the directory pages or the checkpoint's exact root and chain
+before retry. Each fresh owner completed the original pass once and stayed
+idle at tail 7. The original pin read row 1, current reads returned rows
+1 and 2, and history produced the two original receipts through exhaustion.
+Both floors stayed zero. The verifier rejected five altered observations
+covering the target, coverage, frame epochs, publication count and pin.
+
+### Native publication authority
+
+The direct Table archive filter passed all three tests. The new test
+ran six cases against the [local backend](../../../packages/zig/transit-backend-local/src/data_test.zig).
+After staging either object, a native storage fence rejected the old
+candidate with `StaleStorageEpoch` even after reacquisition and recovery.
+A fresh candidate finished. Revoking the grant denied publication and
+protected reads until restoration. Granting access to another resource
+allowed publication with the current policy revision plus one.
+
+These are separate component observations. They do not establish an
+injected authority race on an installed server, power-loss safety, remote
+object durability, a reserved-host comparison or overall P4.5 completion.
+
 ## Snapshot release and query freshness across compaction — 2026-12-22
 
 Can a Table merge two segments while one reader releases its snapshot and

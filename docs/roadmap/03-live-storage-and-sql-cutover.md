@@ -13,13 +13,13 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** [Fence archive and checkpoint publication](#fence-archive-and-checkpoint-publication)
-in P4.5d. Start with a writer change after archive staging. A retained reader
-must keep its original rows while a fresh owner finishes the same target
-exactly once. Repeat for a policy change and for recovery checkpoints.
-These fault tests can proceed while the [ordinary controls](#repeat-the-installed-control)
-await a reserved host. The [Table read measurement](#table-read-attribution)
-informs P5.2 after review units 1 and 3.
+**Next delivery:** Test [key reuse during pending deletion](#remaining-maintenance-faults)
+in P4.5d. Restart the installed owner with a
+recorded deletion intent. Withhold authority and trusted time separately,
+then prove that recovery protects a newer allocation of the same key.
+The [ordinary controls](#repeat-the-installed-control) still need a reserved
+host. The [Table read measurement](#table-read-attribution) informs P5.2
+after review units 1 and 3.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
 P1–P3 and P7 supply the owners and regression cases. The first two units
@@ -1377,7 +1377,7 @@ introducing a second writer or a production fault hook.
 
 | Boundary | What the checks establish | Missing schedule and owner |
 | --- | --- | --- |
-| Policy or writer changes after staging | [Flush denial](../history/qualification/storage.md#process-death-and-recovery) kept tail 3 until retry at cut 2. [Merge denial](../history/qualification/storage.md#both-publication-orders-on-disk) preserved the prefix and both orders converged at tail 8. The [partition tests](../../packages/zig/transit-storage/src/table_partition_test.zig) deny the final archive and checkpoint guard, recover the old root and retry the original cut. The [WAL fence](../../tests/storage/local/local_storage_faults.py) exercises a stale writer separately. | [Fence the staged publication](#fence-archive-and-checkpoint-publication) and verify the original target across owner loss. |
+| Policy or writer changes after staging | [Flush denial](../history/qualification/storage.md#process-death-and-recovery) and [merge denial](../history/qualification/storage.md#both-publication-orders-on-disk) preserve the accepted prefix. [Archive and checkpoint fencing](#publication-fence-results) covers both epochs on disk and native authority separately. | Component races covered. Keep installed regression results separate from the injected changes. |
 | Reuse while deletion is pending | [Process stops](../history/qualification/storage.md#process-death-and-recovery) preserve the intent and consume the candidate once. The [direct owner](../../packages/zig/transit-backend-local/src/data_collection_test.zig) preserves newer reuse. The [native owner](../../packages/zig/transit-backend-local/src/collection_test.zig) joins a paused creator. [Node tests](../../apps/transit-node/local_collection_test.zig) refuse clock loss and revocation with deletion pending. [Installed recovery](../history/qualification/storage.md#installed-collection-and-retained-readers) stops during mark and grace. | Extend [installed collection](../../tests/interfaces/installation/server_direct_collection.py) through a pending deletion. Reuse the key across restart, withhold authority and trusted time separately, then restore each and prove only the original allocation can be consumed. |
 | Metadata, sync or quota failure | [Collection components](../../packages/zig/transit-backend-local/src/data_collection_test.zig) reject corrupted progress and quota exhaustion. `storage-io-faults` injects disk errors. The [installed workload](../../tests/storage/tables/maintenance.md) observes convergence and retained reads. | Use the [maintenance caller](../../tests/storage/tables/direct_table_service.py) and a test-only storage owner to inject each refusal. Check the blocked target, continued control service, recovery of the original receipts and replacement of a poisoned owner before retry. |
 
@@ -1387,59 +1387,21 @@ introducing a second writer or a production fault hook.
 
 #### Fence archive and checkpoint publication
 
-Start from the [merge of #524](https://github.com/spoke-sh/transit/tree/35c6d041b042246f36f248ce7ba53785d0abb54f).
-The [fixed target](../../contracts/TRANSIT_STORAGE_V1.md#resumable-table-maintenance-targets)
-must survive loss of publication authority. Only the accepted Table root
-can advance archive coverage or select a recovery baseline. The existing
-disk tests interrupt staging and exercise stale WAL appends separately.
-Join those events on one partition in this order, one commit per step.
-
-- [ ] **1. Specify the expected recovery states.** Freeze the
-  [P0.1 inputs](#p0--freeze-the-contracts-and-baseline) and run the unchanged
-  `local-storage-faults` schedule. Extend the [Python driver](../../tests/storage/local/local_storage_faults.py)
-  around `archive_state` with the [expected transitions](#archive-and-checkpoint-fencing-acceptance).
-  Save both original receipts, the original pin handle and the accepted
-  prefix before staging. Add failing controls for a changed target, partial
-  coverage, a stale frame, a duplicate publication and a substituted pin
-  with identical row values.
-- [ ] **2. Fence the archive writer.** Extend the [disk child](../../tests/storage/local/local_storage_faults.zig)
-  for the automatic target. In [TablePartition](../../packages/zig/transit-storage/src/TablePartition.zig),
-  `archiveMaintenanceUnit` checks authority before `archive` checks it again.
-  The publication guard is the **third** acquisition for this step. Keep
-  the two-acquisition schedules for direct calls. Require the staged
-  archive objects and directory pages to be durable before changing the
-  fence. Measure staging syncs before the fence adds its own. Use the
-  exclusive owner's [WAL fence](../../packages/zig/transit-storage/src/DiskWal.zig)
-  on partition 17 to advance only the writer from 1 to 2. Present the old
-  pair to the real append and require `StaleWriterEpoch`. After append
-  failure require `TableRecoveryRequired` before further Table work.
-- [ ] **3. Complete the disk matrix.** Repeat with only the policy epoch
-  advanced, requiring `StalePolicyEpoch`. Exercise each change separately
-  during [checkpoint staging](../../contracts/TRANSIT_STORAGE_V1.md#table-recovery-checkpoints)
-  on a target with accepted archive coverage. Check the staged checkpoint
-  against the accepted root and chain. For each of the four cases kill the
-  child at three separate points — after the durable fence before append,
-  after verified stale rejection, and after the fresh owner's successful
-  append before its reply. Use the existing handshake and a fresh directory
-  per schedule. Reopen with the persisted fence and resume from the accepted
-  root. Keep one WAL owner, one resident page and the existing synchronous
-  I/O and work limits.
-- [ ] **4. Check native authority separately.** Extend the
-  [direct Table archive tests](../../packages/zig/transit-backend-local/src/data_test.zig)
-  under the existing test filter. Submit a real storage fence after staging.
-  [DataStore](../../packages/zig/transit-backend-local/src/DataStore.zig)
-  must reject the original candidate with `StaleStorageEpoch` even after
-  guard reacquisition. Require a fresh authorized candidate to finish.
-  Test two policy changes. Revoking the required grant must deny publication
-  and protected reads until access is restored. An unrelated revision must
-  allow a still-authorized guard to publish with the current policy revision
-  plus one. A stale WAL policy number alone cannot prove revocation.
-- [ ] **5. Record coverage.** Update the [storage test guide](../../tests/storage/README.md),
-  [STORAGE-02, STORAGE-04 and STORAGE-06](../../tests/verification/invariants.json)
-  and [storage qualification](../history/qualification/storage.md) with
-  the executed cases and their limits. Expect test-only changes. Recheck
-  P0.5 on the final diff. If a case exposes a defect, retain the failing
-  schedule, fix the owning transition and rerun the affected checks.
+- [x] Specify the [recovery states](#archive-and-checkpoint-fencing-acceptance)
+  for the original two-row fixture. Compare both receipts, the complete pin
+  handle and the accepted prefix. Reject five controls with unchanged values.
+- [x] Fence the writer through the real partition 17 WAL after staging.
+  Keep the third acquisition for automatic work separate from the second
+  acquisition for direct calls. Require stale append rejection and recovery
+  before more Table work.
+- [x] Repeat with a policy fence and cover both changes during checkpoint
+  publication. Verify staged objects before retry and the selected archive
+  directory or checkpoint after acceptance.
+- [x] Exercise native storage fencing, revocation and a still-authorized
+  policy change separately at both publications.
+- [x] Record the [test cases](../../tests/storage/README.md#archive-and-checkpoint-publication-after-a-fence),
+  [verification owners](../../tests/verification/invariants.json) and
+  [qualification limits](#publication-fence-results). Recheck P0.5.
 
 #### Combined resource test
 
@@ -2347,7 +2309,7 @@ both remain 3 until completion.
 | Recovery checkpoint | 6 | 3 | 5 | 5 | 0 |
 | Complete, reopen and run an idle unit | 7 | 3 | Target cleared | 5 | 3 |
 
-- [ ] Require 12 distinct new SIGKILL stops in addition to the baseline.
+- [x] Require 12 distinct new SIGKILL stops in addition to the baseline.
   Check the definition,
   checksum, partition, epochs and frontier in `part-17.meta` independently
   of the child. A fence changes only the selected epoch. Check the original
@@ -2355,7 +2317,7 @@ both remain 3 until completion.
   new frame. A refused attempt leaves the accepted root and chain unchanged.
   After a lost reply recover the accepted step without repeating it.
   Require one archive, one recovery publication and one completion.
-- [ ] On each authorized reopen require the original definition, receipts
+- [x] On each authorized reopen require the original definition, receipts
   at positions 1 and 3, pin at 1 reading only row 1, current rows 1 and 2,
   exactly two logical changes through exhaustion and `changed_lsn = 3`.
   Keep both the WAL and history floors at zero. Reopen again after completion
@@ -2653,6 +2615,16 @@ Record unexecuted platforms separately. Preserve historical artifacts and
 pinned retained installations.
 
 ## Delivered scope and evidence
+
+### Publication fence results
+
+The [disk and native results](../history/qualification/storage.md#archive-and-checkpoint-publication-fences--2026-12-24)
+cover 12 additional process stops and six changes of native authority.
+The fixed target survived rejection and recovered each accepted publication
+once after a lost reply. P0.5 keeps the shared definition. Only tests,
+verification records and documentation changed. Reuse during pending
+deletion and maintenance under metadata, sync and quota failures remain
+[open in P4.5](#remaining-maintenance-faults).
 
 ### Table read attribution
 
