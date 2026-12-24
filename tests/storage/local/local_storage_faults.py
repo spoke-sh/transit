@@ -19,16 +19,19 @@ def run(binary):
     )["x-transit"]["definition"])
     schedules = 0
 
-    def call(directory, mode, point="none"):
-        result = subprocess.run([binary, str(directory), mode, point],
+    def command(directory, mode, point, readers):
+        return [binary, str(directory), mode, point] + ([] if readers is None else [json.dumps(readers)])
+
+    def call(directory, mode, point="none", readers=None):
+        result = subprocess.run(command(directory, mode, point, readers),
                                 capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, (mode, point, result.stderr)
         assert not result.stderr, result.stderr
         return json.loads(result.stdout)
 
-    def kill(directory, mode, point):
+    def kill(directory, mode, point, readers=None):
         nonlocal schedules
-        with subprocess.Popen([binary, str(directory), mode, point], stdin=subprocess.PIPE,
+        with subprocess.Popen(command(directory, mode, point, readers), stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
             try:
                 with selectors.DefaultSelector() as ready:
@@ -183,6 +186,9 @@ def run(binary):
                   "accept-publish", "accept-sync-4", "ack")
         acceptance_points = ["before-accept", "accept-write", *synced]
 
+        receipts = [dict(position=dict(partition=17, next_lsn=lsn), matched=1,
+                         affected=1, live_rows=rows) for lsn, rows in [(1, 1), (3, 2)]]
+
         def flush_state(accepted):
             # The first insert, pin and later insert occupy LSNs 0, 1 and 2.
             # A physical placement change adds no logical receipt.
@@ -190,11 +196,10 @@ def run(binary):
             second = dict(id=2, operation=2, kind="wal", position=2)
             if accepted:
                 first.update(kind="segment", position=1)
-            receipts = [dict(position=dict(partition=17, next_lsn=lsn), matched=1,
-                             affected=1, live_rows=rows) for lsn, rows in [(1, 1), (3, 2)]]
             return dict(tail=3 + accepted, next_segment=1 + accepted, changed_lsn=3,
                         history_floor=0, scanned=3 + accepted, receipts=receipts,
-                        pinned=1, pin_lsn=0, current=[second, first] if accepted else [first, second],
+                        original=dict(id=1, kind="wal", position=0), copy=None, target=None, completed=0,
+                        current=[second, first] if accepted else [first, second],
                         pending=2 - accepted, complete=True, oldest=2 if accepted else 0)
 
         def check_flush(observed, accepted):
@@ -324,6 +329,81 @@ def run(binary):
                     assert call(directory, "table-maintenance-inspect") == maintenance_state(steps)
                 assert call(directory, "table-maintenance") == dict(worked=False, tail=7)
                 assert call(directory, "table-maintenance-inspect") == maintenance_state(4)
+        # Hold a copy across both serializations of release and automatic
+        # relocation. The old one-row maintenance schedule must still skip.
+        def merge_state(prefix):
+            merged = "merge" in prefix
+            complete = "complete" in prefix
+            pin = dict(id=1, kind="segment", position=1)
+            current = [dict(id=i, operation=i, kind="segment", position=3 if merged else i)
+                       for i in (1, 2)]
+            return dict(tail=5 + len(prefix), scanned=5 + len(prefix), next_segment=3 + merged,
+                        changed_lsn=3, history_floor=0, receipts=receipts, current=current,
+                        original=None if "release" in prefix else pin, copy=pin,
+                        target=None if complete else dict(source_lsn=3, before_segment=3, after_segment=0),
+                        completed=3 if complete else 0, pending=0, complete=True, oldest=None)
+
+        def check_merge(actual, prefix):
+            assert actual == merge_state(prefix), ("wrong merge coverage", prefix, actual)
+
+        final = ("merge", "release", "complete")
+        for invalid, prefix in [
+            (dict(merge_state(final), original=merge_state(())["original"]), final),
+            (dict(merge_state(final), copy=None), final),
+            (dict(merge_state(()), current=merge_state(final)["current"]), ()),
+            (dict(merge_state(final), next_segment=5, tail=9, scanned=9), final),
+        ]:
+            with check.assertRaisesRegex(AssertionError, "wrong merge coverage"):
+                check_merge(invalid, prefix)
+
+        def prepare_merge(directory, prefix):
+            assert call(directory, "table-compact-init") == {"tail": 3}
+            readers = call(directory, "table-copy")
+            assert [readers[k]["owner"]["operation"] for k in ("original", "copy")] == [100, 101]
+            assert readers["original"]["content"] != readers["copy"]["content"]
+            assert call(directory, "table-merge") == dict(worked=True, tail=5)
+            if prefix:
+                advance(directory, readers, prefix[0], 6)
+            return readers
+
+        def advance(directory, readers, operation, tail):
+            if operation == "release":
+                assert call(directory, "table-release", readers=readers) == dict(released=True, tail=tail)
+            else:
+                assert call(directory, "table-merge") == dict(worked=True, tail=tail)
+
+        merge_stops = 0
+        for order in [("release", "merge", "complete"), final]:
+            for index, action in enumerate(order[:2]):
+                mode = f"table-{action}"
+                prefix = order[:index]
+                name = f"table-{order[0]}-first-{action}"
+                probe = root / f"{name}-probe"
+                readers = prepare_merge(probe, prefix)
+                count = call(probe, mode, "staging-boundaries", readers)["syncs"]
+                assert 0 < count <= 32, (name, count)
+                check_merge(call(probe, "table-merge-inspect", readers=readers), prefix)
+                staging = [f"stage-sync-{i}" for i in range(1, count + 1)]
+                merge_stops += len(staging) + len(acceptance_points)
+                for point in [*staging, *acceptance_points, "deny-accept"]:
+                    directory = root / f"{name}-{point}"
+                    readers = prepare_merge(directory, prefix)
+                    if point == "deny-accept":
+                        assert call(directory, mode, point, readers) == dict(denied=True, tail=5 + index)
+                    else:
+                        kill(directory, mode, point, readers)
+                    published = point in ("accept-publish", "accept-sync-4", "ack")
+                    assert metadata(directory / "wal") == dict(
+                        writer=1, policy=1, floor=0, frontier=5 + index + published, cleaned=0)
+                    steps = index + int(point in synced)
+                    check_merge(call(directory, "table-merge-inspect", readers=readers), order[:steps])
+                    for step in range(steps, len(order)):
+                        advance(directory, readers, order[step], 6 + step)
+                        check_merge(call(directory, "table-merge-inspect", readers=readers), order[:step + 1])
+                    advance(directory, readers, "release", 8)
+                    assert call(directory, "table-merge") == dict(worked=False, tail=8)
+                    check_merge(call(directory, "table-merge-inspect", readers=readers), order)
+                    assert call(directory, "table-release-copy", readers=readers) == dict(released=True, tail=9)
         # Archive/checkpoint I/O is covered above. Independently kill publication
         # of the fixed automatic target and its completion after that coverage.
         def archive_state(steps):
@@ -355,11 +435,12 @@ def run(binary):
                 assert metadata(directory / "wal")["floor"] == 0
     # Both small and multi-chunk object publication schedules are required.
     flush_stops = len(flush_staging) + len(acceptance_points)
-    assert schedules == 181 + len(flush_staging) + len(archive_staging) + len(compact_staging) + len(checkpoint_staging), schedules
+    assert schedules == 181 + len(flush_staging) + len(archive_staging) + len(compact_staging) + len(checkpoint_staging) + merge_stops, schedules
     print(f"Local storage: {schedules} SIGKILL schedules preserve acknowledged WAL data, "
           "fences, resumable trim, complete object descriptors, exact immutable retries "
           f"and Table flush ({flush_stops} stops plus guard denial), archival, compaction and "
-          "checkpoints, including automatic targets and skip progress, "
+          f"checkpoints, including release before and after merge ({merge_stops} stops plus four "
+          "guard denials), automatic targets and skip progress, "
           "with original receipts, snapshots and logical history.")
 
 

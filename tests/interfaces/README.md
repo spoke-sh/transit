@@ -50,6 +50,15 @@ either process, the driver waits within the original request budget for the prox
 to observe a successful reply. The operation must match both the Board diagnostic
 and the saved journal. Missing or mismatched evidence fails the test.
 
+## Installed compaction with retained readers
+
+`just test::server-direct-tables` [pauses an accepted compaction pass](installation/server_direct_history.py)
+and releases one of two signed snapshots of the separate segments. After
+restart, the driver checks the release and merge positions in the stopped
+Table WAL. It verifies the old segment bytes under the surviving handle,
+the merged rows under a new handle and expiry of the released handle.
+The history lease spans both publications, archive, cleanup and restart.
+
 ## Installed collection
 
 Run `just test::server-direct-collection` in the pinned development shell on

@@ -860,11 +860,13 @@ fn relationalCase(init: std.process.Init, client: c.DirectTableClient, admin: an
     const left_name = if (text) "captured_text_left" else if (named) (if (independent) "named_left" else "named_join") else if (independent) "captured_left" else "captured_join";
     const right_name = if (text) "captured_text_right" else if (independent) (if (named) "named_right" else "captured_right") else left_name;
     const offset: u64 = if (text) 2000 else if (named) 1000 else 0;
+    const left_operation = (if (independent) @as(u64, 619) else 617) + offset;
     if (text) {
         try textTable(client, left_name, 2063, 2619, "('Alpha',10),('aLPHA',20),('',30),(NULL,40),('Zulu',50)");
         try textTable(client, right_name, 2064, 2621, "('ALPHA',3),('alpha',5),(NULL,6),('',7)");
     } else {
-        try table(alloc, client, role, (if (independent) @as(u64, 63) else 62) + offset, left_name, (if (independent) @as(u64, 619) else 617) + offset, 2);
+        try table(alloc, client, role, (if (independent) @as(u64, 63) else 62) + offset, left_name, left_operation, if (named) 1 else 2);
+        if (named) try separateSegments(alloc, client, left_name, left_operation + 100);
         if (independent) try table(alloc, client, role, 64 + offset, right_name, 621 + offset, 2);
     }
     _ = try admin.change(.{ .grant = .{ .object = .{ .kind = .process, .id = worker.pid }, .grantee = role, .privileges = p.permission(.send) | p.permission(.inspect) } });
@@ -1013,6 +1015,20 @@ fn relationalCase(init: std.process.Init, client: c.DirectTableClient, admin: an
     try t.expectEqual(independent, vector.entries[0].partition != vector.entries[1].partition);
     const options: q.RelationalResult.Options = .{ .owner = worker.pid, .peer = worker.pid, .resource = worker.resource, .job = job_id, .requests = 2000 };
     const disclosure = try q.ResultDisclosure.prepare(.{ .transport = client.authority, .realm = 42, .principal = 101, .key = client.key }, try options.selection(bundle));
+    const before_merge = if (named) blk: {
+        const original = try q.RelationalResult.open(client.allocator, resources, bundle, options, disclosure, @splat(66));
+        defer original.deinit();
+        const first = try initialFreshness(client, original);
+        try t.expect(first.count == 2 and vector.count == first.count);
+        for (vector.entries[0..2], first.entries[0..2], bundle.sources) |cut, entry, captured_source| {
+            try t.expectEqualDeep(captured_source.interpretation.interpretation, entry.interpretation);
+            try t.expectEqual(cut.partition, entry.captured.partition);
+            try t.expectEqual(cut.position, entry.captured.next_lsn);
+        }
+        try original.close();
+        try mergeSource(init, client, first.entries[0], .{ left_operation + 1, left_operation + 100 });
+        break :blk first;
+    } else null;
     const result = try q.RelationalResult.open(client.allocator, resources, bundle, options, disclosure, @splat(67));
     defer result.deinit();
     if (behavior.named) |naming| {
@@ -1023,7 +1039,7 @@ fn relationalCase(init: std.process.Init, client: c.DirectTableClient, admin: an
         foreign.configuration.scope.resource += 1;
         try t.expectError(error.NamedQueryChanged, foreign.capturedDefinition(result));
     }
-    if (named) try freshnessProof(init, client, admin, role, independent, left_name, result);
+    if (before_merge) |first| try freshnessProof(init, client, admin, role, independent, left_name, result, first);
     try capturedRows(result, text);
     if (named) try t.expectError(error.QueryClosed, result.freshness(&.{ client, client }));
     if (behavior.named) |naming| try t.expectError(error.QueryClosed, naming.capturedDefinition(result));
@@ -1055,7 +1071,84 @@ fn relationalCase(init: std.process.Init, client: c.DirectTableClient, admin: an
     if (text) try textMaintenance(init, client, admin, role, description);
 }
 
-fn freshnessProof(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, independent: bool, name: []const u8, result: *q.RelationalResult) !void {
+fn flushSource(client: c.DirectTableClient, name: []const u8) !void {
+    const found = try client.call(.{ .lookup = .{ .namespace = 1, .name = name } });
+    defer found.deinit();
+    const table_info = found.value.result.lookup.?;
+    const response = try client.call(.{ .flush = .{ .object = table_info.interpretation.interpretation.object, .through = table_info.position } });
+    defer response.deinit();
+    try t.expect(response.value.result.flush.complete);
+}
+
+fn separateSegments(allocator: std.mem.Allocator, client: c.DirectTableClient, name: []const u8, operation: u64) !void {
+    try flushSource(client, name);
+    const sql = try std.fmt.allocPrint(allocator, "INSERT INTO {s} VALUES (1)", .{name});
+    var dml = try c.DirectTablePreparedDml.prepare(allocator, client, 1, sql, .transit, null);
+    defer dml.deinit();
+    var insertion = try dml.bind(allocator, client, operation, &.{}, .point, null);
+    defer insertion.deinit();
+    (try insertion.admit(client)).deinit();
+    const inserted = try insertion.operation(client, .execute, 32);
+    defer inserted.deinit();
+    try t.expect(inserted.value.result.rows == .committed);
+    try flushSource(client, name);
+}
+
+// Only the two explicit inspection pins control the node restarts in the
+// Python peer. Neither pin belongs to the captured result or its worker.
+fn segmentLocations(client: c.DirectTableClient, source: q.RelationalFreshness.Entry, inserts: [2]u64, through: p.DataLifecycle.Position, merged: bool) !void {
+    const object = source.interpretation.object;
+    const owner: p.DataLifecycle.Operation = .{ .scope = client.connection.scope, .principal = client.connection.principal, .operation = 90000 + 2 * object.object + @as(u64, @intFromBool(merged)) };
+    const pin = try client.call(.{ .pin = .{ .object = object, .owner = owner, .expected = through } });
+    defer pin.deinit();
+    const snapshot: w.Snapshot = .{ .object = object, .handle = pin.value.result.pin };
+    const response = try client.call(.{ .projection_locations = .{ .snapshot = snapshot, .after = null } });
+    defer response.deinit();
+    const page = response.value.result.projection_locations;
+    try t.expect(page.count == 2 and page.next == null and page.total_rows == 2);
+    try t.expectEqualDeep(snapshot.handle, page.snapshot);
+    try t.expectEqualDeep(source.interpretation, page.logical.interpretation);
+    for (inserts, 0..) |operation, i| {
+        const entry = page.entries[i].?;
+        const identity = try w.Rows.insertIdentity(.{ .scope = owner.scope, .principal = owner.principal, .operation = operation }, 0);
+        try t.expectEqualDeep(identity, entry.identity);
+        try t.expect(entry.location == .segment);
+        const location = entry.location.segment;
+        try t.expectEqual(if (merged) 3 else i + 1, location.id);
+        try t.expectEqual(if (merged) i else 0, location.row);
+        if (merged) try t.expectEqualDeep(page.entries[0].?.location.segment.content, location.content);
+    }
+    (try client.call(.{ .release = snapshot })).deinit();
+}
+
+fn mergeSource(init: std.process.Init, client: c.DirectTableClient, source: q.RelationalFreshness.Entry, inserts: [2]u64) !void {
+    const request: w.Action = .{ .storage = .{ .object = source.interpretation.object, .pending_limit = 2 } };
+    const before = try client.call(request);
+    defer before.deinit();
+    const initial = before.value.result.storage;
+    const target = initial.maintenance.compaction_source_lsn;
+    try t.expect(initial.next_segment == 3 and initial.maintenance.compacted_source_lsn < target);
+    try t.expectEqual(source.current.?.changed_lsn, initial.changed_lsn);
+    try segmentLocations(client, source, inserts, initial.position, false);
+    const start = std.Io.Clock.awake.now(init.io);
+    while (start.durationTo(std.Io.Clock.awake.now(init.io)).toSeconds() < 60) {
+        const response = try client.call(request);
+        defer response.deinit();
+        const after = response.value.result.storage;
+        try t.expectEqual(target, after.maintenance.compaction_source_lsn);
+        try t.expectEqual(initial.changed_lsn, after.changed_lsn);
+        if (after.maintenance.compaction_target == null and after.maintenance.compacted_source_lsn == target) {
+            try t.expectEqual(@as(u64, 4), after.next_segment);
+            try segmentLocations(client, source, inserts, after.position, true);
+            std.debug.print("Table {d}: segments 1 and 2 merged into 3 at {d}, changed_lsn {d}\n", .{ source.interpretation.object.object, after.position.next_lsn, after.changed_lsn });
+            return;
+        }
+        try std.Io.sleep(init.io, .fromMilliseconds(50), .awake);
+    }
+    return error.CompactionIncomplete;
+}
+
+fn initialFreshness(client: c.DirectTableClient, result: *q.RelationalResult) !q.RelationalFreshness {
     // The HTTP fault peer rejects two otherwise successful observations. Neither
     // generic conflict nor unavailability proves definition drift or freshness.
     try t.expectError(error.Conflict, result.freshness(&.{ client, client }));
@@ -1064,18 +1157,35 @@ fn freshnessProof(init: std.process.Init, client: c.DirectTableClient, admin: an
     const first = try result.freshness(&.{ client, client });
     try t.expect(first.fresh());
     try t.expect(first.entries[0].current.?.accepted.next_lsn > first.entries[0].captured.next_lsn);
+    return first;
+}
+
+fn expectPhysicalProgress(previous: q.RelationalFreshness, current: q.RelationalFreshness) !void {
+    try t.expect(current.count == 2 and current.fresh());
+    for (previous.entries[0..2], current.entries[0..2]) |before, after| {
+        try t.expectEqualDeep(before.captured, after.captured);
+        try t.expectEqualDeep(before.interpretation, after.interpretation);
+        try t.expectEqual(before.current.?.changed_lsn, after.current.?.changed_lsn);
+        if (before.captured.partition == previous.entries[0].captured.partition) {
+            try t.expect(after.current.?.accepted.next_lsn > before.current.?.accepted.next_lsn);
+        }
+    }
+}
+
+fn freshnessProof(init: std.process.Init, client: c.DirectTableClient, admin: anytype, role: u64, independent: bool, name: []const u8, result: *q.RelationalResult, first: q.RelationalFreshness) !void {
+    const merged = try result.freshness(&.{ client, client });
+    try expectPhysicalProgress(first, merged);
     const operation: u64 = if (independent) 1800 else 1700;
     const mutations = @import("fixture_direct_maintained_query");
     // Accepted no-ops advance the log but not the source's logical-change mark.
     try mutations.mutation(init, client, name, operation, 999, false);
     const noop = try result.freshness(&.{ client, client });
-    try t.expect(noop.fresh());
-    try t.expect(noop.entries[0].current.?.accepted.next_lsn > first.entries[0].current.?.accepted.next_lsn);
-    try t.expectEqual(first.entries[0].current.?.changed_lsn, noop.entries[0].current.?.changed_lsn);
+    try expectPhysicalProgress(merged, noop);
     try mutations.mutation(init, client, name, operation + 1, 1, false);
     const changed = try result.freshness(&.{ client, client });
     try t.expect(!changed.fresh());
     try t.expectEqual(q.RelationalFreshness.State.stale, changed.entries[0].state);
+    try t.expect(changed.entries[0].current.?.changed_lsn > first.entries[0].captured.next_lsn);
     try t.expectEqual(if (independent) q.RelationalFreshness.State.fresh else .stale, changed.entries[1].state);
     try t.expectEqualDeep(first.entries[0].interpretation, changed.entries[0].interpretation);
 

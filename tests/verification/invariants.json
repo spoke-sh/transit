@@ -1826,6 +1826,7 @@
       "implementation": [
         "packages/zig/transit-station-app/src/NamedRelational.zig",
         "packages/zig/transit-station-app/src/NamedRelationalRecords.zig",
+        "tests/query/execution/direct_captured_query.zig",
         "tests/query/execution/direct_captured_query.py"
       ],
       "profile": "Application-owned names, immutable definitions and native Station controls with direct Table input and native local progress",
@@ -1840,6 +1841,7 @@
         "Original named attribution survives later definition and policy revisions",
         "Saved references require the current shared definition and canonical records",
         "Captured and same-resource maintained activation reuse the existing query owners",
+        "The original capture stays fresh across a verified merge and no-op. A logical delete with unchanged output stales both aliases while an independent source stays fresh",
         "Exact native receipt retry survives worker, node and disk-store replacement"
       ],
       "limits": "Selected int64 Table profile with one native coordinator; no SQL declaration syntax, foreign naming transport, automatic retention or connector dispatch.",
@@ -1881,6 +1883,7 @@
         "apps/transit-node/LocalCollection.zig",
         "apps/transit-node/local_collection_test.zig",
         "tests/interfaces/installation/server_direct_collection.py",
+        "tests/interfaces/installation/server_direct_history.py",
         "tests/storage/local/installed_collection.zig",
         "tests/storage/local/local_native_collection_faults.py",
         "tests/storage/local/local_native_collection_faults.zig",
@@ -1898,6 +1901,7 @@
         "test::local-data-collection",
         "test::local-catalog",
         "test::server-direct-collection",
+        "test::server-direct-tables",
         "test::growing",
         "test::s3",
         "test::tier-data-collection"
@@ -1907,6 +1911,7 @@
         "Epoch publication fence, trusted-time grace and current/retained roots",
         "Corruption during marking, lost delete reply and native owner/provider recovery",
         "Installed local server starts both passes. Reopen during marking and reader grace, then verify the two exact unlinks, cleaned allocation queues, retained SQL history and independent owners",
+        "Release a signed Table snapshot during a fixed compaction pass. Check publication order on disk and retained old and merged segments after restart",
         "SIGKILL before and after intent replacement, after each unlink and after FIFO consumption. Both sizes and owners preserve the exact remaining files and consume the selected allocation once across two reopens",
         "After reopening with a pending deletion, loss of time or maintenance authority preserves the checkpoint, consumed prefix and candidate. Restoring both permits the same pass to resume",
         "Verified relocation followed by actual old immutable object absence",
@@ -1939,6 +1944,7 @@
         "Partial and whole-log trim resumes after floor publication and interrupted segment deletion",
         "Conditional and immutable object publication at each sync/descriptor boundary with independently hashed values and exact retries",
         "Fixed-cut Table flush interrupted during staging, final guard, WAL publication and reply. Fresh owners recover the exact placements, pending prefix, original receipts and pinned row across repeated retries",
+        "Release a snapshot before and after automatic segment relocation. Fresh owners recover both publication orders, the independent copy and the exact logical history through the recovered tail",
         "Injected NoSpaceLeft before, during and after real file writes; InputOutput at every append and object sync with exact recovery"
       ],
       "limits": "Process death preserves the operating system and page cache. Syscall errors are injected with real partial disk writes, not by exhausting the host filesystem. No host power loss, filesystem rollback, automatic retention authority or orphan collection guarantee.",

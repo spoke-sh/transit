@@ -248,15 +248,40 @@ const TableAccess = struct {
 // The pin is the second frame. The next INSERT starts at the exclusive cut.
 const flush_cut = 2;
 
-fn inspectFlush(init: std.process.Init, owner: *storage.TablePartition, pin: storage.TablePartition.SnapshotHandle, guard: storage.TablePartition.Guard) !void {
-    const locations = try owner.inspectProjectionLocations(init.gpa, pin, null, guard);
+const Handle = storage.TablePartition.SnapshotHandle;
+const Readers = struct { original: Handle, copy: Handle };
+const Pinned = struct { id: i128, kind: []const u8, position: u64 };
+
+fn pinnedRow(init: std.process.Init, owner: *storage.TablePartition, pin: Handle, guard: storage.TablePartition.Guard) !?Pinned {
+    const state = try owner.pinState(pin.owner, guard);
+    if (!std.meta.eql(state.handle orelse return error.MissingPin, pin)) return error.WrongSnapshot;
+    const locations = owner.inspectProjectionLocations(init.gpa, pin, null, guard) catch |err| {
+        if (err != error.TableSnapshotReleased or !state.released) return err;
+        if (owner.scanSnapshot(init.gpa, pin, null, .{}, guard)) |rows| {
+            var unexpected = rows;
+            unexpected.deinit();
+            return error.ReleasedPinReadable;
+        } else |scan_err| if (scan_err != error.TableSnapshotReleased) return scan_err;
+        return null;
+    };
+    if (state.released) return error.ReleasedPinReadable;
     if (locations.count != 1 or locations.next != null) return error.WrongSnapshot;
     const pinned = locations.entries[0].?;
-    if (pinned.location != .wal or pinned.identity.operation != 1) return error.WrongSnapshot;
+    if (pinned.identity.operation != 1 or locations.accepted.next_lsn != 1) return error.WrongSnapshot;
     var page = try owner.scanSnapshot(init.gpa, pin, null, .{}, guard);
     defer page.deinit();
-    if (page.count != 1 or page.next != null) return error.WrongSnapshot;
+    if (page.count != 1 or page.next != null or !std.meta.eql(page.rows[0].?.row().identity, pinned.identity)) return error.WrongSnapshot;
+    return .{
+        .id = page.rows[0].?.row().cells[0].value.atom.signed,
+        .kind = @tagName(pinned.location),
+        .position = switch (pinned.location) {
+            .wal => |value| value.lsn,
+            .segment => |value| value.id,
+        },
+    };
+}
 
+fn inspectRows(init: std.process.Init, owner: *storage.TablePartition, original: Handle, copy: ?Handle, guard: storage.TablePartition.Guard) !void {
     // Scan in physical order. Join each locator to the actual decoded row,
     // since the newer WAL row will sort first after a successful flush.
     const batch = try owner.scan(owner.root, null);
@@ -270,7 +295,7 @@ fn inspectFlush(init: std.process.Init, owner: *storage.TablePartition, pin: sto
         defer row.deinit();
         out.* = .{ .id = row.row().cells[0].value.atom.signed, .operation = row.row().identity.operation, .kind = @tagName(loc.kind), .position = loc.lsn };
     }
-    const history = try owner.history(.{ .partition = 17, .next_lsn = 0 }, .{ .partition = 17, .next_lsn = owner.root.next_lsn }, 4, guard);
+    const history = try owner.history(.{ .partition = 17, .next_lsn = 0 }, .{ .partition = 17, .next_lsn = owner.root.next_lsn }, 8, guard);
     if (history.count != 2 or history.next.next_lsn != owner.root.next_lsn) return error.WrongHistory;
     var receipts: [2]storage.TablePartitionRecord.Outcome = undefined;
     for (&receipts, history.entries[0..2], 1..) |*out, item, id| {
@@ -287,8 +312,10 @@ fn inspectFlush(init: std.process.Init, owner: *storage.TablePartition, pin: sto
         .history_floor = owner.root.history_floor,
         .scanned = history.scanned,
         .receipts = receipts,
-        .pinned = page.rows[0].?.row().cells[0].value.atom.signed,
-        .pin_lsn = pinned.location.wal.lsn,
+        .original = try pinnedRow(init, owner, original, guard),
+        .copy = if (copy) |handle| try pinnedRow(init, owner, handle, guard) else null,
+        .target = owner.root.maintenance.compaction_target,
+        .completed = owner.root.maintenance.compacted_source_lsn,
         .current = current,
         .pending = pending.rows,
         .complete = pending.complete,
@@ -296,7 +323,7 @@ fn inspectFlush(init: std.process.Init, owner: *storage.TablePartition, pin: sto
     });
 }
 
-fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: []const u8, point: []const u8) !void {
+fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: []const u8, point: []const u8, readers: ?Readers) !void {
     try std.Io.Dir.cwd().createDirPath(io, directory);
     const dir = try std.Io.Dir.cwd().openDir(io, directory, .{});
     defer dir.close(io);
@@ -326,7 +353,18 @@ fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: [
     }
     if (std.mem.eql(u8, operation, "flush-inspect")) {
         const pin = (try owner.pinState(pin_owner, access.guard())).handle orelse return error.MissingPin;
-        return inspectFlush(init, &owner, pin, access.guard());
+        return inspectRows(init, &owner, pin, null, access.guard());
+    }
+    if (std.mem.eql(u8, operation, "copy")) {
+        const original = (try owner.pinState(pin_owner, access.guard())).handle orelse return error.MissingPin;
+        var other = pin_owner;
+        other.operation += 1;
+        const copy = try owner.copySnapshot(other, original, access.guard());
+        return emit(init, Readers{ .original = original, .copy = copy });
+    }
+    if (std.mem.eql(u8, operation, "merge-inspect")) {
+        const saved = readers orelse return error.MissingPin;
+        return inspectRows(init, &owner, saved.original, saved.copy, access.guard());
     }
     if (std.mem.eql(u8, operation, "inspect") or std.mem.eql(u8, operation, "compact-inspect") or std.mem.eql(u8, operation, "checkpoint-inspect") or std.mem.eql(u8, operation, "maintenance-inspect") or std.mem.eql(u8, operation, "archive-maintenance-inspect")) {
         const receipt = (try owner.observe(first, access.guard())).?;
@@ -358,8 +396,21 @@ fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: [
         };
         Fault.acknowledged();
         return emit(init, .{ .moved = moved, .tail = owner.root.next_lsn });
-    } else if (std.mem.eql(u8, operation, "maintenance")) {
-        const worked = try owner.compactionMaintenanceUnit(.{ .rows = 1 }, access.guard());
+    } else if (std.mem.eql(u8, operation, "release") or std.mem.eql(u8, operation, "release-copy")) {
+        const saved = readers orelse return error.MissingPin;
+        const pin = if (std.mem.eql(u8, operation, "release")) saved.original else saved.copy;
+        owner.releaseSnapshot(pin, access.guard()) catch |err| {
+            if (err != error.PermissionDenied or !std.mem.eql(u8, point, "deny-accept") or access.calls != 2) return err;
+            return emit(init, .{ .denied = true, .tail = owner.root.next_lsn });
+        };
+        Fault.acknowledged();
+        return emit(init, .{ .released = true, .tail = owner.root.next_lsn });
+    } else if (std.mem.eql(u8, operation, "maintenance") or std.mem.eql(u8, operation, "merge")) {
+        const limit: usize = if (std.mem.eql(u8, operation, "merge")) 2 else 1;
+        const worked = owner.compactionMaintenanceUnit(.{ .rows = limit }, access.guard()) catch |err| {
+            if (err != error.PermissionDenied or !std.mem.eql(u8, point, "deny-accept") or access.calls != 2) return err;
+            return emit(init, .{ .denied = true, .tail = owner.root.next_lsn });
+        };
         Fault.acknowledged();
         return emit(init, .{ .worked = worked, .tail = owner.root.next_lsn });
     } else if (std.mem.eql(u8, operation, "archive-maintenance")) {
@@ -387,7 +438,7 @@ fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: [
 
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    if (args.len != 4) return error.InvalidArguments;
+    if (args.len != 4 and args.len != 5) return error.InvalidArguments;
     Fault.real = init.io;
     var vtable = init.io.vtable.*;
     vtable.fileSync = Fault.sync;
@@ -403,6 +454,9 @@ pub fn main(init: std.process.Init) !void {
     const operation = args[2][split + 1 ..];
     if (std.mem.eql(u8, kind, "wal")) return wal(init, io, args[1], operation, args[3]);
     if (std.mem.eql(u8, kind, "objects")) return objects(init, io, args[1], operation, args[3]);
-    if (std.mem.eql(u8, kind, "table")) return table(init, io, args[1], operation, args[3]);
+    if (std.mem.eql(u8, kind, "table")) {
+        const readers = if (args.len == 5) try std.json.parseFromSliceLeaky(Readers, init.arena.allocator(), args[4], .{}) else null;
+        return table(init, io, args[1], operation, args[3], readers);
+    }
     return error.InvalidArguments;
 }

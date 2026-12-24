@@ -9,6 +9,202 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Snapshot release and query freshness across compaction — 2026-12-22
+
+Can a Table merge two segments while one reader releases its snapshot and
+another keeps reading? The [local test sources](https://github.com/spoke-sh/transit/tree/cc8f40a9a794591afe741a5cd41938ab3b731a96)
+use the [merged runtime](https://github.com/spoke-sh/transit/tree/25ae0ea179e4521a92c9f86d99ee1ee71c8d0c43).
+The [retained projection contract](../../../contracts/DIRECT_TABLE_V1.md#retained-projection-coverage)
+defines the location evidence. The [query reader](../../../packages/zig/transit-query/docs/relational-capture.md)
+compares source progress separately.
+Only test drivers, the verification inventory and documentation changed.
+The v1 operations, stored fields, generated bindings, signing fixtures and
+installation configuration are unchanged. The shared definition remains
+`c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`.
+
+The pinned shells used Zig `0.17.0-dev.2267+48abf1a34` and Python 3.13.15 on
+Linux x86-64 with 48 logical CPUs, 121 GiB host memory and local NVMe ext4.
+Private records under `.cache/milestone3/compaction-fJMqpqzq/` include
+`inputs`, the test logs and the original controls. The installed proofs
+used synchronous writes on physical disk.
+
+| Local ReleaseSafe artifact | SHA-256 |
+| --- | --- |
+| Disk child | `7a943722dca3cdafbc733604b3d01dc12bf2ae95599d3b4e04646bb45d680cdc` |
+| Initial signed query caller at `17608debe` | `824e9229eeaf97e7120bdb2d24b2a099fbb41ba73efed8a05289322a9d055229` |
+| Signed query caller with both captured cuts checked | `f4dad63ff406e74790d706a313a760f0e15b4cbde157f310e4cda4fbfee3d677` |
+| Installed Transit | `c369132919e0b1aba11483f3a9efce01b160c3872b764d0f386f28b3f9e2d211` |
+| Separate lost-reply fixture | `490d3d4de76b10324a49e47df5ff0c6d572d2cfbcfcf85cab5a348983bde0f08` |
+| Console gate, pinned experience shell | `b7c94c01823ef901681e293fcc726a8c2154558b72424828aaf8de004e83e7a1` |
+| Installed history driver | `098b6a5c976307a536b9b81b2b485f52373fe65657066ea9fd4b4088a815d78c` |
+| Frozen history driver | `fc542689f32c2e2377f3b2a2223588b7d0d94c810d90648bdd1693b7315ab1ed` |
+| Flake lock | `f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3` |
+| Lane inventory | `db87bca9e34b1b6736e2e4ee606f015288bebf46dde5835c13f58815a0e7202b` |
+| Fast inventory | `2d2de27054b2cef8b30fef9d5b43f3a05543dccdde081923ce985f0d3fd96878` |
+
+### Both publication orders on disk
+
+`just test local-storage-faults` and the disk run in `just test table-compaction`
+each passed 267 SIGKILL schedules. The [parent](../../../tests/storage/local/local_storage_faults.py)
+saved the original handle and a copy owned by a second operation. The new
+56 stops covered staging, torn writes, acceptance syncs, WAL metadata and
+lost replies. Four more cases denied the final guard. In both orders the
+[child](../../../tests/storage/local/local_storage_faults.zig) recovered the
+expected prefix before retry. The copied pin read key 1 from segment 1.
+Only a surviving release made the original unreadable.
+
+Partition 17 accepted the fixed target at tail 5. Release and merge occupied
+positions 6 and 7 in either order. Both current rows moved into segment 3.
+After completion a repeated release and an idle maintenance call left tail
+8, logical change position 3, history floor zero and only the receipts at
+1 and 3. The copy closed at 9. The verifier rejected resurrection, missing
+copy, staged placement and duplicate publication. These stops preserve the
+OS and page cache. They do not simulate power loss.
+
+### Installed release and retained history
+
+The original `server-direct-tables` passed with cuts 4, 22 and 44. Its
+verifier rejected a valid segment from another Table and a truncated page.
+`server-direct-faults` recovered one accepted INSERT and one change from the
+saved token after SIGKILL. The [extended installed driver](../../../tests/interfaces/installation/server_direct_history.py)
+then used the same ordinary executable. Both local runs stopped with source
+13 and exclusive segment boundary 4. The stopped WAL placed the signed
+release at 21 and the merge at 22. The released snapshot returned
+`QueryExpired`. The surviving snapshot retained both separate segments.
+The [segment verifier](../../../tests/interfaces/installation/server_direct_projection.py)
+read the same rows from a new merged segment.
+
+Checkpoint 47 covered cleanup through 43. The five SQL receipts had
+accepted/logical positions 2/2, 6/6, 9/9, 12/9 and 30/30. The intervals
+4–26 and 26–50 replayed both updates, the no-op and the delete once each.
+Revoking SELECT denied empty history. Restoration recovered the original
+point before cleanup. This installed run observed release first. The reverse
+order was exercised by the disk child.
+
+On the unchanged runtime, `direct-table-maintenance` covered 258 rows
+across three Tables, ten segments, 48 concurrent writes and the separate
+Stream schedule. Disk admission took 1,165.22 seconds. Flush convergence
+took 3.888 seconds. This signed caller runs separately from installed SQL.
+
+### Captured query comparison
+
+`just test named-relational` verified two one-row inputs and the signed
+locations of both identities in segment 3 for Tables 1062 and 1063.
+The [node fixture](../../../tests/query/execution/direct_captured_query.py)
+enabled only compaction between inspections and restored the original
+settings on restart. Each merge reached an observed physical position of 14
+with logical change position 6. The [caller](../../../tests/query/execution/direct_captured_query.zig)
+reopened the same job and compared its original source cuts before consuming
+output. Both the merge and deleting absent key 999 preserved freshness.
+Deleting key 1 made both aliases stale while an independent right Table
+stayed fresh. The join on key 0 still delivered count 1 and a verified end.
+Conflict, unavailability, denial and a renamed definition stayed distinct.
+`just test relational-maintenance` separately passed backfill, revision,
+delta, cleanup and retirement checks.
+
+### Repeated installed controls
+
+The clean merged checkout used fresh installations and the [disk lock](../../../tests/runner/README.md#concurrent-local-disk-proofs)
+for each arm. Both `just test::mutation-latency --rows 8 --repeat 3 --read-repeat 3`
+runs verified 21 mutations and 15 reads without unknown outcomes. Exclusive
+admission took 55.49 and 1,667.11 seconds. The median no-op UPDATE changed
+from 58.48 to 211.15 ms on the same executable. Three observations per case
+cannot establish tail latency.
+
+The [console gate](../../../tests/performance/console/gate.py) used the
+[existing budgets](../../../tests/performance/console/budgets.json) with
+four logical CPUs, default startup, two retained restarts, five independent
+installations of 15 cycles each, two warm reads and a 10 ms statement worker
+interval. Each installation shared its post-bootstrap node cache with
+later queries. Neither driver overrode the default resident page count.
+
+Both local runs completed all 3,975 statements. Each `--check-only` pass
+recomputed the same report from the six original transcripts, including
+the same violations. The private `control-1` and `control-2` directories
+retain the mutation results, console reports, transcripts and reassessments.
+Durations below are in milliseconds. Recurring classes use the largest
+per-installation median. PSS growth compares the last cycle with cycle 1.
+
+| Measurement | Local 1 | Local 2 | Hosted merge | Hosted PR |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh readiness | 3,414 | 12,587 | 1,339 | 1,535 |
+| First verified result | 3,573 | 12,914 | 1,416 | 1,619 |
+| Retained readiness, median | 920 | 1,531 | 585 | 626 |
+| Retained first result, median | 1,078 | 1,855 | 665 | 708 |
+| Warm Table read | 18 | 19 | 12 | 9 |
+| Table read after write | 432 | 290 | 27 | 30 |
+| Table write | 290 | 206 | 21 | 23 |
+| PSS growth ratio | 1.1734 | 1.1612 | 1.0824 | 1.0854 |
+| Failed comparisons | 45 | 47 | 0 | 0 |
+
+The [merge run](https://github.com/spoke-sh/transit/actions/runs/51218145578/job/158201657941)
+and [PR test merge](https://github.com/spoke-sh/transit/actions/runs/51201966206)
+used Git tree `43486bd33d5173efa9af72d71ca2baadd862ff64` at distinct
+commits `25ae0ea17` and `0bb56d7c4`. Archived artifacts `17615992672`
+and `17608213143` matched their published digests. Reassessment passed
+both. The hosted hardware and installations differ from the local controls.
+
+Locally, fresh readiness crossed the 6,661 ms limit in the second run.
+Provisioning grew from 1,639 to 7,251 ms within one successful attempt
+each. The first repeatable failure was `refresh_read` against 99.6 ms.
+Across the ten installations the median `select_after_write` submission
+took 285–445 ms and fetch took 0–1 ms. Both runs also exceeded the PSS
+ratio limit of 1.15 with seven processes. Three one-second device samples
+per run showed average flush waits of 2.30–2.43 ms. Device totals alone
+cannot attribute a delay to a statement.
+
+Three separate diagnostic runs used the same four CPUs under exclusive
+disk admission. They leave the two failed controls intact.
+
+- With `--startup-default --startup-restarts 2 --startup-debug`, fresh
+  readiness took 11,815 ms. The supervisor reported 27 native submissions
+  and 201 journal checkpoints with 3,003 and 2,179 ms of exclusive time
+  respectively. The startup trace reported no loss. These times include
+  waits and cover the whole startup attempt.
+- With `--instrument --local-trace` the separate fault fixture completed
+  three cycles. It retained 357 events but reported 111 drops and 111,010
+  suppressions. Those events cannot establish complete request counts.
+- A separate three-cycle run traced only `fsync` and `fdatasync` in the
+  ordinary console installation and its descendants. All 159 statements
+  completed. In each of the nine SELECT windows after INSERT, UPDATE or
+  DELETE, 48–57 successful sync calls started. Their combined intervals,
+  clipped to the window and counting overlaps once, occupied 228–269 ms.
+  Five of six following warm one-row reads saw no such calls. One saw
+  three. The trace adds overhead and includes concurrent maintenance.
+  It cannot assign those calls to a specific request or count physical
+  device flushes. PSS does not measure heap allocation. Neither run
+  establishes a matched performance improvement.
+
+### Clean checkout results for the compaction tests
+
+The [committed test candidate](https://github.com/spoke-sh/transit/tree/f5991f8cb4586dabefa2843cf2d387d5fccb7364)
+used `just ci clean --lane NAME` with a private work root on physical disk.
+The [runner](../../../tests/runner/ci_clean.py) retained completion records
+under `.cache/ci/clean/f5991f8cb458-transit-ci-*/`. Failed attempts have
+their own logs and installations. A session interruption stopped the first
+`core` and `storage-query` runs. Fresh checkouts passed all 30 `core`
+tasks and all five `interfaces-relational` tasks.
+
+In `installation-ui` a host library path paired PostgreSQL 18.6's `psql`
+with 16.15's `libpq`. Clearing the inherited path restored the pinned
+library and `server-logging` passed. A fresh run passed the new release case
+but the separate collection case recorded one 2,002 ms scan timeout against
+a 2,000 ms deadline. Both owners reached the wait phase. The next run
+passed collection but Board's `managed-verify` reached its 900-second limit.
+The final run passed all 24 tasks, including both cases. Its signed release
+again preceded the merge at 21 and 22. Collection completed 3,309 marking
+and 2,875 sweep steps with no scheduler failures and retained the original
+cuts at 4, 22 and 44.
+
+Two further `storage-query` attempts passed the direct Table tests and
+transactional queries. One passed Exchange, then Station's `timers_pool`
+timed out at 180 seconds after 19 successful tasks. The same binaries passed
+that case alone in 126 seconds on a new installation. The other attempt
+passed 16 tasks before Exchange growth reached 3,600 seconds. The caller
+reported 256 request chunks and no final saved descriptor. The response
+and terminal outcome remain unverified. No uncertain operation was replayed
+as a fresh write. Neither attempt qualifies the full lane.
+
 ## Interrupted local collection and fixed-cut Table flush — 2026-12-21
 
 After an owner dies, which files can a collector still remove and which
