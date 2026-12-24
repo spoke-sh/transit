@@ -17,6 +17,66 @@ from performance.mutations.mutation_latency import distribution
 from performance.console.startup import timings as startup_timings, run as startup_run
 
 
+class ReadWork(unittest.TestCase):
+    def rows(self):
+        from performance.console import read_work as work
+        cut = 0
+        for index, (cycle, case) in enumerate(work.EXPECTED, 1):
+            ticket = f'{index:032x}'
+            row = dict.fromkeys(work.FIELDS, 0)
+            empty = dict.fromkeys(work.IO, 0)
+            ops = {key: dict(dict.fromkeys(work.TIMING, 0), io=empty.copy()) for key in work.OPERATIONS}
+            row.update(ordinal=index, activation=7, session=8, ticket=ticket,
+                       requests=1, finished=1, execute=1, authorization=1,
+                       background=dict(empty, file_sync=1, file_ok=1), unassigned=empty.copy(),
+                       owners={key: empty.copy() for key in work.OWNERS}, operations=ops)
+            ops['other']['calls'] = 1
+            if case.startswith('select_'):
+                if case in ('select_cold', 'select_after_write', 'select_after_update', 'select_after_delete'):
+                    cut += 1
+                    row['first' if cut == 1 else 'replace'] = 1
+                    for key in ('pin', 'stage', 'bind' if cut == 1 else 'update'):
+                        ops[key]['calls'] = 1
+                    ops['release']['calls'] = int(cut > 1)
+                    ops['pin']['io']['writes'] = row['owners']['table']['writes'] = 1
+                else:
+                    row['borrow'] = 1
+                row.update(cut=cut, changed_lsn=cut, closed=1)
+            yield [cycle, case, ticket, row, 5]
+
+    def verify(self, rows, binary='a'):
+        from performance.console.read_work import Verifier
+        verifier = Verifier({'node': 'a'})
+        for args in rows:
+            verifier.accept(*args)
+        verifier.complete({'node': binary})
+
+    def test_attribution_requires_exact_join_and_completion(self):
+        rows = list(self.rows())
+        self.assertEqual(len(rows), 159)
+        self.verify(rows)
+        for bad in (rows[:-1], rows[:1] + rows, [rows[1], rows[0], *rows[2:]], rows + rows[:1]):
+            with self.assertRaises(ValueError):
+                self.verify(bad)
+        with self.assertRaises(ValueError):
+            self.verify(rows, binary='b')
+        for key in ('activation', 'session', 'ticket', 'ordinal', 'lost', 'children',
+                    'finished', 'execute', 'closed', 'cut', 'changed_lsn', 'confirmed'):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bad = copy.deepcopy(rows[:2])
+                bad[1][3][key] = 0 if bad[1][3][key] else 1
+                self.verify(bad + rows[2:])
+
+    def test_correct_process_sum_does_not_prove_foreground_work(self):
+        rows = list(self.rows())
+        warm = rows[1][3]
+        for key in ('file_sync', 'file_ok'):
+            warm['background'][key] = 0
+            warm['operations']['other']['io'][key] = warm['owners']['table'][key] = 1
+        with self.assertRaisesRegex(ValueError, 'Warm read'):
+            self.verify(rows)
+
+
 class StartupTimings(unittest.TestCase):
     def test_failed_launch_is_reported_without_private_exception_text(self):
         fixture = type('Fixture', (), {'no_ui': True})()
