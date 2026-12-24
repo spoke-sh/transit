@@ -100,7 +100,8 @@ def staged_objects(directory, definition, before):
         key = raw[120:120 + length]
         assert path.name == sha256(key).hexdigest()
         digest = raw[56:88]
-        content = (store / "objects" / f"{path.name}-{digest.hex()}.data").read_bytes()
+        suffix = "tman" if key.endswith(b".tman") else "data"
+        content = (store / "objects" / f"{path.name}-{digest.hex()}.{suffix}").read_bytes()
         assert len(content) == struct.unpack_from("<Q", raw, 48)[0] and sha256(content).digest() == digest
         yield key.decode(), digest, content
 
@@ -117,3 +118,15 @@ def staged_archive(directory, definition, before, frames):
             pages.add(digest)
     assert not history and pages
     return pages
+
+
+def staged_checkpoint(directory, definition, before, frames):
+    # A checkpoint freezes the accepted archive publication at position 5.
+    # Compare both fields before a fresh writer can restage the object.
+    _, state = decode(frames, definition, 2)
+    (key, digest, content), = staged_objects(directory, definition, before)
+    assert key == f"table-checkpoints/{digest.hex()}.tman"
+    assert content[:40] == b"TCHECK1\0" + definition
+    basis = json.loads(content[40:])
+    assert basis["root"] == state["root"] and octets(basis["chain"]) == state["chain"]
+    return len(content), digest
