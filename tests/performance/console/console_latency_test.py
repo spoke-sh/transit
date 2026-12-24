@@ -67,6 +67,34 @@ class ReadWork(unittest.TestCase):
                 bad[1][3][key] = 0 if bad[1][3][key] else 1
                 self.verify(bad + rows[2:])
 
+    def test_lost_observation_or_interrupted_oracle_cannot_complete(self):
+        from performance.console.read_work import Driver
+        with tempfile.TemporaryDirectory() as root:
+            for index, failure in enumerate(('lost', 'prefix', 'private', 'overflow')):
+                with self.subTest(failure=failure), redirect_stdout(io.StringIO()) as output:
+                    driver = Driver(Path(root) / str(index), {'cli': __file__}, False)
+                    driver.begin(0, 'select_cold')
+                    row = next(self.rows())[3]
+                    row['ticket'] = driver.marker.read_text()
+                    if failure == 'lost':
+                        probe = Mock()
+                        probe.snapshot.side_effect = EOFError('private')
+                        driver.interrupt(probe)
+                    else:
+                        driver.stop()
+                        if failure == 'private':
+                            row['sql'] = 'private'
+                        driver.result.write_text('x' * 16385 if failure == 'overflow' else json.dumps(row))
+                        if failure == 'prefix':
+                            driver.collect({'local:table': 5})
+                            self.assertEqual(output.getvalue(), '')
+                        else:
+                            with self.assertRaises(ValueError):
+                                driver.collect({'local:table': 5})
+                        driver.interrupt(Mock())
+                    self.assertEqual(json.loads(output.getvalue())['outcome'], 'interrupted')
+                    self.assertNotIn('private', output.getvalue())
+
     def test_correct_process_sum_does_not_prove_foreground_work(self):
         rows = list(self.rows())
         warm = rows[1][3]

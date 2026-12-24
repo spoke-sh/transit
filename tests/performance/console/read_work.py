@@ -1,5 +1,9 @@
 """Private, bounded work attribution for the installed three-cycle console proof."""
 from collections import Counter
+import json
+import secrets
+
+from performance.console.console_latency import digest
 
 from performance.console.gate import STATEMENT_CASES, require
 
@@ -106,3 +110,66 @@ class Verifier:
     def complete(self, binaries):
         require(len(self.tickets) == len(EXPECTED), 'Incomplete console sequence')
         require(self.binaries == binaries, 'Executable changed during run')
+
+
+class Driver:
+    """One private ticket, one bounded result, no identifier on the SQL wire."""
+    def __init__(self, directory, binaries, confirm):
+        self.directory = directory
+        self.directory.mkdir(mode=0o700)
+        self.marker = directory / 'request'
+        self.result = directory / 'result'
+        self.installation = secrets.token_hex(16)
+        self.binaries = binaries
+        self.verifier = Verifier(self.hashes(), confirm=confirm)
+        self.pending = None
+
+    def hashes(self):
+        return {name: digest(path) for name, path in self.binaries.items()}
+
+    def begin(self, cycle, case):
+        # Reaching the next call means the previous case's independent row,
+        # completion and count assertions have returned successfully.
+        self.verified()
+        ticket = secrets.token_hex(16)
+        self.pending = dict(phase='read_work', installation=self.installation,
+                            cycle=cycle, case=case, ticket=ticket,
+                            ordinal=len(self.verifier.tickets) + 1)
+        with self.marker.open('x') as marker:
+            marker.write(ticket)
+
+    def stop(self):
+        self.marker.unlink()
+
+    def collect(self, attempts):
+        with self.result.open('rb') as stream:
+            data = stream.read(16385)
+        require(len(data) <= 16384, 'Work record overflow')
+        row = json.loads(data)
+        current = self.pending
+        self.verifier.accept(current['cycle'], current['case'], current['ticket'], row, sum(attempts.values()))
+        self.result.unlink()
+        current.update(row)
+
+    def verified(self):
+        if self.pending is not None:
+            require('owners' in self.pending, 'Missing diagnostic result')
+            print(json.dumps(dict(self.pending, outcome='verified')), flush=True)
+            self.pending = None
+
+    def interrupt(self, probe):
+        if self.pending is None:
+            return
+        try:
+            if self.marker.exists():
+                self.stop()
+                probe.snapshot()
+        except Exception:
+            pass  # Preserve the original failure, even if the owner is gone.
+        print(json.dumps(dict(self.pending, outcome='interrupted')), flush=True)
+
+    def complete(self):
+        self.verified()
+        self.verifier.complete(self.hashes())
+        print(json.dumps(dict(phase='read_work_complete', installation=self.installation,
+                              confirmed=self.verifier.confirm, statements=len(EXPECTED))), flush=True)
