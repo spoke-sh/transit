@@ -13,13 +13,12 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** [Measure the storage work of one Table read](#measure-the-storage-work-of-one-table-read)
-after a one-row INSERT, then repeat the SELECT on the same connection.
-Explain which writes and syncs the reader caused, which came from background
-work and whether the second read reused the original snapshot. Use this
-evidence to decide what to change in P5.2. Keep the
-[installed comparison](#repeat-the-installed-control) and the
-[remaining maintenance faults](#remaining-maintenance-faults) separate.
+**Next delivery:** Change the writer epoch between archive staging and
+acceptance in the [maintenance fault fixture](#remaining-maintenance-faults).
+Verify that the old root remains authoritative until the original target
+publishes once under the current owner. Repeat the [ordinary controls](#repeat-the-installed-control)
+on a reserved host. The [Table read measurement](#table-read-attribution)
+now identifies a storage cost to investigate in P5.2.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
 P1–P3 and P7 supply the owners and regression cases. The first two units
@@ -31,7 +30,7 @@ distinguishes prior results from these gates.
 **Planning review target:** 2026-12-30. Check isolated disk availability
 with the P0 and P5 owners, compare the repeated controls and estimate
 the remaining fault runs with the P4 owner.
-The observed variability and missing per-statement storage counters prevent
+The observed timing variability and remaining maintenance faults prevent
 a completion forecast. Revisit the estimate with measured lane times, disk
 admission delays, runner availability and engineering capacity. If still
 blocked, name the outstanding dependency and set the next review date.
@@ -1653,8 +1652,8 @@ item open. The mutation runner needs at least 20 samples per case for p95 and
 
 #### Measure the storage work of one Table read
 
-**P5.1a** will supply the missing P0 measurement for one persistent local
-console session. The [two controls](../history/qualification/storage.md#repeated-installed-controls)
+**P5.1a** supplies [per-statement counts](#table-read-attribution) for one
+persistent local console session. The [two controls](../history/qualification/storage.md#repeated-installed-controls)
 reported 432 and 290 ms for `refresh_read` against 99.6 ms. Five of six
 warm one-row reads overlapped no syncs. The nine reads after writes each
 overlapped 48–57. Those windows include unrelated tasks, and the debug
@@ -1681,7 +1680,7 @@ metrics require separate review.
   timing. Preserve readiness, verified first result and PSS separately.
   Preserve failed arms. The diagnostic and its tests can proceed if host
   isolation is unavailable. The comparison stays open.
-- [ ] **2. Define the diagnostic record and its verifier first.** Extend
+- [x] **2. Define the diagnostic record and its verifier first.** Extend
   [statements.py](../../tests/performance/console/statements.py) and the
   [console tests](../../tests/performance/console/console_latency_test.py).
   Identify an installation, SQL activation, session, cycle and statement
@@ -1692,7 +1691,7 @@ metrics require separate review.
   changed counts and completion checks independent of the counters.
   Reject duplicated, missing or reordered
   statements, changed executables and observations from another activation.
-- [ ] **3. Follow the local call.** Carry the private diagnostic context
+- [x] **3. Follow the local call.** Carry the private diagnostic context
   from [SQL session](../../packages/zig/transit-sql-service/src/Session.zig)
   submission through fetch and close. In
   [ReadCache](../../packages/zig/transit-sql/src/ReadCache.zig) distinguish
@@ -1703,10 +1702,11 @@ metrics require separate review.
   [Table service](../../apps/transit-node/LocalTableService.zig).
   Separate admission wait, owner work and delivery. Include failed attempts.
   One dispatch observed at both ends counts once.
-- [ ] **4. Account for writes at their owners.** Extend the existing
-  [request observations](../../packages/zig/transit-backend-local/src/Diagnostics.zig)
-  through [DataStore](../../packages/zig/transit-backend-local/src/DataStore.zig)
-  and [publication](../../packages/zig/transit-backend-local/src/Backend.zig).
+- [x] **4. Account for writes at their owners.** Follow
+  [DataStore](../../packages/zig/transit-backend-local/src/DataStore.zig)
+  calls through [publication](../../packages/zig/transit-backend-local/src/Backend.zig)
+  with private request scopes. The shared [diagnostics](../../packages/zig/transit-backend-local/src/Diagnostics.zig)
+  keep their existing fields.
   Separate catalog, Table and allocation inventory appends from immutable
   object writes. Count bytes successfully written, file and directory sync
   attempts, successes and failures in [DiskWal](../../packages/zig/transit-storage/src/DiskWal.zig)
@@ -1715,7 +1715,7 @@ metrics require separate review.
   and join its children before publishing totals. A sync has no byte count
   of its own. Report logical payload bytes and physical write requests
   separately. Do not sum overlapping durations.
-- [ ] **5. Export and check bounded results.** Extend the
+- [x] **5. Export and check bounded results.** Extend the
   [instrumented fixture](../../tests/performance/console/console_latency.py)
   with an opt-in diagnostic that emits one summary per completed or
   interrupted statement. Keep this path out of the ordinary timing run.
@@ -1729,10 +1729,12 @@ metrics require separate review.
   Exclude SQL text, credentials, tokens, row bytes and durable handles from
   the new output. Recheck P0.5 against the final diff.
 
-Use the [acceptance cases](#acceptance-for-table-read-attribution) to select
-a P5.2 hypothesis for review unit 4. The diagnostic can close independently
-of a failed control. Larger reads, recovery and maintenance-active
-measurements remain open in P5.
+Use the [recorded owner split](#table-read-attribution) to investigate
+whether staging a recovery record and updating its slot can share a
+bounded allocation and object publication batch. Before changing any
+barrier, prove the original owner remains recoverable after each lost
+reply. Larger reads, recovery and maintenance-active measurements remain
+open in P5.
 
 #### Waiting and readiness
 
@@ -2275,7 +2277,7 @@ remains attributable to that test merge.
 
 ### Acceptance for Table read attribution
 
-- [ ] **P5.1a correctness.** Run a three-cycle diagnostic using the existing
+- [x] **P5.1a correctness.** Run a three-cycle diagnostic using the existing
   statement schedule with one repetition, two warm reads and the 10 ms
   worker interval. Verify all 159 statements. Require complete foreground
   attribution for the Table cases below on one connection with no competing
@@ -2307,7 +2309,7 @@ remains attributable to that test merge.
   on the final changes, including the ordinary console and SQL type checks
   in the pinned experience shell and affected clean lanes on committed HEAD.
   Reassess the original uninstrumented reports from their own transcripts.
-- [ ] **Decision.** Record the diagnostic results, unavailable counters,
+- [x] **Decision.** Record the diagnostic results, unavailable counters,
   failed runs and ordinary controls separately in
   [performance qualification](../history/qualification/performance.md).
   Rank the work per verified read by owner. If pin replacement dominates,
@@ -2554,6 +2556,22 @@ Record unexecuted platforms separately. Preserve historical artifacts and
 pinned retained installations.
 
 ## Delivered scope and evidence
+
+### Table read attribution
+
+The [installed diagnostic](../history/qualification/performance.md#storage-work-per-verified-table-read--2026-12-23)
+verified 159 statements on each of two fresh installations at
+[7f79b54a2](https://github.com/spoke-sh/transit/tree/7f79b54a242750101e15472113eef7497c02f6b8).
+Nine reads after changes each issued 48–57 foreground syncs. All 23
+unchanged borrows reused their cut without writing. Allocation tracking
+and immutable objects accounted for 381 of 462 replacement syncs.
+A separate run confirmed all 33 Table snapshots using the original owner.
+
+P0.5 keeps the shared definition. The [fixture](../../tests/interfaces/installation/ReadWork.zig)
+uses private files and compile-time hooks. No public operation, stored
+format, signing input, schema, ABI or generated binding changed. The
+[ordinary controls](#repeat-the-installed-control) still require a reserved
+host. This result establishes work counts only.
 
 ### Compaction readers
 
