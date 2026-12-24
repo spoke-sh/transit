@@ -13,13 +13,13 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** Isolate the first recurring console budget miss on the
-[unchanged installed runtime](#repeat-the-installed-control). Measure the
-submission work behind Table reads after a write. Separate the device cost
-from the requests made per verified result. The [compaction cases](#compaction-readers)
-cover reader release, restart and captured freshness. Finish the remaining
-[P4.5 fault inventory](#p4--schedule-archival-checkpoints-compaction-and-collection)
-before combining workloads in P4.4.
+**Next delivery:** [Measure the storage work of one Table read](#measure-the-storage-work-of-one-table-read)
+after a one-row INSERT, then repeat the SELECT on the same connection.
+Explain which writes and syncs the reader caused, which came from background
+work and whether the second read reused the original snapshot. Use this
+evidence to decide what to change in P5.2. Keep the
+[installed comparison](#repeat-the-installed-control) and the
+[remaining maintenance faults](#remaining-maintenance-faults) separate.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
 P1–P3 and P7 supply the owners and regression cases. The first two units
@@ -28,9 +28,9 @@ combined installed evidence and fixes for measured gaps. P8 requires all
 four acceptance matrices on one candidate. The [source review](#starting-point-for-the-remaining-work)
 distinguishes prior results from these gates.
 
-**Planning review target:** 2026-12-30. Allow one week after the December 23
-review to check isolated disk availability with the P0 and P5 owners, compare
-the repeated controls and cost the remaining fault runs with the P4 owner.
+**Planning review target:** 2026-12-30. Check isolated disk availability
+with the P0 and P5 owners, compare the repeated controls and estimate
+the remaining fault runs with the P4 owner.
 The observed variability and missing per-statement storage counters prevent
 a completion forecast. Revisit the estimate with measured lane times, disk
 admission delays, runner availability and engineering capacity. If still
@@ -484,7 +484,7 @@ reviewer needs. Mark a checklist item complete only when its full scope passes.
 
 | Order | Work and prerequisites | Hand off for review |
 | --- | --- | --- |
-| 1 | [P0](#p0--freeze-the-contracts-and-baseline) and the first [P8.1 case](#first-installed-proof), using P1–P3 and P7 unchanged | Frozen control, compatibility inventory, executable WAL-to-segment test and a failing control for false attribution |
+| 1 | [P0](#p0--freeze-the-contracts-and-baseline), [P5.1a attribution](#measure-the-storage-work-of-one-table-read) and the first [P8.1 case](#first-installed-proof), using P1–P3 and P7 unchanged | Frozen control, compatibility inventory, executable WAL-to-segment test and a failing control for false attribution |
 | 2 | [P4.2 retained history](#retained-history-across-restart), [P4.3 collection](#collect-unreachable-objects-across-restart), [P4.5a flush recovery](#recover-an-interrupted-table-flush), [P4.5b–c compaction](#release-a-pin-during-compaction) and remaining [P4.5 faults](#p4--schedule-archival-checkpoints-compaction-and-collection) | Check interrupted maintenance against the original receipts, reads and allocation identities. Closing this unit still requires the controls in 1. |
 | 3 | [P4.4](#combined-resource-test) after 2 | Mixed-workload pressure test, bounded work and cost measurements with a verified recovery path under saturation |
 | 4 | [P5.1–P5.3 and P5.5](#p5--qualify-and-reduce-the-remaining-live-read-and-wait-costs) using 1 and 3 | A measured reduction in work and latency for the selected bottleneck, with matched controls and intact read and recovery guarantees |
@@ -573,8 +573,11 @@ The [December control](../history/qualification/storage.md#installed-table-histo
 completed the isolated mutation runs but missed 49 console budgets. Fresh
 readiness took 19,511 ms against 6,661 ms. The cause remains open.
 
-- [ ] Start from a clean checkout of [`25ae0ea17`](https://github.com/spoke-sh/transit/tree/25ae0ea179e4521a92c9f86d99ee1ee71c8d0c43).
-  Freeze P0.1 inputs and rerun the [first installed proof](#first-installed-proof)
+The previous pair used [`25ae0ea17`](https://github.com/spoke-sh/transit/tree/25ae0ea179e4521a92c9f86d99ee1ee71c8d0c43).
+Keep those transcripts with their own runtime and driver identities.
+
+- [ ] On the [new baseline](#measure-the-storage-work-of-one-table-read),
+  freeze P0.1 inputs and rerun the [first installed proof](#first-installed-proof)
   before changing fixtures. Use one otherwise idle physical host with
   [coordinated disk access](../../tests/runner/README.md#concurrent-local-disk-proofs).
   Record disk wait and compilation separately. The console gate acquires
@@ -614,7 +617,7 @@ completed but missed the same read budget. The median no-op UPDATE varied
 by 153 ms. The worst installation's median Table read after write varied
 by 142 ms. The shared machine does not establish a stable noise allowance.
 
-- [ ] P0 and P5.1 should repeat both arms on a reserved host, retaining
+- [ ] Repeat both arms on a reserved host, retaining
   synchronous writes and the same cache and worker settings. For each
   baseline and candidate run five fresh installations with 15 cycles per
   installation. Compare the gate's `refresh_read` statistic across three
@@ -625,6 +628,12 @@ by 142 ms. The shared machine does not establish a stable noise allowance.
   noise allowance for each measure. Require a reduction beyond that range
   in both time and work in every pair with all existing budgets passing.
   Track startup provisioning and PSS growth separately.
+
+Use the [P5.1a diagnostic](#measure-the-storage-work-of-one-table-read)
+to define the work measure before choosing a candidate. First establish
+repeatability on the unchanged build. Reserve the improvement comparison
+for a change with a stated mechanism. A diagnostic-only build has no
+performance improvement to claim.
 
 To pass P0, map each acceptance row to its caller, owner, command, scheduled fault,
 independent assertion and evidence location. Resolve P0.5 for each proposed
@@ -1356,6 +1365,29 @@ introducing a second writer or a production fault hook.
   when the left source becomes stale. Read the captured output through
   verified terminal completion.
 
+#### Remaining maintenance faults
+
+The [compaction readers](#compaction-readers) establish both orders of a
+release and a merge. The next P4.5 review should record the boundary of
+that proof while the P0 controls run. Use the [test recipes](../../tasks/test.just)
+to distinguish a nested disk run from another independent schedule.
+
+- [ ] **P4.5d.** Reconcile the following cases against the original
+  [maintenance obligations](#maintenance-contract-verification). For each,
+  link the exact stop, surviving publication, authority check, retry result
+  and evidence revision. Mark missing observations explicitly.
+
+| Existing checks to inspect | Question that still needs a separate answer |
+| --- | --- |
+| `table-archives`, `table-checkpoints`, `table-compaction`, `local-storage-faults` | If policy or the writer epoch changes between staging and publication, does the original target survive without exposing a partial root? |
+| `local-native-collection`, `local-data-collection`, `local-catalog`, `server-direct-collection` | After a new allocation or reuse across an interrupted sweep, can the collector delete only the original unreachable allocation? Which cases recheck policy and trusted time on restart? |
+| `storage-io-faults` and the installed maintenance caller | Which metadata corruption, sync failure and quota refusals reach a live owner, block unsafe progress and converge after recovery? |
+
+- [ ] Assign each uncovered case to its owning fixture. Start with the
+  first missing publication or reuse race. A component fault and a successful
+  installed run do not prove an installed fault. Keep P4.5 open until those
+  observations exist and keep [P4.4](#combined-resource-test) behind unit 2.
+
 #### Combined resource test
 
 Extend the [maintenance workload](../../tests/storage/tables/maintenance.md)
@@ -1622,6 +1654,89 @@ with the [existing budgets](../../tests/performance/console/budgets.json)
 intact. Report every regression and timeout. An inconclusive result leaves the
 item open. The mutation runner needs at least 20 samples per case for p95 and
 100 for p99. Its small read controls cannot establish beyond-memory behavior.
+
+#### Measure the storage work of one Table read
+
+**P5.1a** will supply the missing P0 measurement for one persistent local
+console session. The [two controls](../history/qualification/storage.md#repeated-installed-controls)
+reported 432 and 290 ms for `refresh_read` against 99.6 ms. Five of six
+warm one-row reads overlapped no syncs. The nine reads after writes each
+overlapped 48–57. Those windows include unrelated tasks, and the debug
+trace dropped events. The [gate](../../tests/performance/console/gate.py)
+groups the first SELECT with reads after INSERT, UPDATE and DELETE. Keep
+that statistic intact and also report each case separately. The first
+question is whether replacing a stale
+[read-cache entry](../../packages/zig/transit-sql/docs/runtime.md) accounts
+for that difference. A result that rules this out is useful.
+
+Implement the following in commit order. Limit the first pass to the
+co-hosted SQL service, the local disk owner and the existing `items`
+workload. Preserve the ordinary gate, v1 operations, cache size, sync order,
+worker cadence and all deadlines. Cache changes, batching and new public
+metrics require separate review.
+
+- [ ] **1. Freeze the input and the expected sequence.** Start with a clean
+  [merge of #523](https://github.com/spoke-sh/transit/tree/5a8683af868c131c3e0cb71cc58fe8ba8cf1365d).
+  Record [P0.1 inputs](#p0--freeze-the-contracts-and-baseline) for the
+  ordinary executable, diagnostic executable and driver separately.
+  Establish the [installed proof](#first-installed-proof) and repeat both
+  [control arms](#repeat-the-installed-control) twice on fresh installations
+  on one reserved host. Measure admission and build time outside statement
+  timing. Preserve readiness, verified first result and PSS separately.
+  Preserve failed arms. The diagnostic and its tests can proceed if host
+  isolation is unavailable. The comparison stays open.
+- [ ] **2. Define the diagnostic record and its verifier first.** Extend
+  [statements.py](../../tests/performance/console/statements.py) and the
+  [console tests](../../tests/performance/console/console_latency_test.py).
+  Identify an installation, SQL activation, session, cycle and statement
+  ordinal. Distinguish repeated warm reads in one cycle. Join attempts and
+  terminal observations by an opaque, run-local identifier. Propagate
+  it with the work across task switches. Lane, thread and time alone
+  cannot identify the caller. Keep the driver's expected rows, matched and
+  changed counts and completion checks independent of the counters.
+  Reject duplicated, missing or reordered
+  statements, changed executables and observations from another activation.
+- [ ] **3. Follow the local call.** Carry the private diagnostic context
+  from [SQL session](../../packages/zig/transit-sql-service/src/Session.zig)
+  submission through fetch and close. In
+  [ReadCache](../../packages/zig/transit-sql/src/ReadCache.zig) distinguish
+  an unchanged borrow, first binding, idle replacement and restart cleanup.
+  Count slot inspection, record staging, token bind/update, pin, scan,
+  release and authorization separately. Follow typed invocations through
+  [local dispatch](../../apps/transit-node/NativeServer.zig) and the
+  [Table service](../../apps/transit-node/LocalTableService.zig).
+  Separate admission wait, owner work and delivery. Include failed attempts.
+  One dispatch observed at both ends counts once.
+- [ ] **4. Account for writes at their owners.** Extend the existing
+  [request observations](../../packages/zig/transit-backend-local/src/Diagnostics.zig)
+  through [DataStore](../../packages/zig/transit-backend-local/src/DataStore.zig)
+  and [publication](../../packages/zig/transit-backend-local/src/Backend.zig).
+  Separate catalog, Table and allocation inventory appends from immutable
+  object writes. Count bytes successfully written, file and directory sync
+  attempts, successes and failures in [DiskWal](../../packages/zig/transit-storage/src/DiskWal.zig)
+  and [DiskObjects](../../packages/zig/transit-storage/src/DiskObjects.zig).
+  Include work delegated to [SyncBatch](../../packages/zig/transit-storage/src/SyncBatch.zig)
+  and join its children before publishing totals. A sync has no byte count
+  of its own. Report logical payload bytes and physical write requests
+  separately. Do not sum overlapping durations.
+- [ ] **5. Export and check bounded results.** Extend the
+  [instrumented fixture](../../tests/performance/console/console_latency.py)
+  with an opt-in diagnostic that emits one summary per completed or
+  interrupted statement. Keep this path out of the ordinary timing run.
+  Use fixed-size counters per active request,
+  explicit background and unassigned totals, a bounded output buffer and
+  loss indicators. A reset, overflow, missing child or lost record invalidates
+  attribution. Collection failure must leave service behavior unchanged.
+  Process-wide [placement counters](../../tests/harness/sql_placement.py)
+  and timestamps are cross-checks only. Preserve the
+  [privacy rules](../handbook/reference/observability.md#correlation-and-privacy).
+  Exclude SQL text, credentials, tokens, row bytes and durable handles from
+  the new output. Recheck P0.5 against the final diff.
+
+Use the [acceptance cases](#acceptance-for-table-read-attribution) to select
+a P5.2 hypothesis for review unit 4. The diagnostic can close independently
+of a failed control. Larger reads, recovery and maintenance-active
+measurements remain open in P5.
 
 #### Waiting and readiness
 
@@ -2161,6 +2276,50 @@ remains attributable to that test merge.
   a runtime defect, preserve the failing case, fix its owner and repeat the
   affected controls. Reconcile the remaining P4.5 faults before starting
   [combined pressure](#combined-resource-test). P8 still requires one candidate.
+
+### Acceptance for Table read attribution
+
+- [ ] **P5.1a correctness.** Run a three-cycle diagnostic using the existing
+  statement schedule with one repetition, two warm reads and the 10 ms
+  worker interval. Verify all 159 statements. Require complete foreground
+  attribution for the Table cases below on one connection with no competing
+  writer. In a separate correctness run, use the existing signed Table
+  observations and the cache's recorded owner to check the definition,
+  logical change position and snapshot identity. Keep those extra requests
+  outside the measured sequence.
+
+| Transition in the existing schedule | Required observation |
+| --- | --- |
+| First empty SELECT, then two warm reads | Verify empty completion each time. Identify the first acquisition and two borrows of the same cut. Closing a borrow leaves the cached pin live. |
+| INSERT key 1 with value 10, then read and repeat | Verify one matched and changed row. Read exactly `(1, 10)`. Account for the stale idle pin release, slot update and new acquisition. Neither warm read may acquire another pin or rewrite the slot. |
+| UPDATE to 100, repeat it and update an absent key | Observe counts `1/1`, `1/0`, `0/0`. The post-change SELECT and later typed read must agree on `(1, 100)`. The no-ops must leave the logical change position and reusable cut intact. |
+| DELETE, read empty, then delete the absent row | Require `1/1` then `0/0`. Verify empty completion on the new cut and reuse after the second DELETE. |
+
+- [ ] **P5.1a isolation.** In a deterministic test, submit a known mix
+  of foreground and maintenance writes with overlapping syncs. Check the
+  split against an independent counting I/O fixture, including short
+  writes, a failed sync and a joined sibling. Reject a report that charges
+  background work to the SELECT even when its aggregate total is correct.
+  In separate cases inject a lost pin reply, denial after buffering and an
+  interrupted result. Preserve the original owner for recovery. No prefix,
+  retry or telemetry event can establish successful completion.
+- [ ] **Verification.** Run the [console verifier](../../tests/performance/console/console_latency_test.py)
+  through `python3 -B tests/runner/launch.py`. Run `just test NAME` for
+  `sql`, `sql-sessions`, `sql-result-allocations`, `server-sql-lifetimes`,
+  `server-sql-faults`, `local-catalog`, `storage-io-faults` and
+  `local-storage-faults`. Run the [validation gates](#validation-and-delivery-gates)
+  on the final changes, including the ordinary console and SQL type checks
+  in the pinned experience shell and affected clean lanes on committed HEAD.
+  Reassess the original uninstrumented reports from their own transcripts.
+- [ ] **Decision.** Record the diagnostic results, unavailable counters,
+  failed runs and ordinary controls separately in
+  [performance qualification](../history/qualification/performance.md).
+  Rank the work per verified read by owner. If pin replacement dominates,
+  identify the redundant operation and its recovery requirement before
+  changing it. If mandatory writes dominate, investigate their measured
+  storage costs. If the split is incomplete, fix the measurement first.
+  Check P0 and P4.2a only against the [full control criteria](#control-and-compaction-acceptance).
+  This slice cannot establish a speedup, complete P5 or start P4.4.
 
 ### Acceptance and measurement matrix
 
