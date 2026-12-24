@@ -563,10 +563,7 @@ pub fn Host(comptime Provider: type) type {
                 };
             }
             fn localWork(self: *Context, invocation: *wire.LocalEndpoint.Invocation) !void {
-                var timer = if (ReadWork != void) ReadWork.begin(if (std.mem.eql(u8, invocation.path, "/table/v1"))
-                    ReadWork.classify((try invocation.requestPtr(Provider.TableHost.Protocol.Request)).action)
-                else
-                    .other);
+                var timer = if (ReadWork != void) ReadWork.begin();
                 defer if (ReadWork != void) {
                     if (timer) |observation| observation.finish();
                 };
@@ -588,7 +585,9 @@ pub fn Host(comptime Provider: type) type {
                 var event: telemetry.Event = .{ .name = "transit.local.request", .level = .debug };
                 if (std.mem.eql(u8, invocation.path, "/table/v1")) {
                     event.route = "/table/v1";
-                    event.operation = (try invocation.requestPtr(Provider.TableHost.Protocol.Request)).transport().operation;
+                    const typed = try invocation.requestPtr(Provider.TableHost.Protocol.Request);
+                    event.operation = typed.transport().operation;
+                    if (ReadWork != void) ReadWork.classify(typed.action);
                 } else if (std.mem.eql(u8, invocation.path, "/v1/query")) {
                     event.route = "/v1/query";
                     event.operation = @tagName((try invocation.requestPtr(g.SignedQuery)).query.kind);
@@ -658,6 +657,9 @@ pub fn Host(comptime Provider: type) type {
                     if (ReadWork != void) {
                         if (timer.*) |*observation| observation.delivering();
                     }
+                    defer if (ReadWork != void) {
+                        if (timer.*) |*observation| observation.delivered();
+                    };
                     return invocation.respondPtr(&result);
                 }
                 return error.LocalRouteMissing;

@@ -40,6 +40,7 @@ pub const Report = struct {
     authorization: u64 = 0,
     children: u64 = 0,
     joined: u64 = 0,
+    slot_inspect: u64 = 0,
     first: u64 = 0,
     replace: u64 = 0,
     borrow: u64 = 0,
@@ -279,8 +280,9 @@ fn sync(raw: ?*anyopaque, file: Io.File) Io.File.SyncError!void {
     return result;
 }
 
-pub fn classify(action: anytype) Operation {
-    return switch (action) {
+pub fn classify(action: anytype) void {
+    if (current.ordinal == 0) return;
+    current.operation = switch (action) {
         .record => |r| if (r == .stage) .stage else .other,
         .client_token => |t| if (t == .bind) .bind else .other,
         .client_progress => |p| switch (p) {
@@ -298,6 +300,7 @@ pub const Timer = struct {
     start: Io.Timestamp,
     admitted: ?Io.Timestamp = null,
     delivery: ?Io.Timestamp = null,
+    delivery_ns: u64 = 0,
     failed: bool = false,
 
     pub fn admit(self: *Timer) void {
@@ -306,11 +309,13 @@ pub const Timer = struct {
     pub fn delivering(self: *Timer) void {
         self.delivery = Io.Clock.awake.now(original);
     }
+    pub fn delivered(self: *Timer) void {
+        if (self.delivery) |start| self.delivery_ns = elapsed(start, Io.Clock.awake.now(original));
+    }
     pub fn finish(self: Timer) void {
         defer self.previous.restore();
         const end = Io.Clock.awake.now(original);
         const admitted = self.admitted orelse end;
-        const delivery = self.delivery orelse end;
         mutex.lockUncancelable(original);
         defer mutex.unlock(original);
         if (!foreground()) return;
@@ -318,18 +323,18 @@ pub const Timer = struct {
         add(&item.calls, 1);
         add(&item.failures, @intFromBool(self.failed));
         add(&item.admission_ns, elapsed(self.start, admitted));
-        add(&item.work_ns, elapsed(admitted, delivery));
-        add(&item.delivery_ns, elapsed(delivery, end));
+        add(&item.work_ns, elapsed(admitted, end) -| self.delivery_ns);
+        add(&item.delivery_ns, self.delivery_ns);
     }
     fn elapsed(start: Io.Timestamp, end: Io.Timestamp) u64 {
         return @intCast(std.math.clamp(start.durationTo(end).toNanoseconds(), 0, std.math.maxInt(u64)));
     }
 };
 
-pub fn begin(operation: Operation) ?Timer {
+pub fn begin() ?Timer {
     if (current.ordinal == 0) return null;
     const previous = current;
-    current.operation = operation;
+    current.operation = .other;
     return .{ .previous = previous, .start = Io.Clock.awake.now(original) };
 }
 

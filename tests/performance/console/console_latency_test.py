@@ -38,11 +38,19 @@ class ReadWork(unittest.TestCase):
                     for key in ('pin', 'stage', 'bind' if cut == 1 else 'update'):
                         ops[key]['calls'] = 1
                     ops['release']['calls'] = int(cut > 1)
-                    ops['pin']['io']['writes'] = row['owners']['table']['writes'] = 1
+                    for owner in ('table', 'catalog', 'inventory', 'objects'):
+                        for field in ('writes', 'logical', 'written_bytes', 'payload_bytes',
+                                      'file_sync', 'file_ok', 'dir_sync', 'dir_ok'):
+                            row['owners'][owner][field] = 1
+                            ops['pin']['io'][field] += 1
                 else:
                     row['borrow'] = 1
-                row.update(cut=cut, changed_lsn=cut, closed=1)
-            yield [cycle, case, ticket, row, 5]
+                ops['scan']['calls'] = 1
+                ops['inspect']['calls'] = int(cut == 1 and case == 'select_cold')
+                row.update(cut=cut, changed_lsn=cut, closed=1, close_result=1,
+                           slot_inspect=int(case == 'select_cold'))
+            row['children'] = row['joined'] = sum(x['calls'] for x in ops.values())
+            yield [cycle, case, ticket, row, 8]
 
     def verify(self, rows, binary='a'):
         from performance.console.read_work import Verifier
@@ -61,7 +69,7 @@ class ReadWork(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(rows, binary='b')
         for key in ('activation', 'session', 'ticket', 'ordinal', 'lost', 'children',
-                    'finished', 'execute', 'closed', 'cut', 'changed_lsn', 'confirmed'):
+                    'finished', 'execute', 'closed', 'cut', 'changed_lsn', 'confirmed', 'slot_inspect', 'close_result'):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 bad = copy.deepcopy(rows[:2])
                 bad[1][3][key] = 0 if bad[1][3][key] else 1
@@ -89,11 +97,11 @@ class ReadWork(unittest.TestCase):
                             row['sql'] = 'private'
                         driver.result.write_text('x' * 16385 if failure == 'overflow' else json.dumps(row))
                         if failure == 'prefix':
-                            driver.collect({'local:table': 5})
+                            driver.collect({'local:table': 8})
                             self.assertEqual(output.getvalue(), '')
                         else:
                             with self.assertRaises(ValueError):
-                                driver.collect({'local:table': 5})
+                                driver.collect({'local:table': 8})
                         driver.interrupt(Mock())
                     diagnostic = json.loads(output.getvalue())
                     self.assertEqual(diagnostic['outcome'], 'interrupted')
@@ -102,6 +110,14 @@ class ReadWork(unittest.TestCase):
                     elif failure != 'prefix':
                         self.assertEqual(diagnostic['lost'], 1)
                     self.assertNotIn('private', output.getvalue())
+
+    def test_silent_storage_probe_cannot_prove_an_acquisition(self):
+        rows = list(self.rows())
+        cold, warm = rows[0][3], rows[1][3]
+        cold['owners'] = warm['owners']
+        cold['operations']['pin']['io'] = warm['operations']['pin']['io']
+        with self.assertRaisesRegex(ValueError, 'Missing storage work'):
+            self.verify(rows)
 
     def test_correct_process_sum_does_not_prove_foreground_work(self):
         rows = list(self.rows())

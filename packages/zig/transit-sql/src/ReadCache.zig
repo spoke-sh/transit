@@ -97,6 +97,7 @@ fn key(self: *Self, client: c.DirectTableClient, index: usize) !c.DirectClientTo
     return .{ .definition = p.Growth.current_definition, .connection = client.connection, .account = g.AccountIdentity.internal(self.gateway.account, "read-cache", &route), .token = token };
 }
 noinline fn open(self: *Self, client: c.DirectTableClient, index: usize) !?c.DirectClientToken.Progress {
+    if (ReadWork != void) ReadWork.count("slot_inspect");
     return c.DirectClientToken.inspect(client, try self.key(client, index));
 }
 noinline fn bindInitial(self: *Self, client: c.DirectTableClient, index: usize, value: Record) !c.DirectClientToken.Progress {
@@ -278,7 +279,11 @@ noinline fn acquireCurrentMiss(self: *Self, client: c.DirectTableClient, table: 
         try self.bindInitial(client, index, record);
     record.handle = try pinCurrentSnapshot(client, table, record);
     if (ReadWork != void) {
-        if (cached != null) ReadWork.acquired(record, "replace") else if (state != null) ReadWork.acquired(record, "cleanup") else ReadWork.acquired(record, "first");
+        if (cached != null) {
+            ReadWork.acquired(record, "replace");
+        } else if (previous_record != null) {
+            ReadWork.acquired(record, "cleanup");
+        } else ReadWork.acquired(record, "first");
     }
     self.entries[index] = .{ .record = record, .state = next_state, .users = 1 };
     return record;

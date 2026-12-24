@@ -30,7 +30,7 @@ IO = ('logical', 'payload_bytes', 'writes', 'written_bytes', 'write_failed',
 TIMING = ('calls', 'failures', 'admission_ns', 'work_ns', 'delivery_ns')
 FIELDS = ('ordinal', 'activation', 'session', 'requests', 'finished', 'execute',
           'fetch', 'close_result', 'authorization', 'children', 'joined',
-          'first', 'replace', 'borrow', 'cleanup', 'closed', 'changed_lsn',
+          'slot_inspect', 'first', 'replace', 'borrow', 'cleanup', 'closed', 'changed_lsn',
           'cut', 'confirmed', 'lost')
 
 
@@ -86,7 +86,7 @@ class Verifier:
     def accept(self, cycle, case, ticket, row, local_attempts):
         identity, calls, foreground = self.inspect(cycle, case, ticket, row)
         require(row['requests'] == row['finished'] > 0 and row['execute'] == 1 and
-                row['children'] == row['joined'] and not row['lost'], 'Incomplete work attribution')
+                row['children'] == row['joined'] >= sum(calls.values()) and not row['lost'], 'Incomplete work attribution')
         # Placement also covers other callers. It can disprove, never assign, a dispatch.
         require(0 < sum(calls.values()) <= local_attempts, 'Inconsistent placement counters')
         if case.startswith('select_'):
@@ -99,11 +99,21 @@ class Verifier:
         initial = case == 'select_cold'
         require((row['first'], row['replace'], row['borrow'], row['cleanup'], row['closed']) ==
                 (int(initial), int(new), int(not (initial or new)), 0, 1), 'Unexpected cache lifecycle')
-        require(row['cut'] and row['authorization'] and row['confirmed'] == int(self.confirm),
+        require(not any(row['unassigned'].values()) and not any(row['owners']['other'].values()),
+                'Unattributed Table work')
+        require(row['slot_inspect'] == int(initial) and calls['inspect'] >= row['slot_inspect'],
+                'Unexpected slot inspection')
+        require(calls['scan'] and row['close_result'] == 1 and row['cut'] and row['authorization']
+                and row['confirmed'] == int(self.confirm),
                 'Missing Table observation')
         require([calls[k] for k in ('stage', 'bind', 'update', 'pin', 'release')] ==
                 [int(initial or new), int(initial), int(new), int(initial or new), int(new)],
                 'Unexpected recovery slot or pin work')
+        if initial or new:
+            for owner in ('catalog', 'table', 'inventory', 'objects'):
+                item = row['owners'][owner]
+                require(item['logical'] and item['payload_bytes'] and item['written_bytes'] and
+                        item['writes'] and item['file_ok'] and item['dir_ok'], 'Missing storage work')
         cut = row['cut'], row['changed_lsn']
         if new:
             require(cut[0] != self.previous[0] and cut[1] > self.previous[1], 'Stale cut after mutation')
