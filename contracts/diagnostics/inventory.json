@@ -13247,6 +13247,7 @@
         "WorkerHandoff.zig",
         "bootstrap.zig",
         "delivery.zig",
+        "root",
         "std",
         "transit_memory",
         "transit_observability",
