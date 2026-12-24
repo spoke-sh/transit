@@ -1,6 +1,7 @@
 //! HTTP carriage for shared logical SQL sessions. It asserts no native identity;
 //! account authentication and every protected operation remain in the registry.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const builtin = @import("builtin");
 const g = @import("transit_sql_service");
 const api = g.session_protocol;
@@ -163,7 +164,10 @@ pub fn handleConnection(self: *Self, _: std.Io, _: std.mem.Allocator, connection
     const parsed = api.parse(api.Request, a, body) catch |err| return respond(request, try self.registry.failure(a, err));
     defer parsed.deinit();
     if (parsed.value.control() != control) return respond(request, try self.registry.failure(a, error.InvalidSqlLane));
+    const previous_work = if (ReadWork != void) ReadWork.native(parsed.value);
+    defer if (ReadWork != void) previous_work.restore();
     const response = self.registry.request(a, if (working) |*slab| slab.allocator() else a, parsed.value, connection.peer, .{ .until = connection.transport.deadline.deadline }) catch |err| try self.registry.failure(a, err);
+    if (ReadWork != void) ReadWork.count("finished");
     try respond(request, response);
 }
 fn respond(request: *std.http.Server.Request, body: []const u8) !void {

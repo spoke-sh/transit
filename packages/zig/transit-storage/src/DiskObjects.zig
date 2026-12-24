@@ -1,6 +1,7 @@
 //! Per-key conditional publication of immutable disk content. Readers capture
 //! one descriptor and verify only the requested 64 KiB chunks. No object cache.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const p = @import("transit_protocol");
 const object = @import("TransitObjectStore.zig");
 const Self = @This();
@@ -274,6 +275,9 @@ fn stage(self: *Self, key: []const u8, bytes: []const u8, kind: Kind) !Record {
     return record;
 }
 pub fn putImmutable(self: *Self, key: []const u8, bytes: []const u8, expected: [32]u8) !object.ObjectMeta {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.objects);
+    defer if (ReadWork != void) previous_work.restore();
+    if (ReadWork != void) ReadWork.payload(bytes.len);
     try object.validateKey(key);
     if (bytes.len > object.max_object_bytes) return error.ObjectTooLarge;
     if (!std.mem.eql(u8, &digest(bytes), &expected)) return error.ObjectDigestMismatch;
@@ -291,6 +295,9 @@ pub fn putImmutable(self: *Self, key: []const u8, bytes: []const u8, expected: [
 /// barrier. Each descriptor depends on already durable content; partial failure
 /// may expose a subset but never a descriptor whose dependencies are unsynced.
 pub fn putImmutableBatch(self: *Self, batch: []const object.ImmutablePut, output: []object.ObjectMeta) !void {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.objects);
+    defer if (ReadWork != void) previous_work.restore();
+    if (ReadWork != void) for (batch) |item| ReadWork.payload(item.bytes.len);
     try object.validateBatch(batch, output);
     const Ordered = struct {
         index: usize,

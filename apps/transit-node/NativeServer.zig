@@ -1,6 +1,7 @@
 //! Shared native HTTP admission, current-rights checks and snapshot ownership.
 //! Provider composition supplies persistence; these request semantics are shared.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const core = @import("transit_core");
 const wire = @import("transit_client");
 const observations = @import("transit_observability");
@@ -562,6 +563,16 @@ pub fn Host(comptime Provider: type) type {
                 };
             }
             fn localWork(self: *Context, invocation: *wire.LocalEndpoint.Invocation) !void {
+                var timer = if (ReadWork != void) ReadWork.begin(if (std.mem.eql(u8, invocation.path, "/table/v1"))
+                    ReadWork.classify((try invocation.requestPtr(Provider.TableHost.Protocol.Request)).action)
+                else
+                    .other);
+                defer if (ReadWork != void) {
+                    if (timer) |observation| observation.finish();
+                };
+                errdefer if (ReadWork != void) {
+                    if (timer) |*observation| observation.failed = true;
+                };
                 const io = invocation.client.http.io;
                 try invocation.deadline.check(io);
                 if (invocation.client.wait_hint != null and !std.mem.eql(u8, invocation.path, "/v1/query")) return error.InvalidLocalRequest;
@@ -587,6 +598,9 @@ pub fn Host(comptime Provider: type) type {
                 errdefer event.outcome = .failed;
                 const waiting = if (std.mem.eql(u8, invocation.path, "/table/v1")) (try invocation.requestPtr(Provider.TableHost.Protocol.Request)).transport().wait != null else invocation.client.wait_hint != null;
                 const lane = try self.acquire(io, if (control) .control else if (waiting) .wait else .data, invocation.deadline);
+                if (ReadWork != void) {
+                    if (timer) |*observation| observation.admit();
+                }
                 if (started) |before| event.wait_ns = @intCast(@max(0, before.durationTo(std.Io.Clock.awake.now(io)).toNanoseconds()));
                 defer if (started) |before| {
                     const total: u64 = @intCast(@max(0, before.durationTo(std.Io.Clock.awake.now(io)).toNanoseconds()));
@@ -608,14 +622,14 @@ pub fn Host(comptime Provider: type) type {
                 defer server.finishWork();
                 // Each call borrows one authority lane and owner locks only for
                 // that operation, never across a SQL scan or socket drain.
-                if (std.mem.eql(u8, invocation.path, "/table/v1")) return self.localTable(io, lane, control, invocation);
+                if (std.mem.eql(u8, invocation.path, "/table/v1")) return self.localTable(io, lane, control, invocation, &timer);
                 if (std.mem.eql(u8, invocation.path, "/v1/query")) return localQuery(&server, invocation);
                 if (std.mem.eql(u8, invocation.path, "/v1/command")) return self.localCommand(&server, invocation);
                 if (std.mem.eql(u8, invocation.path, "/v1/blocks")) return localBlocks(&server, invocation);
                 if (std.mem.eql(u8, invocation.path, "/v1/payload")) return localPayload(&server, invocation);
                 return error.LocalRouteMissing;
             }
-            noinline fn localTable(self: *Context, io: std.Io, lane: *Lane, control: bool, invocation: *wire.LocalEndpoint.Invocation) !void {
+            noinline fn localTable(self: *Context, io: std.Io, lane: *Lane, control: bool, invocation: *wire.LocalEndpoint.Invocation, timer: anytype) !void {
                 if (comptime @hasDecl(Provider, "TableHost")) {
                     const owner = lane.table orelse return error.LocalRouteMissing;
                     const request = try invocation.requestPtr(Provider.TableHost.Protocol.Request);
@@ -641,6 +655,9 @@ pub fn Host(comptime Provider: type) type {
                         if (err == error.OutOfMemory and budget.exhausted) return if (control) error.ControlCapacity else error.StorageQuota;
                         return err;
                     };
+                    if (ReadWork != void) {
+                        if (timer.*) |*observation| observation.delivering();
+                    }
                     return invocation.respondPtr(&result);
                 }
                 return error.LocalRouteMissing;

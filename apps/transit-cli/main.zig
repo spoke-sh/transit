@@ -2,6 +2,8 @@
 const std = @import("std");
 const Diagnostic = @import("Diagnostic.zig");
 const build_version = @import("build_version");
+const node_role = @import("transit_node_role");
+pub const ReadWork = if (@hasDecl(node_role, "ReadWork")) node_role.ReadWork else void;
 pub const ApplicationTestHost = @import("TestHost.zig");
 pub fn main(init: std.process.Init) !void {
     var diagnostic: Diagnostic = .{};

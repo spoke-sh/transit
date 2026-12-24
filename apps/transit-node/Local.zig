@@ -1,5 +1,6 @@
 //! Local native node composition. Request semantics live in NativeServer.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const core = @import("transit_core");
 const backend = @import("transit_backend_local");
 const telemetry = @import("transit_observability").telemetry;
@@ -97,7 +98,7 @@ pub const Runtime = struct {
         self.* = .{ .init = init, .config = config, .admission = undefined, .owner = undefined, .pages = undefined, .journal = undefined, .engine = undefined };
         try self.admission.init(init.gpa, config.storage);
         errdefer self.admission.deinit();
-        self.owner = try backend.Backend.openWithObjectStorage(init.gpa, init.io, std.Io.Dir.cwd(), config.local_directory, config.storage.limits, config.storage.object_storage);
+        self.owner = try backend.Backend.openWithObjectStorage(init.gpa, if (ReadWork != void) ReadWork.storageIo(init.io) else init.io, std.Io.Dir.cwd(), config.local_directory, config.storage.limits, config.storage.object_storage);
         errdefer self.owner.deinit();
         self.owner.collection_quota = &self.admission.collection;
         self.owner.maintenance_settings = config.storage.maintenance;

@@ -1,6 +1,7 @@
 //! Original-caller catalog policy over the exclusive local native owner.
 //! Request dispatch supplies the digest of its complete canonical request.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const c = @import("transit_catalog");
 const backend = @import("transit_backend_local");
 const core = @import("transit_core");
@@ -193,6 +194,7 @@ pub fn check(self: *Self) !u64 {
 }
 
 pub fn observation(self: *Self) !struct { revision: u64, subject: p.Authorization.Verified } {
+    if (ReadWork != void) ReadWork.count("authorization");
     var value = self.authority(self.observed orelse return error.CatalogDenied, null);
     const guard = value.guard();
     const fence = try guard.acquire(guard.context);

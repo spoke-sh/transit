@@ -1,6 +1,7 @@
 //! Bounded native maintenance. Its cursors are disposable hints;
 //! only signed conditional transitions and committed floors authorize cleanup.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const core = @import("transit_core");
 const wire = @import("transit_client");
 const observations = @import("transit_observability");
@@ -126,6 +127,8 @@ fn timeout(io: std.Io, milliseconds: u32) anyerror!void {
 fn boundedStep(comptime Provider: type, io: std.Io, engine: *Provider.Engine, config: Config, key: core.Ed25519.KeyPair, progress: *Progress(Provider), observation: *observations.Observation, extension: ?Extension(Provider)) !Outcome {
     const Task = struct {
         fn run(e: @TypeOf(engine), c: Config, k: core.Ed25519.KeyPair, state: *Progress(Provider), o: *observations.Observation, extra: ?Extension(Provider)) anyerror!Outcome {
+            const previous_work = if (ReadWork != void) ReadWork.background();
+            defer if (ReadWork != void) previous_work.restore();
             return step(Provider, e, c, k, state, o, extra);
         }
     };

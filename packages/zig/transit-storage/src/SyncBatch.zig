@@ -1,6 +1,7 @@
 //! Bounded independent file barriers. All started work joins on every outcome;
 //! callers publish names and sync directories only after successful completion.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 pub const concurrency = 24;
 
 pub fn sync(io: std.Io, files: []const std.Io.File) !void {
@@ -16,9 +17,23 @@ fn run(io: std.Io, items: anytype, comptime operation: anytype) !void {
         // File barriers wait on I/O even with one CPU. Request concurrency
         // explicitly; async alone runs inline when compute parallelism is zero.
         // A runtime without concurrency still executes safely in bounded order.
-        for (items[offset..][0..count], futures[0..count]) |item, *future|
-            future.* = std.Io.concurrent(io, operation, .{ item, io }) catch
-                std.Io.async(io, operation, .{ item, io });
+        for (items[offset..][0..count], futures[0..count]) |item, *future| {
+            if (ReadWork != void) {
+                const Worker = struct {
+                    fn perform(value: @TypeOf(item), task_io: std.Io, context: ReadWork.Context) Result {
+                        const previous = ReadWork.enter(context);
+                        defer previous.restore();
+                        defer ReadWork.count("joined");
+                        return operation(value, task_io);
+                    }
+                };
+                const args = .{ item, io, ReadWork.capture() };
+                future.* = std.Io.concurrent(io, Worker.perform, args) catch std.Io.async(io, Worker.perform, args);
+            } else {
+                future.* = std.Io.concurrent(io, operation, .{ item, io }) catch
+                    std.Io.async(io, operation, .{ item, io });
+            }
+        }
         var failure: ?anyerror = null;
         for (futures[0..count]) |*future| future.await(io) catch |err| {
             if (failure == null) failure = err;

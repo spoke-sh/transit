@@ -2,6 +2,7 @@
 //! cache; recovery and reads retain at most one frame plus a bounded result page.
 //! Callers serialize access. An uncertain disk mutation poisons this open owner.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const p = @import("transit_protocol");
 const log = @import("TransitLog.zig");
 const Self = @This();
@@ -447,6 +448,9 @@ pub fn append(self: *Self, id: u64, expected_lsn: ?u64, writer: u64, policy: u64
 }
 
 pub fn appendFrames(self: *Self, id: u64, expected_lsn: ?u64, writer: u64, policy: u64, kind: log.FrameKind, payloads: []const []const u8) !log.AppendReceipt {
+    const previous_work = if (ReadWork != void) ReadWork.owner(if (kind == .catalog_ddl) .catalog else if (id == 0) ReadWork.partitionZero() else .table);
+    defer if (ReadWork != void) previous_work.restore();
+    if (ReadWork != void) for (payloads) |payload| ReadWork.payload(payload.len);
     if (payloads.len == 0 or payloads.len > self.options.batch_frames) return error.InvalidWalBatch;
     if (writer == 0 or policy == 0) return error.InvalidWalEpoch;
     var total_bytes: usize = 0;

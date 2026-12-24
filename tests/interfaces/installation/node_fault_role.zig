@@ -2,12 +2,15 @@
 //! The production executable never imports this module or reads its descriptor.
 const std = @import("std");
 const node = @import("node");
+pub const ReadWork = @import("ReadWork.zig");
 pub const LocalRuntime = node.LocalRuntime;
 pub const LocalConfiguration = node.LocalConfiguration;
 
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (args.len > 1 and std.mem.eql(u8, args[1], "__test_native_node")) {
+        if (init.environ_map.get("TRANSIT_TEST_READ_WORK")) |path|
+            ReadWork.configure(init.io, path, init.environ_map.get("TRANSIT_TEST_CONFIRM_CUT") != null);
         var selected = init;
         selected.minimal.args.vector = init.minimal.args.vector[1..];
         return node.main(selected);

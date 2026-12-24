@@ -1,6 +1,7 @@
 //! Private local lifecycle control. The installation supervisor retains account
 //! generations; this host owns only joined tasks and their current configuration.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const host = @import("root.zig");
 const g = @import("transit_sql_service");
 const p = g.wire.protocol;
@@ -184,6 +185,7 @@ pub fn serve(init: std.process.Init, config: Config, endpoint: host.LocalEndpoin
             .performance => unreachable,
             inline else => |value, tag| @unionInit(Action, @tagName(tag), value),
         };
+        if (ReadWork != void and action == .status) ReadWork.boundary();
         apply(init, config, placement.endpoint(), diagnostics, &running, action) catch |err| {
             if (err == error.Canceled) return err;
             try transport.resetDeadline(5000);
