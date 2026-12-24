@@ -26,7 +26,11 @@ ORIGINAL = Build("cc8817bccb5831254f79da4b1a797e35dbb060d0",
                  "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7")
 MERGED = Build("7ba7b89415272dd81f3b55e43b773d5e17735696",
                "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908")
-BUILDS = {build.revision: build for build in (ORIGINAL, MERGED)}
+# Disk admission changes the tested checkout even though the installed
+# schedules and protocol definition are the same.
+ADMITTED = Build("5b30b916a6a0466658e66dd11ecc94e404c2a212", MERGED.definition)
+RESET_BUILDS = (MERGED, ADMITTED)
+BUILDS = {build.revision: build for build in (ORIGINAL, *RESET_BUILDS)}
 DIRECT = "test::direct-table-service"
 SQL = "test::sql-sessions"
 STATION = "test::station-transaction"
@@ -124,7 +128,7 @@ def inspect_lane(root, lane, inventory, lock, build=ORIGINAL):
         if row["exit_code"] != 0:
             report.update(failed_task=task, exit_code=row["exit_code"])
             files.append(path)
-        elif task == TASKS[lane] or (build == MERGED and task in (STATION, EXCHANGE)):
+        elif task == TASKS[lane] or (build in RESET_BUILDS and task in (STATION, EXCHANGE)):
             require(type(log["omitted_bytes"]) is int and log["omitted_bytes"] == 0 and
                     log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
                     f"incomplete {task} log")
@@ -237,7 +241,7 @@ def check_retention(row, build):
     checkpoints = row["checkpoints"]
     require(all(type(n) is int and n > 0 for n in [*checkpoints, row["decision"], row["trim_floor"]]),
             "invalid retention positions")
-    if build == MERGED:
+    if build in RESET_BUILDS:
         stages.extend(["cleared", "cleared"])
         reset = row["truncate_position"]
         require(len(checkpoints) == 3 and type(reset) is int and checkpoints[1] < reset < checkpoints[2],
@@ -293,7 +297,7 @@ def check_truncate(row):
 
 
 def profiles(task, build):
-    # A case is local to its driver. On the merged build each WAL point
+    # A case is local to its driver. On reset builds each WAL point
     # occurs twice, once per action. Never match just the first occurrence.
     if task == DIRECT:
         cases = {
@@ -303,14 +307,14 @@ def profiles(task, build):
             "installed-token-capacity": ("case", token_capacity.CASES, check_capacity),
             "installed-direct-table-decisions": (None, (None,), lambda row, _: check_decisions(row, False)),
         }
-        if build == MERGED:
+        if build in RESET_BUILDS:
             points = tuple((action, point) for action in ("insert", "truncate") for point in append_interruption.POINTS)
             cases[INTERRUPTION] = (("action", "point"), points, lambda row, case: check_interruption(row, case[1]))
         return cases
     cases = {
         "installed-sql-table-decisions": ("parameterized", (False, True), lambda row, _: check_decisions(row, True)),
     }
-    if build == MERGED:
+    if build in RESET_BUILDS:
         cases[TRUNCATE] = (None, (None,), lambda row, _: check_truncate(row))
     return cases
 
@@ -441,7 +445,7 @@ def check_cases(path, task, lock, build=ORIGINAL):
     expected = profiles(task, build)
     missing = {(profile, case) for profile, (_, cases, _) in expected.items() for case in cases}
     report = {"cases": []}
-    if build == MERGED:
+    if build in RESET_BUILDS:
         report["reset_cases"] = []
     inputs = {}
     with path.open("rb") as log:
@@ -469,14 +473,14 @@ def check_cases(path, task, lock, build=ORIGINAL):
                 require(row.get("passed", profile.endswith("-decisions") or profile == TRUNCATE) is True,
                         "missing or failed outcome")
                 check(row, case)
-                if build == MERGED and profile == INTERRUPTION:
+                if build in RESET_BUILDS and profile == INTERRUPTION:
                     digest = row["inputs_sha256"]
                     require(re.fullmatch("[0-9a-f]{64}", digest) and
                             inputs.setdefault(digest, row["action"]) == row["action"],
                             "invalid or reused inputs across actions")
                 if profile == TRUNCATE:
                     report["reset_binaries"] = row["binaries"]
-                if build == MERGED and profile == RETENTION:
+                if build in RESET_BUILDS and profile == RETENTION:
                     report["retention"] = {key: row[key] for key in ("decision", "checkpoints", "truncate_position")}
             except AssertionError:
                 raise ValueError(f"{label} failed schedule assertions on line {line_number}") from None

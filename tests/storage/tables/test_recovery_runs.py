@@ -196,8 +196,7 @@ class RecoveryRuns(LaneCapture):
     def write_log(self):
         self.write_records(runs.SQL, self.rows)
 
-    def merged_sql(self):
-        build = runs.MERGED
+    def merged_sql(self, build=runs.MERGED):
         self.prep["revision"] = self.meta["revision"] = build.revision
         self.prep["phases"][1]["command"][-1] = build.revision
         # No dependency on the order in which Zig runs the installations.
@@ -205,6 +204,17 @@ class RecoveryRuns(LaneCapture):
         for row in self.rows:
             row.update(source=dict(SOURCE, revision=build.revision), definition=build.definition)
         self.write_log()
+
+    def test_matching_definitions_do_not_make_the_sql_captures_interchangeable(self):
+        self.merged_sql(runs.ADMITTED)
+        report = self.verify(build=runs.ADMITTED)
+        self.assertEqual(report["reset_cases"], ["installed_table_truncate"])
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.verify(build=runs.MERGED)
+        self.rows[1]["source"]["revision"] = runs.MERGED.revision
+        self.write_log()
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.verify(build=runs.ADMITTED)
 
     def test_merged_sql_requires_exact_build_and_separate_reset_summary(self):
         with self.assertRaisesRegex(ValueError, "source"):
@@ -455,12 +465,12 @@ class RecoveryRuns(LaneCapture):
                 self.direct([dict(row, **{field: value}) if row is retained else row for row in rows])
 
 
-def station_summary():
+def station_summary(build):
     names = ("small large head begin claim input acquire dispatch draft staged executed decision cleared "
              "poison exception capacity stop stale calls timers_pool services server_services").split()
     principals = [*range(1000, 1018), 1202, 1209, 1210, 1214]
     tools = ("native-authority-fixture", "transit-direct-table-proof", "transit")
-    return dict(profile="private_transactional_station", source=dict(SOURCE, revision=runs.MERGED.revision),
+    return dict(profile="private_transactional_station", source=dict(SOURCE, revision=build.revision),
                 complete=True, passed=True,
                 binaries=[dict(path=name, bytes=7, sha256=digest * 64) for name, digest in zip(tools, "abc", strict=True)],
                 outcomes=[dict(case=name, worker_sigkill=2 <= i <= 12 or i == 21,
@@ -484,11 +494,11 @@ def exchange_records():
 class StorageRuns(LaneCapture):
     lane = "storage-query"
     tasks = [runs.DIRECT, runs.EXCHANGE, runs.STATION]
-    build = runs.MERGED
+    build = runs.ADMITTED
 
     def setUp(self):
         super().setUp()
-        self.station = station_summary()
+        self.station = station_summary(self.build)
         tools = [dict(path="transit-token-contention-node", bytes=9, sha256="d" * 64), self.station["binaries"][1]]
         self.write_records(runs.DIRECT, [dict(row, binaries=tools, source=self.station["source"],
                                              definition=self.build.definition, passed=True) for row in direct_rows(True)])
@@ -518,6 +528,7 @@ class StorageRuns(LaneCapture):
             ([dict(row, outcomes=cases[:-1] + cases[19:20])], "inventory"),
             ([dict(row, outcomes=cases[::-1])], "order"),
             ([dict(row, source=SOURCE)], "source"),
+            ([dict(row, source=dict(SOURCE, revision=runs.MERGED.revision))], "source"),
             ([dict(row, binaries=row["binaries"][:-1])], "binaries"),
             ([dict(row, binaries=row["binaries"][::-1])], "binary identity"),
         ]:
@@ -528,7 +539,7 @@ class StorageRuns(LaneCapture):
     def test_station_rejects_changed_recovery_with_matching_hashes(self):
         for field, value in (("passed", 1), ("original_binding_unchanged", False), ("worker_sigkill", True),
                              ("replacement_principal", 1202), ("owner_sigkill_restarts", True)):
-            row = station_summary()
+            row = station_summary(self.build)
             row["outcomes"][19][field] = value
             self.write_records(runs.STATION, [row])
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, "timers_pool"):

@@ -160,6 +160,7 @@ source or contract definition.
 | --- | ---: | ---: |
 | [Original single-decision build](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0) (default) | 20 | 2 |
 | [Merged settings build](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696) | 20 plus 8 empty reset interruptions | 2 plus 1 reset summary |
+| [Exclusive disk admission](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212) | 20 plus 8 empty reset interruptions | 2 plus 1 reset summary |
 
 Run the full `storage-query` and `interfaces-sql` lanes sequentially on
 the same clean revision. Leave `TRANSIT_STATION_TRANSACTION_CASES` and
@@ -177,13 +178,16 @@ For a failed task, supply the retained work directory containing
 task and checks any earlier completed schedules. This diagnostic always
 exits nonzero. Keep each attempt separate even when a focused repeat passes.
 
-For the merged build, use this command. Omit the `--revision` line only
-when reviewing the original pair of captures.
+Use the exact revision for both captures. The two reset builds share a
+contract definition but their lane results cannot be paired. This example
+checks the disk admission build. For the merged settings build substitute
+its full revision from the table. Omit `--revision` only for the original
+single-decision build.
 
 ```sh
 nix develop --command python3 -B tests/runner/launch.py \
   tests/storage/tables/recovery_runs.py \
-  --revision 7ba7b89415272dd81f3b55e43b773d5e17735696 \
+  --revision 5b30b916a6a0466658e66dd11ecc94e404c2a212 \
   "$storage_capture" "$sql_capture"
 ```
 
@@ -192,14 +196,14 @@ source, contract definition, log digests and recorded binary identities.
 Exit zero requires both complete lanes, untruncated installed task logs and
 the [expected Table schedules](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#local-table-recovery-acceptance).
 Each lane's `cases` lists its recovery schedules. For the
-[merged build](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#merged-build-acceptance),
+[reset schedules](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#merged-build-acceptance),
 `reset_cases` lists the extra schedules. The direct retention record is
 counted once and covers both sides of the reset. Compare its three
 checkpoint positions and reset position in `retention`. The SQL
 `reset_binaries` identify all seven roles. The node and gateway must match
 both SQL decision runs within that task.
 
-On the merged build, two more entries under `lanes.storage-query` show
+On both reset builds, two more entries under `lanes.storage-query` show
 which installed checks completed. Each requires a successful task and its
 own untruncated log, identified in `sha256`. They add no Table records.
 
