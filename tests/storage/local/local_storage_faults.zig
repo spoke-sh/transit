@@ -245,6 +245,54 @@ const TableAccess = struct {
     }
 };
 
+// Automatic work checks the target, enters archive, then acquires the
+// publication guard. Fence the one open WAL here and return the old pair
+// so the real conditional append rejects the candidate.
+const ArchiveRace = struct {
+    const Fence = storage.TablePartition.Guard.Fence;
+    const Point = enum { fenced, rejected, reject, stale, ack, none };
+    const fresh: Fence = .{ .writer_epoch = 2, .policy_epoch = 1 };
+
+    log: storage.TransitLog.Log,
+    point: Point,
+    calls: usize = 0,
+
+    fn acquire(context: *anyopaque) !Fence {
+        const self: *ArchiveRace = @ptrCast(@alignCast(context));
+        self.calls += 1;
+        if (self.point == .ack or self.point == .none) return fresh;
+        if (self.calls == 3 and self.point != .stale) {
+            // Measure the three immutable frames and directory staging
+            // before the fence can contribute any syncs.
+            if (Fault.content_links < 4 or Fault.sync_count.load(.monotonic) < 4) return error.StagingMissing;
+            try self.log.fence(17, fresh.writer_epoch, fresh.policy_epoch);
+            if (self.point == .fenced) Fault.stop();
+        }
+        return .{ .writer_epoch = 1, .policy_epoch = 1 };
+    }
+
+    fn run(init: std.process.Init, owner: *storage.TablePartition, name: []const u8) !void {
+        var race: ArchiveRace = .{ .log = owner.log, .point = std.meta.stringToEnum(Point, name) orelse return error.InvalidArguments };
+        const guard: storage.TablePartition.Guard = .{ .context = &race, .acquire = acquire, .release = TableAccess.release };
+        const before = try owner.recoveryState();
+        const current = race.point == .ack or race.point == .none;
+        if (!current and before.root.next_lsn != 4) return error.WrongArchiveTarget;
+        const worked = owner.archiveMaintenanceUnit(.{}, guard) catch |err| {
+            if (current or race.calls != 3 or err != error.StaleWriterEpoch) return err;
+            if (!std.meta.eql(before.root, owner.root) or !std.meta.eql(before.chain, owner.chain)) return error.AcceptedStalePublication;
+            if (owner.archiveMaintenanceUnit(.{}, guard)) |_| {
+                return error.MissingRecoveryBarrier;
+            } else |retry_err| if (retry_err != error.TableRecoveryRequired) return retry_err;
+            if (race.point == .rejected) Fault.stop();
+            return emit(init, .{ .stale = @errorName(err), .tail = owner.root.next_lsn });
+        };
+        if (!current) return error.AcceptedStalePublication;
+        if (race.point == .ack and !worked) return error.MissingPublication;
+        Fault.acknowledged();
+        return emit(init, .{ .worked = worked, .tail = owner.root.next_lsn });
+    }
+};
+
 // The pin is the second frame. The next INSERT starts at the exclusive cut.
 const flush_cut = 2;
 
@@ -389,6 +437,7 @@ fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: [
     }
     access.calls = 0;
     Fault.arm(point);
+    if (std.mem.eql(u8, operation, "fence-writer")) return ArchiveRace.run(init, &owner, point);
     if (std.mem.eql(u8, operation, "flush")) {
         const moved = owner.flushThroughRows(flush_cut, 2, access.guard()) catch |err| {
             if (err != error.PermissionDenied or !std.mem.eql(u8, point, "deny-accept") or access.calls != 2) return err;

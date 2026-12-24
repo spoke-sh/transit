@@ -30,7 +30,12 @@ def archive_state(steps):
 def prefix(directory, steps, saved=()):
     wal = directory / "wal"
     paths = [wal / f"part-17-{lsn}.twal" for lsn in range(3 + steps)]
-    assert set(wal.glob("*.twal")) == set(paths), "wrong accepted frame inventory"
+    # Recovery can truncate an interrupted write to an empty final file.
+    files = set(wal.glob("*.twal"))
+    empty = wal / f"part-17-{len(paths)}.twal"
+    if empty in files and empty.stat().st_size == 0:
+        files.remove(empty)
+    assert files == set(paths), "wrong accepted frame inventory"
     frames = tuple(path.read_bytes() for path in paths)
     assert frames[:len(saved)] == saved, "accepted prefix changed"
     return frames
@@ -80,3 +85,35 @@ def check_archive(observed, steps, records, state, receipts):
     expected = dict(archive_state(steps), handle=handle)
     actual = {key: value for key, value in observed.items() if key != "state"}
     assert actual == expected, ("wrong archive recovery", steps, actual, expected)
+
+
+def staged_objects(directory, definition, before):
+    """Check newly durable immutable descriptors and their content before any retry."""
+    store = directory / "objects"
+    after = set((store / "keys").iterdir())
+    assert before < after
+    for path in after - before:
+        raw = path.read_bytes()
+        assert len(raw) == 512 and raw[:40] == b"TOBJ\x01\0\0\0" + definition
+        assert raw[40] == 1 and sha256(raw[:480]).digest() == raw[480:]
+        length, = struct.unpack_from("<H", raw, 41)
+        key = raw[120:120 + length]
+        assert path.name == sha256(key).hexdigest()
+        digest = raw[56:88]
+        content = (store / "objects" / f"{path.name}-{digest.hex()}.data").read_bytes()
+        assert len(content) == struct.unpack_from("<Q", raw, 48)[0] and sha256(content).digest() == digest
+        yield key.decode(), digest, content
+
+
+def staged_archive(directory, definition, before, frames):
+    history = {f"table-history/{sha256(raw).hexdigest()}.twal": raw for raw in frames[:3]}
+    pages = set()
+    for key, digest, content in staged_objects(directory, definition, before):
+        if key in history:
+            assert content == history.pop(key)
+        else:
+            assert key == f"data-index/{digest.hex()}.data"
+            assert content[:40] == b"TDIX\x01\0\0\0" + definition
+            pages.add(digest)
+    assert not history and pages
+    return pages
