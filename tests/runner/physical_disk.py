@@ -58,6 +58,7 @@ def driver_mode(driver, args):
                   'interfaces/installation/server_logging.py',
                   'interfaces/installation/server_board_package.py',
                   'interfaces/installation/server_direct_collection.py',
+                  'query/execution/query_transactional.py',
                   'storage/providers/growing.py',
                   'runtime/effects/grpc_transactional.py',
                   'runtime/effects/grpc_worker.py',
@@ -67,10 +68,12 @@ def driver_mode(driver, args):
                   'interfaces/installation/server_managed_tables.py'):
         return 'exclusive'
     if driver == 'storage/tables/direct_table_service.py':
-        # Keep the maintenance writer, readers and compactor concurrent.
-        # Competing disk proofs can consume the two-second maintenance deadline.
+        # Wait before starting any fixture deadline. The writer, readers,
+        # workers and compactor within each proof still run concurrently.
         mode = args[2] if len(args) > 2 else None  # node, caller, mode
-        return 'exclusive' if mode in ('managed', 'maintenance') else 'shared'
+        if mode in ('managed', 'maintenance', 'station-transaction', 'exchange-storage', 'exchange-lifecycle-gc'):
+            return 'exclusive'
+        return 'shared'
     if driver.startswith('interfaces/installation/server_') or driver in (
         'interfaces/installation/server.py', 'interfaces/native/growing_service.py',
         'storage/local/local_owner_recovery.py', 'storage/local/local_payload_service.py',

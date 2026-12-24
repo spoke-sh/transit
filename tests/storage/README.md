@@ -164,8 +164,10 @@ source or contract definition.
 Run the full `storage-query` and `interfaces-sql` lanes sequentially on
 the same clean revision. Leave `TRANSIT_STATION_TRANSACTION_CASES` and
 `TRANSIT_STATION_TRANSACTION_BASELINE` unset. Use an idle physical disk.
-The [launcher](../runner/README.md#concurrent-local-disk-proofs) admits
-the Station and Exchange drivers in shared mode.
+The [launcher](../runner/README.md#concurrent-local-disk-proofs) now takes
+exclusive access for transactional Query, Exchange storage and transactional
+Station. On `7ba7b8941`, Query bypasses admission and the other two
+drivers use shared access. Check for competing jobs when reproducing that run.
 
 For each successful `just ci clean --lane` run, keep the entire directory under
 `.cache/ci/clean/` containing `preparation.json`, `preparation/` and `runs/`.
