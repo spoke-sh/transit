@@ -452,16 +452,19 @@ def run(binary):
                 inspect_archive(directory, 4, saved)
                 assert metadata(directory / "wal")["floor"] == 0
 
-        def exercise_fence(point):
-            mode = "table-fence-writer"
-            epochs = (2, 1)
-            change_at = 4
-            directory = root / f"{mode}-{point}"
+        def exercise_fence(stage, axis, point):
+            mode = f"table-fence-{axis}"
+            epochs = (2, 1) if axis == "writer" else (1, 2)
+            change_at = 3 + stage
+            directory = root / f"{mode}-{stage}-{point}"
             assert call(directory, "table-init") == {"tail": 3}
-            assert call(directory, "table-archive-maintenance") == dict(worked=True, tail=4)
-            saved = inspect_archive(directory, 1)
+            for step in range(stage):
+                assert call(directory, "table-archive-maintenance") == dict(worked=True, tail=4 + step)
+            saved = inspect_archive(directory, stage)
             original = call(directory, "table-flush-inspect")
-            assert original == dict(flush_state(False), tail=4, scanned=4)
+            assert original == dict(flush_state(False), tail=change_at, scanned=change_at)
+            assert metadata(directory / "wal") == dict(
+                writer=1, policy=1, floor=0, frontier=change_at, cleaned=0)
             before = set((directory / "objects/keys").iterdir())
 
             def recovered(steps):
@@ -475,39 +478,56 @@ def run(binary):
                 saved = inspect_archive(directory, steps, raw, change_at, epochs)
                 assert call(directory, "table-flush-inspect") == dict(original, tail=tail, scanned=tail)
 
-            refused = dict(stale="StaleWriterEpoch", tail=change_at)
+            refused = dict(stale="StaleWriterEpoch" if axis == "writer" else "StalePolicyEpoch",
+                           tail=change_at)
             if point == "ack":
                 assert call(directory, mode, "reject") == refused
             else:
                 kill(directory, mode, point)
-            pages = archive_fencing.staged_archive(directory, definition, before, saved)
-            recovered(1)
+            if stage == 1:
+                pages = archive_fencing.staged_archive(directory, definition, before, saved)
+            else:
+                checkpoint = archive_fencing.staged_checkpoint(directory, definition, before, saved)
+            recovered(stage)
             # Reopen without installing the fence again. The same old pair
             # must still be rejected by the WAL, even with identical staging.
             assert call(directory, mode, "stale") == refused
-            recovered(1)
-            for step in range(2, 5):
-                if point == "ack" and step == 2:
+            recovered(stage)
+            for step in range(stage + 1, 5):
+                if point == "ack" and step == stage + 1:
                     kill(directory, mode, "ack")
                 else:
                     assert call(directory, mode) == dict(worked=True, tail=3 + step)
                 recovered(step)
             records, _ = archive_fencing.decode(saved, definition, 4, change_at, epochs)
-            directory_ref = records[4]["root"]["archive"]["directory"]
-            assert archive_fencing.octets(directory_ref["location"]) in pages
+            if stage == 1:
+                directory_ref = records[4]["root"]["archive"]["directory"]
+                assert archive_fencing.octets(directory_ref["location"]) in pages
+            else:
+                reference = records[5]["root"]["recovery"]
+                content = reference["content"]
+                assert reference["next_lsn"] == 5
+                assert (content["bytes"], archive_fencing.octets(content["sha256"])) == checkpoint
             assert call(directory, mode) == dict(worked=False, tail=7)
             recovered(4)
 
-        for point in ("fenced", "rejected", "ack"):
-            exercise_fence(point)
+        stops = set()
+        for stage in (1, 2):
+            for axis in ("writer", "policy"):
+                for point in ("fenced", "rejected", "ack"):
+                    prior = schedules
+                    exercise_fence(stage, axis, point)
+                    assert schedules == prior + 1
+                    stops.add((stage, axis, point))
+        assert len(stops) == 12
     # Both small and multi-chunk object publication schedules are required.
     flush_stops = len(flush_staging) + len(acceptance_points)
-    assert schedules == 181 + len(flush_staging) + len(archive_staging) + len(compact_staging) + len(checkpoint_staging) + merge_stops + 3, schedules
+    assert schedules == 181 + len(flush_staging) + len(archive_staging) + len(compact_staging) + len(checkpoint_staging) + merge_stops + len(stops), schedules
     print(f"Local storage: {schedules} SIGKILL schedules preserve acknowledged WAL data, "
           "fences, resumable trim, complete object descriptors, exact immutable retries "
           f"and Table flush ({flush_stops} stops plus guard denial), archival, compaction and "
           f"checkpoints, including release before and after merge ({merge_stops} stops plus four "
-          "guard denials), automatic targets and skip progress, "
+          f"guard denials), archive and checkpoint fencing ({len(stops)} stops), automatic targets and skip progress, "
           "with original receipts, snapshots and logical history.")
 
 
