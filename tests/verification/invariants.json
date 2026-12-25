@@ -1930,7 +1930,8 @@
         "packages/zig/transit-storage/src/DiskObjects.zig",
         "packages/zig/transit-storage/src/TablePartition.zig",
         "tests/storage/local/local_storage_faults.zig",
-        "tests/storage/local/local_storage_faults.py"
+        "tests/storage/local/local_storage_faults.py",
+        "tests/storage/local/archive_fencing.py"
       ],
       "profile": "Current native v1; local POSIX WAL and object store",
       "tasks": [
@@ -1945,7 +1946,8 @@
         "Conditional and immutable object publication at each sync/descriptor boundary with independently hashed values and exact retries",
         "Fixed-cut Table flush interrupted during staging, final guard, WAL publication and reply. Fresh owners recover the exact placements, pending prefix, original receipts and pinned row across repeated retries",
         "Release a snapshot before and after automatic segment relocation. Fresh owners recover both publication orders, the independent copy and the exact logical history through the recovered tail",
-        "Injected NoSpaceLeft before, during and after real file writes; InputOutput at every append and object sync with exact recovery"
+        "Injected NoSpaceLeft before, during and after real file writes; InputOutput at every append and object sync with exact recovery",
+        "Advance only the writer or policy epoch after archive or checkpoint staging. Kill after fencing, verified stale rejection or fresh acceptance before reply. Reopen and compare the exact WAL prefix, actions, epochs, root, chain, receipts and original pin."
       ],
       "limits": "Process death preserves the operating system and page cache. Syscall errors are injected with real partial disk writes, not by exhausting the host filesystem. No host power loss, filesystem rollback, automatic retention authority or orphan collection guarantee.",
       "model": null,
@@ -2055,11 +2057,17 @@
         "packages/zig/transit-backend-local/src/DataStore.zig",
         "tests/verification/models/storage_lifecycle_state.zig",
         "tests/verification/models/storage_lifecycle_model.py",
-        "tests/interfaces/installation/server_direct_history.py"
+        "tests/interfaces/installation/server_direct_history.py",
+        "packages/zig/transit-backend-local/src/DataAuthority.zig",
+        "packages/zig/transit-backend-local/src/data_test.zig",
+        "tests/storage/local/local_storage_faults.zig",
+        "tests/storage/local/local_storage_faults.py",
+        "tests/storage/local/archive_fencing.py"
       ],
       "profile": "Current native v1; serialized local Table owner with unlimited logical history",
       "tasks": [
         "check::native",
+        "test::local-storage-faults",
         "test::table-archives",
         "test::server-direct-tables",
         "test::storage-lifecycle-model"
@@ -2071,7 +2079,8 @@
         "Missing/foreign/malformed coverage, regressed frontiers and substituted original coordinates fail closed",
         "SIGKILL during archive object/index staging, acceptance publication and resumable physical prefix deletion",
         "SIGKILL during automatic archive target creation and completion preserves the fixed cut, covering recovery checkpoint and eventual idle state without granting physical trim",
-        "Installed SQL updates, a no-op and a delete replay in two frozen intervals after automatic archive and WAL cleanup. Check one-frame progress, exact WAL commitments, original receipts, interruption after one row, SELECT revocation and release."
+        "Installed SQL updates, a no-op and a delete replay in two frozen intervals after automatic archive and WAL cleanup. Check one-frame progress, exact WAL commitments, original receipts, interruption after one row, SELECT revocation and release.",
+        "Fence a staged automatic archive and compare each immutable frame with the original WAL. Require one accepted directory and the original target through completion. Native storage fencing requires a fresh candidate, revocation denies reads and publication, and an unrelated grant refreshes the policy epoch."
       ],
       "limits": "Complete logical history and immutable objects remain retained. Full replay still scales with history. Process death preserves the OS/page cache; no power-loss, logical expiry, or immutable Table-object collection claim. Installed evidence covers a two-row schedule with isolated maintenance classes.",
       "model": "tests/verification/models/StorageLifecycle.tla",
@@ -2124,7 +2133,13 @@
         "packages/zig/transit-storage/src/TablePartitionRecord.zig",
         "tests/verification/models/storage_lifecycle_state.zig",
         "tests/verification/models/storage_lifecycle_model.py",
-        "tests/interfaces/installation/server_direct_history.py"
+        "tests/interfaces/installation/server_direct_history.py",
+        "packages/zig/transit-backend-local/src/DataStore.zig",
+        "packages/zig/transit-backend-local/src/DataAuthority.zig",
+        "packages/zig/transit-backend-local/src/data_test.zig",
+        "tests/storage/local/local_storage_faults.zig",
+        "tests/storage/local/local_storage_faults.py",
+        "tests/storage/local/archive_fencing.py"
       ],
       "profile": "Current native v1; serialized local Table owner with explicit recovery checkpoints and unlimited logical history",
       "scenarios": [
@@ -2134,13 +2149,15 @@
         "Pending conditional operations, permanent retirement, required persisted fields and allocation failures survive checkpoint recovery",
         "SIGKILL at capsule staging and WAL acceptance boundaries preserves original data and idempotent coverage; independent archive/trim still requires its own accepted floor",
         "Older archived evidence is checked on access; missing receipts reject original retries without a fresh operation or silent history advance",
-        "Interrupt installed archive, checkpoint and cleanup work. Verify the current root selects the expected recovery capsule by partition, definition, length, digest and frontier, then read the original cuts after SIGKILL."
+        "Interrupt installed archive, checkpoint and cleanup work. Verify the current root selects the expected recovery capsule by partition, definition, length, digest and frontier, then read the original cuts after SIGKILL.",
+        "Compare the staged checkpoint with the exact accepted archive root and chain before retry. After a fence or lost reply recover the original target and publish its checkpoint once. Independently change native storage authority, revoke access or revise an unrelated grant during staging."
       ],
       "limits": "Table replay counters exclude LocalWal startup and separate historical/index I/O. Checkpointing is not a full historical integrity scrub, logical expiry, object collection, power-loss proof or matched latency/RSS claim.",
       "model": "tests/verification/models/StorageLifecycle.tla",
       "qualification": "See docs/history/qualification/storage.md for executed profiles. The installed schedule and component faults establish separate claims.",
       "tasks": [
         "check::native",
+        "test::local-storage-faults",
         "test::table-checkpoints",
         "test::server-direct-tables",
         "test::storage-lifecycle-model"
