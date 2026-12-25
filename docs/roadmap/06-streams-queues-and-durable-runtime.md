@@ -8,12 +8,12 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Complete and verify one full storage run](#storage-lane-timeouts)
-on the [merged settings build](#table-recovery-on-the-merged-settings-build).
-Callers recovered the original Table outcomes after lost replies, including
-a reset followed by new writes. All eight SQL tasks passed. Two storage
-runs stopped at different points. Verify that the complete Station and
-Exchange schedules ran before recommending this build to the SDKs.
+**Next delivery:** [Qualify the matching SDK lock](#sdk-handoff-after-storage-qualification)
+for [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
+A complete storage run and a matching SQL run passed on this source.
+The [review](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
+confirmed all 31 Table records, 22 Station cases and 22 Exchange phases.
+The consumer change belongs in a separate `transit-sdks` PR.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -23,17 +23,15 @@ can stage the public Station replacement now, with activation gated by
 [H](#h-qualify-one-final-revision-and-close-milestone-6) requires both,
 including the synchronous-durability latency targets and deployment proofs.
 
-**Planning review target:** 2026-12-24 (proposed).
+**Planning review target:** 2026-12-28 (proposed).
 
-The [December 23 review](../history/qualification/verification.md#merged-settings-build-and-table-recovery--2026-12-23)
-matched the 31 records and passed Query scenario 4 in both runs.
-Neither run completed the [candidate inventory](#merged-build-acceptance).
-At the next review report the [storage decision](#storage-repeat-acceptance)
-or the first failing step, its deadline and the evidence needed to resolve it.
-A completion forecast for the
-[seven remaining reviews](#delivered-units-and-remaining-effort) depends
-on reproducible storage runs, the matching SDK work, isolated latency
-measurements and M7's Document handoff.
+At the next review identify the prepared SDK source and the first
+outstanding installed check for this pair. A completion forecast for the
+[seven remaining reviews](#delivered-units-and-remaining-effort) still
+depends on matching SDK and Transit qualification, isolated latency
+measurements and M7's Document handoff. The successful storage run
+establishes coverage on one build. Timing failures on this host remain
+a risk for repeats.
 
 ## Design
 
@@ -1179,7 +1177,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6), [saved-run verifier](https://github.com/spoke-sh/transit/pull/516) and [SET completion](https://github.com/spoke-sh/transit/pull/517) merged | Complete [storage and query execution](#storage-lane-timeouts) before selecting the matching SDK lock |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [SDK pin](https://github.com/spoke-sh/transit-sdks/pull/6), [saved-run verifier](https://github.com/spoke-sh/transit/pull/516) and [SET completion](https://github.com/spoke-sh/transit/pull/517) merged | Qualify the [matching SDK lock](#sdk-handoff-after-storage-qualification) on the source that passed [storage and query execution](#storage-lane-timeouts) |
 | G.2 — `TRUNCATE TABLE` | [Reset implementation](https://github.com/spoke-sh/transit/pull/513) and [installed races](https://github.com/spoke-sh/transit/pull/514) merged | Qualify the four callers, retention, crash recovery and matching SDKs on one reset candidate |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1826,55 +1824,33 @@ selects `3aa8d583c`. A shared v1 definition alone cannot qualify that pair.
 
 ##### Storage lane timeouts
 
-Start from [#522](https://github.com/spoke-sh/transit/pull/522) for the
-review tooling. Keep [`7ba7b8941`](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696)
-as the tested runtime. In the [two attempts](../history/qualification/verification.md#merged-settings-build-and-table-recovery--2026-12-23),
-task 20 hit a Station subprocess deadline and task 17 returned an Exchange
-request timeout. Both focused repeats passed. The cause of each timeout
-remains unknown.
+The [plan after #522](https://github.com/spoke-sh/transit/blob/3fa9b38917a53de34eaa42c8a6ac582be9fb89c6/docs/roadmap/06-streams-queues-and-durable-runtime.md#storage-lane-timeouts)
+required complete Station and Exchange schedules before recommending
+a source to the SDKs. The [review](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
+keeps the two tested revisions and the diagnostic builds separate.
 
-- [ ] **1. Verify full task coverage.** Extend
-  [`inspect_lane`](../../tests/storage/tables/recovery_runs.py) for the
-  merged build. It checks the task list and exit codes but reads schedule
-  records only for the two Table tasks. A [Station subset](../../tests/runtime/README.md#private-transactional-station)
-  can exit zero with `complete=false`. Validate the
-  [Station and Exchange records](#storage-repeat-acceptance) from their
-  own intact task logs. Report their coverage and digests separately from
-  the 31 Table records. Keep the original `cc8817bcc` invocation unchanged.
-  Add [fast controls](../../tests/storage/tables/test_recovery_runs.py),
-  run them through `tests/runner/launch.py` and update the
-  [review instructions](../../tests/storage/README.md#verify-saved-table-recovery-runs).
-- [ ] **2. Repeat the unmodified candidate.** First check the prior runs
-  with the new verifier. Compare the saved SQL artifacts with the hashes
-  in the [original reports](../history/qualification/verification.md#merged-settings-build-and-table-recovery--2026-12-23).
-  If unavailable or inconsistent, repeat `interfaces-sql` on the exact pin.
-  In a clean checkout of that pin, with both
-  `TRANSIT_STATION_TRANSACTION_CASES` and `TRANSIT_STATION_TRANSACTION_BASELINE`
-  unset, run `nix develop --command just ci clean --lane storage-query --work-root "$work"`
-  with a fresh persistent directory on idle physical disk. Run lanes
-  sequentially. Record competing work, admission waits and available
-  [I/O pressure observations](../../tests/runner/ci.py). The
-  [launcher](../../tests/runner/physical_disk.py) takes a shared lock for
-  both modes, so admission alone cannot establish isolation.
-- [ ] **3. Locate any recurring failure.** Preserve the first failed
-  installation, binaries, preparation and task logs privately. Compare the
-  affected full task and focused case on fresh installations in a separate
-  diagnostic checkout. Keep the original deadlines, maintenance settings,
-  cache bounds and synchronous writes. Record bounded monotonic step times
-  outside machine stdout. Exclude credentials, request bodies and payloads.
-  Use the [diagnostic schedule](#storage-timeout-diagnostics) for the
-  failing owner. If another task stops first, retain that failure and
-  investigate it before repeating the lane.
-- [ ] **4. Decide the handoff.** Run the committed verifier with
-  `--revision 7ba7b89415272dd81f3b55e43b773d5e17735696` against each storage
-  attempt separately and the matching clean SQL directory. Record sources,
-  commands, hashes, failures and limits in [qualification history](../history/qualification/verification.md).
-  Only a [complete result](#storage-repeat-acceptance) can nominate this
-  revision for the separate SDK change. Keep the existing SDK pin on
-  failure. A reproduced defect needs a focused regression test and a fix
-  at the first divergent step. If the runtime or installed fixture changes,
-  freeze a new candidate, bind its inventory and definition explicitly
-  and rerun both lanes before reconsidering the handoff.
+- [x] **1. Verify full task coverage.** The [saved-run verifier](../../tests/storage/tables/recovery_runs.py)
+  checks the [Station and Exchange schedules](#storage-repeat-acceptance)
+  in their own complete task logs. A [Station subset](../../tests/runtime/README.md#private-transactional-station)
+  can exit zero and still fail verification. The [fast controls](../../tests/storage/tables/test_recovery_runs.py)
+  cover both reset builds and the original `cc8817bcc` invocation.
+- [x] **2. Repeat the unmodified candidate.** Verify the earlier SQL
+  digests and review each storage attempt on `7ba7b8941` separately.
+  Two further clean attempts stopped at Query scenario 4. Neither
+  established the original job outcome. This source remains unqualified.
+- [x] **3. Investigate the first failing task.** Compare fresh
+  installations, retained binaries and timed diagnostics. Query bypassed
+  [disk admission](../../tests/runner/README.md#concurrent-local-disk-proofs)
+  and Exchange and Station used shared access. Reserve the disk before
+  starting each driver and [test waiting and release](../../tests/runner/test_launch.py).
+  Preserve the fixture deadlines and internal concurrency. Use the
+  [diagnostic schedule](#storage-timeout-diagnostics) if the original
+  failure recurs. The cause of each earlier timeout remains uncertain.
+- [x] **4. Decide the handoff.** Freeze [`5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+  after the launcher change and run both full lanes again. Use the
+  [explicit revision](../../tests/storage/README.md#verify-saved-table-recovery-runs)
+  for every comparison. The verifier accepted only the complete pair.
+  Nominate that exact revision for the SDKs.
 
 ###### Storage timeout diagnostics
 
@@ -1900,6 +1876,19 @@ For an uncertain mutation, preserve the exact saved operation and consult
 its owner under current rights. A broken pipe or elapsed timer cannot settle
 the operation. Leave the outcome unknown if the original identity or
 authoritative result is missing. Never issue a fresh write to infer it.
+
+##### SDK handoff after storage qualification
+
+- [ ] In `transit-sdks`, update `flake.nix` and `flake.lock` together to
+  `5b30b916a6a0466658e66dd11ecc94e404c2a212`. Prepare from a clean
+  checkout without `SDK_TRANSIT_REVISION`. Verify the source, version,
+  definition, generated binding resources and both copies of the saved
+  operation fixtures as in [matching definition qualification](#matching-definition-qualification).
+- [ ] Run the consumer checks and all four installed SDK lanes on that
+  pair. Record the tested source identities, successful and failed caller
+  schedules, and proof limits. A change to either pin requires fresh
+  evidence. Retain the signed fixture, formal, core and isolated console
+  checks on the nominated Transit source before closing G.1b or G.2.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2623,14 +2612,18 @@ checks to use that revision.
 
 ##### Storage repeat acceptance
 
-- [ ] In a successful `test::station-transaction` log, require exactly
+The [passing pair](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
+used `5b30b916a` with the same task inventory and installed schedules as
+`7ba7b8941`. The earlier source still lacks a complete storage run.
+
+- [x] In a successful `test::station-transaction` log, require exactly
   one `private_transactional_station` summary with the tested source, lock,
   three binary identities, `complete=true` and `passed=true`. Require the
-  [22 cases in order](https://github.com/spoke-sh/transit/blob/7ba7b89415272dd81f3b55e43b773d5e17735696/tests/runtime/station/transactional.py),
+  [22 cases in order](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/runtime/station/transactional.py),
   all passed with the original bindings preserved. In particular,
   `timers_pool` must be followed by `services` and `server_services`.
-- [ ] In a successful `test::exchange-storage` log, check the ordered
-  [phase records](https://github.com/spoke-sh/transit/blob/7ba7b89415272dd81f3b55e43b773d5e17735696/tests/storage/exchange_capture.py)
+- [x] In a successful `test::exchange-storage` log, check the ordered
+  [phase records](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/storage/exchange_capture.py)
   across retention, lifecycle collection, lifecycle setup, growth,
   access and tamper checks. Require `lifecycle-gc-setup`, expiry wait,
   a complete, unaborted `lifecycle_collection` reclaiming at least three
@@ -2638,18 +2631,21 @@ checks to use that revision.
   a positive peak of at most 32 MiB and zero live bytes. The installed
   task owns fault assertions and physical verification of expired and
   held segments.
-- [ ] Exercise complete synthetic captures and reject a successful subset,
+- [x] Exercise complete synthetic captures and reject a successful subset,
   missing or duplicate cases, reordered phases, an aborted collection and
   truncated logs even when artifact hashes match. A failed or unreached
-  task contributes no passing record. On both earlier runs the verifier
-  must still exit nonzero, identify the original failure and preserve
-  completed Table records. Only run A completed Exchange.
-- [ ] Pass [merged build acceptance](#merged-build-acceptance) with one
-  34/34 storage run, one 8/8 SQL run and verifier exit zero. Never splice
-  attempts or count diagnostic builds. Run the [PR checks](#validation-required-for-review-and-implementation)
-  and clean `core` lane on the verifier commit separately. This decision
-  leaves [matching SDK qualification](#matching-definition-qualification),
-  G.2 closure and G.3 latency measurements open.
+  task contributes no passing record. On the original runs A and B, the verifier
+  must exit nonzero, identify the failure and preserve completed Table
+  records. Of those two runs, only A completed Exchange.
+- [x] Meet the [inventory and Table requirements](#merged-build-acceptance)
+  on the new source with one 34/34 storage run, one 8/8 SQL run and
+  verifier exit zero. Never splice attempts or count diagnostic builds.
+
+Run the [PR checks](#validation-required-for-review-and-implementation)
+and clean `core` and `storage-query` lanes separately on the final verifier
+branch. Those checks cannot qualify a different Transit or SDK pin.
+[SDK qualification](#sdk-handoff-after-storage-qualification), G.2 closure
+and G.3 latency measurements remain open.
 
 ##### Settings completion acceptance
 
@@ -2923,9 +2919,11 @@ connector or milestone qualification.
 
 The [merged settings build review](../history/qualification/verification.md#merged-settings-build-and-table-recovery--2026-12-23)
 established the [direct and SQL observations](#merged-build-acceptance)
-on `7ba7b8941`. The [saved-run verifier](../../tests/storage/README.md#verify-saved-table-recovery-runs)
-reports reset schedules separately and rejects either incomplete storage run.
-G.1b and G.2 remain open.
+on `7ba7b8941`. After the disk admission change the
+[complete storage and SQL pair](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
+passed on `5b30b916a`. The [saved-run verifier](../../tests/storage/README.md#verify-saved-table-recovery-runs)
+accepted all 42 tasks and rejected each incomplete pair. G.1b and G.2
+remain open pending [matching qualification](#sdk-handoff-after-storage-qualification).
 
 The 2026-11-21 completion review
 reconciles remaining work at `origin/main` revision `aa52980ad`. Units A/B landed
