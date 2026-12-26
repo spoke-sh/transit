@@ -12,8 +12,7 @@ LOCK = "e" * 64
 SOURCE = dict(revision=runs.ORIGINAL.revision, dirty=False, toolchain=dict(flake_lock_sha256=LOCK))
 LANE = "interfaces-sql"
 TASKS = ["test::first", "test::sql-sessions"]
-INVENTORY = {"lanes": {LANE: TASKS},
-             "environments": {LANE: {"shell": "default", "prepare": [["just", "ci::dependencies"]]}}}
+ENVIRONMENT = {"shell": "default", "prepare": [["just", "ci::dependencies"]]}
 
 
 def decisions(parameterized):
@@ -132,12 +131,16 @@ def stage(directory, index, content):
     return dict(completed=True, exit_code=0, log=path.name, diagnostics=diagnostics)
 
 
-class RecoveryRuns(unittest.TestCase):
+class LaneCapture(unittest.TestCase):
+    lane = LANE
+    tasks = TASKS
+    build = runs.ORIGINAL
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.run = self.root / "runs" / (LANE + "-example")
+        self.run = self.root / "runs" / (self.lane + "-example")
         self.run.mkdir(parents=True)
         (self.run.parent / "zig-dependencies-example").mkdir()
         prep = self.root / "preparation"
@@ -146,33 +149,54 @@ class RecoveryRuns(unittest.TestCase):
         env = [*shell, "env", "TMPDIR=/tmp/example"]
         commands = [
             ("clone", ["git", "clone", "--quiet", "--local", "--no-hardlinks", "--no-checkout", "repo", "src"]),
-            ("checkout", ["git", "checkout", "--quiet", "--detach", runs.ORIGINAL.revision]),
+            ("checkout", ["git", "checkout", "--quiet", "--detach", self.build.revision]),
             ("shell", [*shell, "true"]),
             ("dependencies", [*env, "just", "ci::dependencies"]),
-            ("checks", [*env, "python3", "-B", "tests/runner/ci.py", LANE]),
+            ("checks", [*env, "python3", "-B", "tests/runner/ci.py", self.lane]),
         ]
-        self.prep = dict(SOURCE, completed=True, selection=LANE, shell="default", phases=[
+        source = dict(SOURCE, revision=self.build.revision)
+        self.prep = dict(source, completed=True, selection=self.lane, shell="default", phases=[
             dict(stage(prep, i, b""), phase=name, command=cmd) for i, (name, cmd) in enumerate(commands, 1)])
-        self.meta = dict(SOURCE, completed=True, tier=LANE, selection=None, run_directory="runs/" + self.run.name,
-                         active_task=None, result_count=2, expected_tasks=TASKS)
-        self.rows = [decisions(False), decisions(True)]
-        self.results = [dict(stage(self.run, i, b""), lane=LANE, task=t, command=["just", t])
-                        for i, t in enumerate(TASKS, 1)]
-        self.write_log()
+        self.meta = dict(source, completed=True, tier=self.lane, selection=None, run_directory="runs/" + self.run.name,
+                         active_task=None, result_count=len(self.tasks), expected_tasks=self.tasks)
+        self.results = [dict(stage(self.run, i, b""), lane=self.lane, task=t, command=["just", t])
+                        for i, t in enumerate(self.tasks, 1)]
 
-    def write_log(self):
-        content = b'other checks\n{"profile": "unrelated"}\n'
-        content += b"".join(json.dumps(row).encode() + b"\n" for row in self.rows)
-        self.results[1].update(stage(self.run, 2, content))
-
-    def verify(self, inventory=INVENTORY, build=runs.ORIGINAL):
+    def verify(self, inventory=None, build=None):
+        if inventory is None:
+            inventory = {"lanes": {self.lane: self.tasks}, "environments": {self.lane: ENVIRONMENT}}
         capture.write_json(self.root / "preparation.json", self.prep)
         capture.write_json(self.run / "meta.json", self.meta)
         capture.write_json(self.run / "results.json", self.results)
-        return runs.inspect_lane(self.root, LANE, inventory, LOCK, build)
+        return runs.inspect_lane(self.root, self.lane, inventory, LOCK, build or self.build)
 
-    def merged_sql(self):
-        build = runs.MERGED
+    def fail_last_task(self):
+        self.prep["completed"] = False
+        self.prep["phases"][-1]["exit_code"] = 1
+        self.meta["completed"] = False
+        self.results[-1]["exit_code"] = 1
+        ci = self.root / "src/.cache/ci"
+        ci.mkdir(parents=True)
+        self.run.parent.rename(ci / "runs")
+        self.run = ci / "runs" / self.run.name
+
+    def write_records(self, task, rows):
+        content = b'other checks\n{"profile": "unrelated"}\n'
+        content += b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+        index = self.tasks.index(task)
+        self.results[index].update(stage(self.run, index + 1, content))
+
+
+class RecoveryRuns(LaneCapture):
+    def setUp(self):
+        super().setUp()
+        self.rows = [decisions(False), decisions(True)]
+        self.write_log()
+
+    def write_log(self):
+        self.write_records(runs.SQL, self.rows)
+
+    def merged_sql(self, build=runs.MERGED):
         self.prep["revision"] = self.meta["revision"] = build.revision
         self.prep["phases"][1]["command"][-1] = build.revision
         # No dependency on the order in which Zig runs the installations.
@@ -180,6 +204,17 @@ class RecoveryRuns(unittest.TestCase):
         for row in self.rows:
             row.update(source=dict(SOURCE, revision=build.revision), definition=build.definition)
         self.write_log()
+
+    def test_matching_definitions_do_not_make_the_sql_captures_interchangeable(self):
+        self.merged_sql(runs.ADMITTED)
+        report = self.verify(build=runs.ADMITTED)
+        self.assertEqual(report["reset_cases"], ["installed_table_truncate"])
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.verify(build=runs.MERGED)
+        self.rows[1]["source"]["revision"] = runs.MERGED.revision
+        self.write_log()
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.verify(build=runs.ADMITTED)
 
     def test_merged_sql_requires_exact_build_and_separate_reset_summary(self):
         with self.assertRaisesRegex(ValueError, "source"):
@@ -246,16 +281,6 @@ class RecoveryRuns(unittest.TestCase):
         self.assertEqual(report["cases"], ["installed-sql-table-decisions/False", "installed-sql-table-decisions/True"])
         self.assertEqual(report["sha256"]["002.log"], self.results[1]["diagnostics"]["artifact"]["sha256"])
 
-    def fail_last_task(self):
-        self.prep["completed"] = False
-        self.prep["phases"][-1]["exit_code"] = 1
-        self.meta["completed"] = False
-        self.results[-1]["exit_code"] = 1
-        ci = self.root / "src/.cache/ci"
-        ci.mkdir(parents=True)
-        self.run.parent.rename(ci / "runs")
-        self.run = ci / "runs" / self.run.name
-
     def test_failed_session_cannot_contribute_cases_even_with_both_records(self):
         self.fail_last_task()
         report = self.verify()
@@ -268,7 +293,7 @@ class RecoveryRuns(unittest.TestCase):
     def test_later_timeout_keeps_table_diagnostics_without_passing_the_lane(self):
         failed = "test::later"
         tasks = [*TASKS, failed]
-        inventory = dict(INVENTORY, lanes={LANE: tasks})
+        inventory = {"lanes": {LANE: tasks}, "environments": {LANE: ENVIRONMENT}}
         self.meta.update(result_count=3, expected_tasks=tasks)
         self.results.append(dict(stage(self.run, 3, b"timeout"), lane=LANE, task=failed, command=["just", failed]))
         self.fail_last_task()
@@ -438,6 +463,141 @@ class RecoveryRuns(unittest.TestCase):
         ]:
             with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, "retention"):
                 self.direct([dict(row, **{field: value}) if row is retained else row for row in rows])
+
+
+def station_summary(build):
+    names = ("small large head begin claim input acquire dispatch draft staged executed decision cleared "
+             "poison exception capacity stop stale calls timers_pool services server_services").split()
+    principals = [*range(1000, 1018), 1202, 1209, 1210, 1214]
+    tools = ("native-authority-fixture", "transit-direct-table-proof", "transit")
+    return dict(profile="private_transactional_station", source=dict(SOURCE, revision=build.revision),
+                complete=True, passed=True,
+                binaries=[dict(path=name, bytes=7, sha256=digest * 64) for name, digest in zip(tools, "abc", strict=True)],
+                outcomes=[dict(case=name, worker_sigkill=2 <= i <= 12 or i == 21,
+                               owner_sigkill_restarts=2 if i < 18 else 1, replacement_principal=principals[i],
+                               original_binding_unchanged=True, passed=True) for i, name in enumerate(names)])
+
+
+def exchange_records():
+    phases = ["retention-prepare", "retention-recover", "lifecycle-gc-setup", "lifecycle-await-expiry",
+              "lifecycle-verify-gc", "lifecycle-setup", "conflicts", "growth", "growth-read", "access-prepare"]
+    phases.extend(f"access-{kind}-{source}" for kind in ("first", "terminal", "empty")
+                  for source in ("metadata", "stream"))
+    phases.extend(f"tamper-{kind}" for kind in ("corrupt", "missing", "substitute", "reorder", "prefix", "allocation"))
+    records = [dict(capture_phase=name, allocator_peak_bytes=32 * 1024 * 1024, allocator_live_bytes=0)
+               for name in phases]
+    records.insert(1, dict(capture_collection=dict(phase="complete", aborted=False, reclaimed_objects=1)))
+    records.insert(5, dict(lifecycle_collection=dict(phase="complete", aborted=False, reclaimed_objects=3)))
+    return records
+
+
+class StorageRuns(LaneCapture):
+    lane = "storage-query"
+    tasks = [runs.DIRECT, runs.EXCHANGE, runs.STATION]
+    build = runs.ADMITTED
+
+    def setUp(self):
+        super().setUp()
+        self.station = station_summary(self.build)
+        tools = [dict(path="transit-token-contention-node", bytes=9, sha256="d" * 64), self.station["binaries"][1]]
+        self.write_records(runs.DIRECT, [dict(row, binaries=tools, source=self.station["source"],
+                                             definition=self.build.definition, passed=True) for row in direct_rows(True)])
+        self.write_records(runs.EXCHANGE, exchange_records())
+        self.write_records(runs.STATION, [self.station])
+
+    def test_storage_coverage_and_task_digests_are_separate(self):
+        report = self.verify()
+        self.assertEqual((len(report["cases"]), len(report["reset_cases"])), (20, 8))
+        self.assertEqual(report["station"]["cases"], [row["case"] for row in self.station["outcomes"]])
+        self.assertEqual(report["station"]["binaries"], self.station["binaries"])
+        self.assertEqual(report["exchange"]["phases"], [r["capture_phase"] for r in exchange_records()
+                                                       if "capture_phase" in r])
+        self.assertEqual(report["exchange"]["reclaimed_objects"], {"capture_collection": 1, "lifecycle_collection": 3})
+        self.assertEqual(report["exchange"]["allocator_peak_bytes"], 32 * 1024 * 1024)
+        for result in self.results:
+            self.assertEqual(report["sha256"][result["log"]], result["diagnostics"]["artifact"]["sha256"])
+
+    def test_station_rejects_partial_success_and_conflicting_summaries(self):
+        row = self.station
+        cases = row["outcomes"]
+        for summaries, reason in [
+            ([], "exactly one"), ([row, row], "exactly one"),
+            ([dict(row, complete=False, outcomes=cases[19:20])], "incomplete"),
+            ([dict(row, passed=False)], "failed"),
+            ([dict(row, outcomes=cases[19:20])], "inventory"),
+            ([dict(row, outcomes=cases[:-1] + cases[19:20])], "inventory"),
+            ([dict(row, outcomes=cases[::-1])], "order"),
+            ([dict(row, source=SOURCE)], "source"),
+            ([dict(row, source=dict(SOURCE, revision=runs.MERGED.revision))], "source"),
+            ([dict(row, binaries=row["binaries"][:-1])], "binaries"),
+            ([dict(row, binaries=row["binaries"][::-1])], "binary identity"),
+        ]:
+            self.write_records(runs.STATION, summaries)
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                self.verify()
+
+    def test_station_rejects_changed_recovery_with_matching_hashes(self):
+        for field, value in (("passed", 1), ("original_binding_unchanged", False), ("worker_sigkill", True),
+                             ("replacement_principal", 1202), ("owner_sigkill_restarts", True)):
+            row = station_summary(self.build)
+            row["outcomes"][19][field] = value
+            self.write_records(runs.STATION, [row])
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "timers_pool"):
+                self.verify()
+
+    def test_failed_station_task_cannot_supply_coverage(self):
+        self.fail_last_task()
+        report = self.verify()
+        self.assertEqual(report["failed_task"], runs.STATION)
+        self.assertIn("exchange", report)
+        self.assertEqual(len(report["cases"]), 20)
+        self.assertNotIn("station", report)
+
+    def test_failed_exchange_and_unreached_station_cannot_supply_coverage(self):
+        self.results.pop()
+        self.meta["result_count"] = 2
+        self.fail_last_task()
+        report = self.verify()
+        self.assertEqual(report["failed_task"], runs.EXCHANGE)
+        self.assertEqual(len(report["cases"]), 20)
+        self.assertNotIn("exchange", report)
+        self.assertNotIn("station", report)
+
+    def test_reject_truncated_task_logs_with_valid_hashes(self):
+        for result in self.results[1:]:
+            with self.subTest(task=result["task"]):
+                result["diagnostics"]["omitted_bytes"] = 1
+                with self.assertRaisesRegex(ValueError, "incomplete .* log"):
+                    self.verify()
+                result["diagnostics"]["omitted_bytes"] = 0
+
+    def test_exchange_requires_exact_phase_and_collection_order(self):
+        rows = exchange_records()
+        for records in (rows[3:7], rows[:-1], rows + rows[-1:], rows[:4] + rows[5:],
+                        rows[:5] + [rows[1]] + rows[6:], rows[:7] + [rows[8], rows[7]] + rows[9:],
+                        rows[:3] + [dict(rows[3], **rows[5])] + rows[4:]):
+            self.write_records(runs.EXCHANGE, records)
+            with self.assertRaisesRegex(ValueError, "Exchange"):
+                self.verify()
+
+    def test_exchange_rejects_unfinished_collection_and_invalid_memory(self):
+        rows = exchange_records()
+        lifecycle = rows[5]["lifecycle_collection"]
+        for row, field, value in [
+            (rows[1]["capture_collection"], "reclaimed_objects", 0),
+            (lifecycle, "aborted", True), (lifecycle, "aborted", 0),
+            (lifecycle, "phase", "mark"), (lifecycle, "reclaimed_objects", 2),
+            (rows[3], "allocator_live_bytes", 1), (rows[3], "allocator_live_bytes", False),
+            (rows[7], "allocator_peak_bytes", True), (rows[7], "allocator_peak_bytes", 0),
+            (rows[-1], "allocator_peak_bytes", 32 * 1024 * 1024 + 1),
+        ]:
+            with self.subTest(field=field, value=value):
+                original = row[field]
+                row[field] = value
+                self.write_records(runs.EXCHANGE, rows)
+                with self.assertRaisesRegex(ValueError, "Exchange"):
+                    self.verify()
+                row[field] = original
 
 
 if __name__ == "__main__":

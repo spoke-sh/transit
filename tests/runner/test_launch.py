@@ -40,19 +40,34 @@ class Launch(unittest.TestCase):
                 index = command.index('tests/runner/launch.py') + 1
                 self.assertIsNone(driver_mode(command[index].removeprefix('tests/'), command[index + 1:]))
         direct = 'storage/tables/direct_table_service.py'
-        for mode in ('managed', 'maintenance'):
+        for mode in ('managed', 'maintenance', 'exchange-lifecycle-gc'):
             self.assertEqual(driver_mode(direct, ['node', 'client', mode]), 'exclusive')
-        for mode in ('managed-board', 'stream-maintenance', 'token-capacity', 'token-retention'):
+        for mode in ('managed-board', 'stream-maintenance', 'token-capacity', 'token-retention', 'mixed-transaction'):
             self.assertEqual(driver_mode(direct, ['node', 'client', mode]), 'shared')
         self.assertEqual(driver_mode(direct, ['node', 'client']), 'shared')
         self.assertEqual(driver_mode('interfaces/native/growing_service.py', []), 'shared')
 
     def test_disk_wait_precedes_execution_and_process_death_releases_it(self):
+        suite = json.loads((ROOT / 'tests/runner/suite.json').read_text())
+        direct = 'storage/tables/direct_table_service.py'
+        for task, path, args in (
+            ('query-transactional', 'query/execution/query_transactional.py', ['transit', 'host', 'proof']),
+            ('exchange-storage', direct, ['node', 'client', 'exchange-storage', 'proof']),
+            ('station-transaction', direct, ['node', 'client', 'station-transaction', 'transit']),
+        ):
+            with self.subTest(task=task):
+                self.assertTrue((ROOT / 'tests' / path).is_file())
+                self.assertEqual(driver_mode(path, args), 'exclusive')
+                # A shared lock around Just would deadlock its exclusive child.
+                self.assertNotIn('test::' + task, suite['shared_disk_tasks'])
+                self.check_exclusive_driver(path, args)
+
+    def check_exclusive_driver(self, path, args):
         child_code = """
 from pathlib import Path
-from physical_disk import admission
+from physical_disk import admission, driver_mode
 import sys
-with admission('exclusive', parent=Path(sys.argv[1])):
+with admission(driver_mode(sys.argv[2], sys.argv[3:]), parent=Path(sys.argv[1])):
     print('started', flush=True)
     sys.stdin.read()
 """
@@ -62,7 +77,7 @@ with admission('exclusive', parent=Path(sys.argv[1])):
                 # Independent shared participants can progress together.
                 with admission('shared', parent=root):
                     pass
-                child = subprocess.Popen([sys.executable, '-B', '-c', child_code, directory],
+                child = subprocess.Popen([sys.executable, '-B', '-c', child_code, directory, path, *args],
                                          cwd=ROOT / 'tests/runner', stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.addCleanup(child.__exit__, None, None, None)
