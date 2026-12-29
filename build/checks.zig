@@ -1299,11 +1299,29 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
             .{ .name = "transit_core", .module = b.dependency("transit_core", .{ .target = target, .optimize = optimize }).module("transit_core") },
         },
     }) });
+    // Only the clock-loss restart uses this node. Keep the scheduler, actual
+    // collectors and signed inspection intact and the ordinary CLI undecorated.
+    const collection_clock = b.createModule(.{
+        .root_source_file = b.path("tests/interfaces/installation/collection_clock.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "local", .module = local_backend.module("transit_backend_local") }},
+    });
+    const collection_node = b.createModule(.{ .root_source_file = b.path("apps/transit-node/main.zig"), .target = target, .optimize = optimize, .link_libc = true });
+    var collection_imports = context.node_module.import_table.iterator();
+    while (collection_imports.next()) |entry| {
+        const name = entry.key_ptr.*;
+        if (std.mem.eql(u8, name, "clock_c")) collection_clock.addImport("clock", entry.value_ptr.*);
+        const decorated = std.mem.eql(u8, name, "clock_c") or std.mem.eql(u8, name, "transit_backend_local");
+        collection_node.addImport(name, if (decorated) collection_clock else entry.value_ptr.*);
+    }
+    const clock_fixture = b.addExecutable(.{ .name = "transit-collection-clock-fixture", .root_module = collection_node });
     const collection_server_test = b.addSystemCommand(&.{ "python3", "-B" });
     collection_server_test.addFileArg(b.path("tests/runner/launch.py"));
     collection_server_test.addFileArg(b.path("tests/interfaces/installation/server_direct_collection.py"));
     collection_server_test.addArtifactArg(transit_cli);
     collection_server_test.addArtifactArg(collection_seed);
+    collection_server_test.addArtifactArg(clock_fixture);
     collection_server_test.has_side_effects = true;
     collection_server_test.stdio = .inherit;
     b.step("test-server-direct-collection", "Verify installed native and direct collection across restart").dependOn(&collection_server_test.step);
