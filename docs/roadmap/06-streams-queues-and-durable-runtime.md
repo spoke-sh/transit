@@ -1908,21 +1908,24 @@ Use a clean detached checkout of that Transit commit for execution.
 affect the server, WAL and console driver. Review evidence and develop
 any fixes on a separate branch based on `main`.
 
-- [ ] **1. Confirm the inputs.** Match the full commits, version,
+- [x] **1. Confirm the inputs.** Match the full commits, version,
   definition and lock digests to the [installed SDK record](../history/qualification/verification.md#installed-sdks-on-the-storage-recovery-build--2026-12-29).
   From the review checkout run the [saved-run verifier](../../tests/storage/README.md#verify-saved-table-recovery-runs)
   with the full `--revision` on storage attempt I and its matching SQL run.
   Check the [original report digest](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
   and retain the new verifier identity separately. Repeat a missing or
   invalid lane in full on the pin. Never combine partial attempts.
-- [ ] **2. Check the signed operations.** Run
+  The [second review](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+  matched every field except the verifier identity.
+- [x] **2. Check the signed operations.** Run
   `nix develop --command just contract::direct-table-check` on the pin.
   Hash the Direct Table schema, [combined INSERT](../../packages/zig/transit-catalog/src/fixtures/direct-commit-table-v1.json)
   and [split binding](../../packages/zig/transit-catalog/src/fixtures/direct-client-token-v1.json).
   Review the [Catalog assertions](../../packages/zig/transit-catalog/src/DirectClientToken.zig)
   against the retained `test::catalog` log. Run `just test catalog` in the
   pinned shell if the filtered client token tests lack execution evidence.
-  Investigate any mismatch before changing a generator or signed input.
+  The [signed check and Catalog results](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+  reproduced the fixtures and covered the receipt checks on this pin.
 - [ ] **3. Run the clean lanes.** Check disk space for fresh clones,
   scratch and retained evidence. Choose a short, persistent disk-backed
   parent `$work`. Run `nix develop --command just ci clean --lane "$lane" --work-root "$work"`
@@ -2743,7 +2746,7 @@ Use the [pinned Transit checks](#transit-checks-on-the-sdk-pin) for this
 decision. Keep the [earlier results](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
 on `cc8817bcc` separate, including both failed local console runs.
 
-- [ ] **Receipt identity.** The independent generator must reproduce the
+- [x] **[Receipt identity](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29).** The independent generator must reproduce the
   signed fixtures byte for byte. Verify the signature, key, fingerprint
   and restored intent. Keep account operation 31, data operation 12 and
   partition 9 at `next_lsn` 11 distinct. Check committed and

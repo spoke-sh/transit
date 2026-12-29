@@ -9,6 +9,62 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Signed Table recovery on the SDK pin — 2026-12-29
+
+Did the three [Table callers](../../handbook/reference/callers.md#recovering-a-table-write)
+recover the original decisions on the source used by the [installed SDKs](#installed-sdks-on-the-storage-recovery-build--2026-12-29)?
+All three recovered their 11 outcomes without another Table decision.
+The [Transit source](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+and [SDK lock](https://github.com/spoke-sh/transit-sdks/blob/0f509bf29f1a9c1d0b4dd7d54720ad347515caaa/flake.lock)
+matched the version, definition and lock digests recorded below.
+
+In a clean, detached Transit checkout,
+`nix develop --command just contract::direct-table-check` reproduced
+the schema and signed fixtures byte for byte. The [Catalog task](../../../tasks/test.just)
+in [storage run I](#table-recovery-and-complete-storage-schedules--2026-12-25)
+passed 19/19 tests matching `client token`. The [combined INSERT test](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/packages/zig/transit-catalog/src/DirectClientToken.zig)
+verified the signature, key digest, fingerprint and restored intent.
+Account operation 31 and data operation 12 used partition 9 at
+`next_lsn` 11. The client accepted committed and `duplicate_key` results
+and rejected changed content, missing receipt fields, inconsistent
+positions and incompatible saved definitions. The split binding remained
+a separate control.
+
+The [review checkout](https://github.com/spoke-sh/transit/commit/e2b839ef3473ffc3157bd67b814842e70c7521df)
+ran the [saved-run verifier](../../../tests/storage/README.md#verify-saved-table-recovery-runs)
+with the full Transit revision on I and its matching SQL run. Only the
+verifier identity differed from the original report. The 34 storage
+and eight SQL tasks included the same 31 Table records, 22 Station cases
+and 22 Exchange phases. This review reused the original installations'
+captured results. It added no storage or SQL lane execution.
+
+In the [signed schedule](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/storage/tables/token_decisions.py),
+the second reply was lost. The driver checked 11 charges, the exact
+binding byte total and zero pending work before and after reopen.
+The [ordinary and parameterized SQL schedules](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/sql_sessions/decisions.py)
+each lost 11 replies. All three histories matched the expected actions,
+counts, duplicate-key rejection and live row totals. Retrying the DELETE
+returned the original counts and left the reinserted value 99 intact.
+Each installation ended with three live rows.
+
+| Caller | Account operation IDs | Table `next_lsn` | Submission appends | Recovery appends | Retry appends |
+| --- | --- | --- | ---: | ---: | ---: |
+| Signed direct | 1–11 | 3–13 | 11 | 0 | 0 |
+| Ordinary SQL | 2–12 | 2–12 | 11 | 8 | 0 |
+| Parameterized SQL | 2–12 | 2–12 | 11 | 8 | 0 |
+
+Each submission interval had zero foreground Catalog appends. Each SQL
+recovery window included control and internal metadata, one unrelated
+CREATE settlement and zero background Table settlements. Append counts
+do not measure physical syncs or immutable publications.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Direct Table schema | `76f461b215b82eefeb51d3a8e307584881e4825bf2143aef79f99af02f1f1a3f` |
+| Split binding | `a42c6cc62c3d086a94376f776e57127619a8b1c99c1c4958ad37227d3d139be4` |
+| Combined INSERT | `1a03601de602d21addd07e29ceda0c5f68c66f6800c3f037dc005bf72a08df1f` |
+| Rechecked I and SQL report | `bfc416a8cd60be65fb318b88704763edf9631daa677e8cdcf2c778d19da8f60d` |
+
 ## Installed SDKs on the storage recovery build — 2026-12-29
 
 Both native client builds reopened the original signed operations on
