@@ -1294,6 +1294,7 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
         .target = target,
         .optimize = optimize,
         .imports = &.{
+            .{ .name = "transit_catalog", .module = catalog.module("transit_catalog") },
             .{ .name = "transit_backend_local", .module = local_backend.module("transit_backend_local") },
             .{ .name = "transit_core", .module = b.dependency("transit_core", .{ .target = target, .optimize = optimize }).module("transit_core") },
         },
