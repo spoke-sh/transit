@@ -9,6 +9,84 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Installed SDKs on the storage recovery build — 2026-12-29
+
+Both native client builds reopened the original signed operations on
+the same source that passed the [storage and SQL schedules](#table-recovery-and-complete-storage-schedules--2026-12-25).
+All four installed [SDK](../../handbook/reference/sdks.md) suites passed.
+[SDK #8](https://github.com/spoke-sh/transit-sdks/pull/8) pins
+[Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
+The [SDK candidate](https://github.com/spoke-sh/transit-sdks/commit/4046fd7e6d4761a3153cd77d4af20b911210ad9f),
+its test merge `9c6bd45b3cbb0dec8890a12cfa8b3d59046613b8` and
+[merged SDK `0f509bf2`](https://github.com/spoke-sh/transit-sdks/commit/0f509bf29f1a9c1d0b4dd7d54720ad347515caaa)
+shared Git tree
+`3b54ec0bdb5036d4071f1b7e38a9024de9ef176f`. Both repositories used
+version `0.0.1` and definition
+`c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`.
+
+**Source and preparation.** After `nix flake update transit`, both
+revisions in the [SDK lock](https://github.com/spoke-sh/transit-sdks/blob/4046fd7e6d4761a3153cd77d4af20b911210ad9f/flake.lock)
+matched the Transit commit. Hashing its unpacked Git archive with
+`nix hash path` reproduced `sha256-dPIFQnGWQCLvWhd4Rjw4q5urban7e91IZL9H73YUI7g=`.
+In a fresh checkout without `upstream/` or `SDK_TRANSIT_REVISION`,
+`nix develop --command just prepare` fetched that exact clean commit.
+Local pnpm warned that the two native Node host binaries were absent
+during workspace setup. Preparation and `nix develop --command just ci::checks`
+passed, including 100 version and dependency pins, the 16-scenario catalog,
+generated contracts and Node validators.
+
+**Signed operations.** The two copies of [`sdk-operations-v1.json`](https://github.com/spoke-sh/transit-sdks/blob/4046fd7e6d4761a3153cd77d4af20b911210ad9f/tests/sdk/sdk-operations-v1.json)
+matched byte for byte. In the SDK shell, `zig build test-operation-fixture -Doptimize=ReleaseSafe -Dsdk-examples=false`
+passed in `upstream/`. The local run exported, unpacked and imported all
+four [native bundles](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/harness/native_artifacts.py)
+using `CI_NATIVE_BUNDLE_DIR` for import. With each profile's `libtransit_client.so`,
+`python3 -B tests/runner/launch.py tests/sdk/client_abi_growing.py "$library"`
+verified exact preparation, export, restore and re-export for
+`growing_command` and `growing_query`. Both profiles rejected missing
+and foreign definitions independently in the saved envelope and signed body.
+
+| Input | SHA-256 |
+| --- | --- |
+| SDK lock | `301fc17bfb3b88c14843d405cfe5034823960b28a829e4252134842c2c897efe` |
+| Transit lock | `f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3` |
+| Signed fixture | `32e7bf00e57706e9af2b1a38c68f9611a7ccc894d9d7cc30013d65e57c181e0a` |
+| Native source | `94f6d9587b6ebe22c5db73381d7c7a906831426ac872460160283cc49da716f9` |
+
+**Installed checks.** All nine jobs in the [PR run](https://github.com/spoke-sh/transit-sdks/actions/runs/52606286783)
+checked out the test merge and passed. The [workflow](https://github.com/spoke-sh/transit-sdks/blob/4046fd7e6d4761a3153cd77d4af20b911210ad9f/.github/workflows/ci.yml)
+built the same four profiles as the local run with Zig
+`0.17.0-dev.2267+48abf1a34`, target `x86_64-linux.5.10...7.2-gnu.2.42`
+and baseline CPU. Each build used its own archives. The [checks job](https://github.com/spoke-sh/transit-sdks/actions/runs/52606286783/job/162799069312)
+passed `just ci::checks`. The four [installed recipes](https://github.com/spoke-sh/transit-sdks/blob/4046fd7e6d4761a3153cd77d4af20b911210ad9f/tasks/ci.just)
+ran with the hosted bundles and the original deadlines.
+
+| Bundle | Local tar.gz SHA-256 | PR tar.gz SHA-256 |
+| --- | --- | --- |
+| clients-Debug | `2735fa973fba0b267debfa6296030ea7cbb572009ad19885c582e04cefab4ff3` | `ffb5055af1e322da0d654b8a3dedf4cbd02059821f0b12a50e78c2df9685d56a` |
+| clients-ReleaseSafe | `5e99efc4fe39721a8f3d4cc4f3b03ceb88cbe0a5dcc10ad02917261ce465d19d` | `7e93b93b4ec44b8c4ebe83dec34812947401b4fe3cecf1b9faf4a9454aa6217e` |
+| authority-Debug | `eb5e5f28957c82837dd22be63c3816fd738a88711dd770ed6b9913dc2c1cdf8f` | `68398cd518c13f9364971bdf58f7ab78691bec66f3abc399069636cee86dfbe9` |
+| authority-ReleaseSafe | `fc0c064a6f07c94bb621b34926f5ed61c5a1aa5c6a8909417d3f8e0de04e0802` | `295335db369cb54362b5f41bbb07551fe70cc92205c6bf90939bb19fc4122f02` |
+
+| Installed job | Scope | Phases | Imports | Evidence ZIP SHA-256 |
+| --- | --- | ---: | ---: | --- |
+| [`just ci::sdks-conformance`](https://github.com/spoke-sh/transit-sdks/actions/runs/52606286783/job/162799069298) | Native ABI, logical types, interop, connectors and Zig | 116 | 16 | `427127de828f83be6519f6bec21a6f6d1fe6f42bb3e7eafbba6ceab8c36f5a72` |
+| [`just ci::sdks-scripting`](https://github.com/spoke-sh/transit-sdks/actions/runs/52606286783/job/162799069306) | Python, Node and Ruby | 146 | 22 | `b09a8971dff011939a9e4cd0ad91cfa3f53299e289298c1fa1613be875601b82` |
+| [`just ci::sdks-systems`](https://github.com/spoke-sh/transit-sdks/actions/runs/52606286783/job/162799069278) | Rust, Go and C/C++ | 146 | 16 | `7f2debec763fb7f6c16e99502fd73c7a7c1a16739882daece0234887447b73b2` |
+| [`just ci::sdks-managed`](https://github.com/spoke-sh/transit-sdks/actions/runs/52606286783/job/162799069299) | Java, .NET and BEAM | 171 | 18 | `379a92099198965679922d6bd0dfbd5a6e8aa9026a1b17ba9c28451619489aad` |
+
+All eight hosted ZIPs matched GitHub's SHA-256 digests. In each build,
+the sizes and hashes of all 30 files matched the native manifests. The
+four evidence archives identified clean SDK and Transit sources with the
+expected locks. All 579 recorded phases completed successfully. Each of
+the 72 import records matched its hosted export, including source,
+definition, family, compiler, target, profile and every file digest.
+
+These results cover the exercised consumer surfaces on this pair.
+The [Table recovery procedure](../../handbook/reference/callers.md#recovering-a-table-write)
+relies on separate direct and SQL checks for receipts and reset counts.
+The SDK run establishes neither four-caller `TRUNCATE` coverage nor
+console latency. It does not qualify other revisions or a release.
+
 ## Table recovery and complete storage schedules — 2026-12-25
 
 Can a [caller recover a Table write](../../handbook/reference/callers.md#recovering-a-table-write)
