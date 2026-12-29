@@ -66,8 +66,9 @@ local physical disk. The [driver](installation/server_direct_collection.py)
 keeps a WAL snapshot, two segment snapshots and a history lease open across
 owner loss. It saves original SQL tokens before dispatch. Once archive and
 WAL cleanup cover the delete, it stops the installation, joins the children
-and [stages](../storage/local/installed_collection.zig) two unpublished objects
-through the existing backend. A third object has an independent owner.
+and [stages](../storage/local/installed_collection.zig) a native block and
+two unpublished direct segments through the existing backend. A fourth object
+has an independent owner.
 
 The installed server accepts both collection fences. On a joined restart,
 the same executable's node role uses a private copy of the resolved configuration.
@@ -78,12 +79,25 @@ The trusted clock, six-minute grace, two-second operation timeout and synchronou
 durability stay in effect. The [exclusive disk wait](../runner/README.md#concurrent-local-disk-proofs)
 precedes fixture creation and the readiness deadline.
 
-The [disk checks](../storage/README.md#collection-recovery) match each pending
-deletion to its allocation, check absence and verify FIFO cleanup. Reopen the
-server and compare native identity, signed Table reads, physical rows, original
+The driver kills the node when the direct collector records its intent to
+remove `table-segments/reused.tseg`. After joining, the helper puts the same
+bytes under the same key at the current epoch. The [disk checks](../storage/README.md#collection-recovery)
+distinguish the two allocations even though their payloads are identical.
+
+The root caller revokes the configured maintenance grant with automatic work
+disabled. The ordinary node restarts with maintenance enabled and must report
+`denied`. After explicit regrant, only the [clock fault node](installation/collection_clock.zig)
+fails the clock read after selecting this direct intent. Check its cursor
+against the private log and require `clock` from signed storage inspection.
+Each refusal must leave the intent and files intact. The ordinary executable
+resumes the same pass, consumes the older entry once and preserves the new
+marker, descriptor, payload and checksums through cleanup. Both the native
+block and the other direct segment must disappear.
+
+Reopen the server and compare native identity, signed Table reads, physical rows, original
 receipts and both history intervals. Release one segment pin and recheck the
 remaining readers under current privileges. The log identifies the executable,
-staging helper, driver and installed definition. If a pass fails, compare its
+clock fixture, staging helper, driver and installed definition. If a pass fails, compare its
 last verified cut, phase and pending allocation with the separately observed
 FIFO cursor. Failed runs keep their private fixture directory under
 `/var/tmp`. This case measures neither default-cadence
