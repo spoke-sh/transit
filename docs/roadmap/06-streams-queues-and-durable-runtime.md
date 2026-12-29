@@ -9,11 +9,11 @@
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
 **Next delivery:** [Qualify the matching SDK lock](#sdk-handoff-after-storage-qualification)
-for [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
-A complete storage run and a matching SQL run passed on this source.
-The [review](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
-confirmed all 31 Table records, 22 Station cases and 22 Exchange phases.
-The consumer change belongs in a separate `transit-sdks` PR.
+in a separate `transit-sdks` PR. Verify that installed callers can preserve
+and reopen their signed operations on the same Transit source that passed
+[storage and SQL recovery](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25).
+The [current SDK lock](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/flake.lock)
+selects `3aa8d583c`. The tested source is `5b30b916a`.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -23,15 +23,16 @@ can stage the public Station replacement now, with activation gated by
 [H](#h-qualify-one-final-revision-and-close-milestone-6) requires both,
 including the synchronous-durability latency targets and deployment proofs.
 
-**Planning review target:** 2026-12-28 (proposed).
+**Planning review target:** 2027-01-04 (proposed).
 
-At the next review identify the prepared SDK source and the first
-outstanding installed check for this pair. A completion forecast for the
-[seven remaining reviews](#delivered-units-and-remaining-effort) still
-depends on matching SDK and Transit qualification, isolated latency
-measurements and M7's Document handoff. The successful storage run
-establishes coverage on one build. Timing failures on this host remain
-a risk for repeats.
+The December 29 review found the SDK pin still open after
+[#526](https://github.com/spoke-sh/transit/pull/526). The first missing
+result is a clean SDK preparation from the new lock. At the next review
+report the [installed results](#sdk-pair-acceptance) or the first
+unresolved check and its owner. A completion forecast for the
+[seven remaining reviews](#delivered-units-and-remaining-effort) depends
+on matching Transit and SDK evidence, an isolated latency window and
+M7's Document handoff.
 
 ## Design
 
@@ -1879,16 +1880,47 @@ authoritative result is missing. Never issue a fresh write to infer it.
 
 ##### SDK handoff after storage qualification
 
-- [ ] In `transit-sdks`, update `flake.nix` and `flake.lock` together to
-  `5b30b916a6a0466658e66dd11ecc94e404c2a212`. Prepare from a clean
-  checkout without `SDK_TRANSIT_REVISION`. Verify the source, version,
-  definition, generated binding resources and both copies of the saved
-  operation fixtures as in [matching definition qualification](#matching-definition-qualification).
-- [ ] Run the consumer checks and all four installed SDK lanes on that
-  pair. Record the tested source identities, successful and failed caller
-  schedules, and proof limits. A change to either pin requires fresh
-  evidence. Retain the signed fixture, formal, core and isolated console
-  checks on the nominated Transit source before closing G.1b or G.2.
+Start from [SDK `ac87b2a2`](https://github.com/spoke-sh/transit-sdks/commit/ac87b2a2047081454de0cd865a1c733d6828f804)
+after [SDK #7](https://github.com/spoke-sh/transit-sdks/pull/7).
+The [qualified Transit commit](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+predates the merge of #526. Its [changes since the SDK pin](https://github.com/spoke-sh/transit/compare/3aa8d583ca6b619bbf40619f6c4622dac291bf83...5b30b916a6a0466658e66dd11ecc94e404c2a212)
+include the Station signing fixture correction and the installed reset
+schedule. Both pins use version `0.0.1` and the same v1 definition.
+Expect a lock update with no public API change.
+
+- [ ] **1. Pin the consumer build.** Set the revision in `inputs.transit.url` in
+  [`flake.nix`](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/flake.nix)
+  to `5b30b916a6a0466658e66dd11ecc94e404c2a212`. Run `nix flake update transit`
+  and check both revisions in `flake.lock` and the fetched source's
+  `narHash`. Commit the two files together. Leave Transit's separate
+  [SDK source selection](../../tasks/README.md#sdk-source-boundary)
+  for tooling and handbook sources unchanged.
+- [ ] **2. Verify preparation and generated resources.** In a fresh
+  checkout of the committed SDK change, unset `SDK_TRANSIT_REVISION` and
+  run `nix develop --command just prepare`. The [preparer](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/tasks/prepare.py)
+  checks an existing `upstream/` in place. Start without that directory.
+  Check the clean upstream commit and version, then run
+  `nix develop --command just ci::checks` for the client and Station
+  contracts, language resources, Node validators and signed fixture parity.
+  Investigate unexpected differences at the generator or contract owner
+  before changing generated files. Never rewrite saved operations.
+- [ ] **3. Exercise the installed packages.** Follow the [SDK workflow](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/.github/workflows/ci.yml)
+  for the final SDK tree. Build and verify `clients` and `authority` bundles
+  in Debug and ReleaseSafe. From `upstream/` in the SDK shell, run
+  `zig build test-operation-fixture -Doptimize=ReleaseSafe -Dsdk-examples=false`.
+  From the SDK root run the [saved-operation vectors](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/tests/sdk/client_abi_growing.py)
+  with `python3 -B tests/runner/launch.py tests/sdk/client_abi_growing.py "$library"`
+  for each profile's `libtransit_client.so`. Run all four
+  [installed lanes](#sdk-pair-acceptance) with the verified bundles,
+  fresh private installations and unchanged deadlines.
+- [ ] **4. Record the decision.** In the SDK PR identify both commits,
+  the actual tested tree, lock, definition, build profiles, artifact
+  digests and lane results. In Transit link the reviewed results from
+  [qualification history](../history/qualification/verification.md) and
+  update this checklist. Keep failed attempts and the first unmet
+  check visible. Retain credentials and installation data privately.
+  If the source pair changes, repeat affected checks before advancing
+  [G.1b](#matching-definition-qualification) and G.2.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -1933,10 +1965,10 @@ authoritative result is missing. Never issue a fresh write to infer it.
      rejections. Denial before publication left the account and Table unchanged.
    - [ ] **Consumers and evidence.** [SDK #7](https://github.com/spoke-sh/transit-sdks/pull/7)
      pins Transit `3aa8d583c`. The [four-caller and SDK checks](../history/qualification/verification.md#table-reset-admission-and-disclosure--2026-12-20)
-     span several revisions. Select a clean reset candidate including the
-     corrected Station signing fixture and [installed reset proof](../../tests/interfaces/sql_sessions/README.md).
-     Align the SDK lock with it, verify regenerated schemas and fixtures,
-     reject incompatible saved inputs and repeat the installed SDK checks.
+     span several revisions. Use the [SDK handoff](#sdk-handoff-after-storage-qualification)
+     to align the consumer lock with the tested reset candidate `5b30b916a`
+     and verify the installed callers. Keep the [installed reset proof](../../tests/interfaces/sql_sessions/README.md)
+     tied to that source.
      Reconcile the later PostgreSQL BEGIN failure
      separately from the successful Queue lease controls. Repeat the
      [interruption and retention schedules](../history/qualification/verification.md#single-table-reset-on-local-disk--2026-12-20)
@@ -2646,6 +2678,42 @@ and clean `core` and `storage-query` lanes separately on the final verifier
 branch. Those checks cannot qualify a different Transit or SDK pin.
 [SDK qualification](#sdk-handoff-after-storage-qualification), G.2 closure
 and G.3 latency measurements remain open.
+
+##### SDK pair acceptance
+
+- [ ] The SDK lock, clean `upstream/`, imported native artifacts and
+  [Transit recovery results](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
+  all identify `5b30b916a`. Check the full definition against the
+  [pinned client ABI](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/packages/zig/transit-client/abi-v1.json).
+  Verify the SDK PR test merge's tree against the proposed SDK tree before
+  attributing hosted results to it.
+- [ ] Compare the [SDK vectors](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/tests/sdk/sdk-operations-v1.json)
+  byte for byte with [Transit's copy](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/fixtures/native/sdk-operations-v1.json).
+  For both `growing_command` and `growing_query`, preparation must match
+  the signed bytes and metadata. Import and re-export must preserve the
+  original bytes in both profiles. Reject missing or foreign definitions
+  independently in the saved envelope and signed body. Only a new
+  unsigned draft can omit the definition.
+- [ ] Require successful `ci::checks` and all four [SDK recipes](https://github.com/spoke-sh/transit-sdks/blob/ac87b2a2047081454de0cd865a1c733d6828f804/tasks/ci.just).
+  Review phase reports and native import records for the expected source,
+  family, target, compiler, profile and file digests. Missing, skipped,
+  failed or partial schedules leave the pair open. A focused retry cannot
+  replace a complete lane.
+
+| SDK command inside `nix develop` | Required installed coverage |
+| --- | --- |
+| `just ci::sdks-conformance` | Native ABI, logical types, interop, connector checks and downstream Zig |
+| `just ci::sdks-scripting` | Python, Node and Ruby |
+| `just ci::sdks-systems` | Rust, Go and C/C++ |
+| `just ci::sdks-managed` | Java, .NET and BEAM |
+
+This decision covers the exercised SDK surfaces. The [signed direct and
+SQL schedules](#merged-build-acceptance) own Table receipts and reset
+counts. Keep the signed fixtures, clean `formal` and `core` runs and
+isolated console gate on the exact Transit candidate open until verified.
+The [four-caller reset checks](#g2-and-g3-complete-table-commands-and-measure-latency),
+G.3 measurements and [final integration](#h-qualify-one-final-revision-and-close-milestone-6)
+retain their own acceptance criteria.
 
 ##### Settings completion acceptance
 
