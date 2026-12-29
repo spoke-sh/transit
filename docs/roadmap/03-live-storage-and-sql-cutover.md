@@ -13,13 +13,14 @@ the WAL, which immutable segments serve a retained read, why maintenance is
 pending and what prevents reclamation. Foreground work and recovery must remain
 bounded as retained data outgrows memory.
 
-**Next delivery:** Test [key reuse during pending deletion](#remaining-maintenance-faults)
-in P4.5d. Restart the installed owner with a
-recorded deletion intent. Withhold authority and trusted time separately,
-then prove that recovery protects a newer allocation of the same key.
-The [ordinary controls](#repeat-the-installed-control) still need a reserved
-host. The [Table read measurement](#table-read-attribution) informs P5.2
-after review units 1 and 3.
+**Next delivery:** [Reuse a direct key during pending deletion](#reuse-a-direct-key-during-pending-deletion)
+in P4.5d. After a restart, the installed collector must consume the old
+inventory entry once, preserve the newer allocation and its bytes, and
+still remove unrelated orphans. A retained Table reader must recover the
+same rows and history. This fault test can proceed while the
+[ordinary controls](#repeat-the-installed-control) await a reserved host.
+The [Table read measurement](#table-read-attribution) informs P5.2 after
+review units 1 and 3.
 
 The [implementation sequence](#implementation-sequence) has seven review units.
 P1–P3 and P7 supply the owners and regression cases. The first two units
@@ -1378,12 +1379,13 @@ introducing a second writer or a production fault hook.
 | Boundary | What the checks establish | Missing schedule and owner |
 | --- | --- | --- |
 | Policy or writer changes after staging | [Flush denial](../history/qualification/storage.md#process-death-and-recovery) and [merge denial](../history/qualification/storage.md#both-publication-orders-on-disk) preserve the accepted prefix. [Archive and checkpoint fencing](#publication-fence-results) covers both epochs on disk and native authority separately. | Component races covered. Keep installed regression results separate from the injected changes. |
-| Reuse while deletion is pending | [Process stops](../history/qualification/storage.md#process-death-and-recovery) preserve the intent and consume the candidate once. The [direct owner](../../packages/zig/transit-backend-local/src/data_collection_test.zig) preserves newer reuse. The [native owner](../../packages/zig/transit-backend-local/src/collection_test.zig) joins a paused creator. [Node tests](../../apps/transit-node/local_collection_test.zig) refuse clock loss and revocation with deletion pending. [Installed recovery](../history/qualification/storage.md#installed-collection-and-retained-readers) stops during mark and grace. | Extend [installed collection](../../tests/interfaces/installation/server_direct_collection.py) through a pending deletion. Reuse the key across restart, withhold authority and trusted time separately, then restore each and prove only the original allocation can be consumed. |
+| Reuse while deletion is pending | [Process stops](../history/qualification/storage.md#process-death-and-recovery) preserve the intent and consume the candidate once. The [direct owner](../../packages/zig/transit-backend-local/src/data_collection_test.zig) preserves newer reuse. The [native owner](../../packages/zig/transit-backend-local/src/collection_test.zig) joins a paused creator. [Node tests](../../apps/transit-node/local_collection_test.zig) refuse clock loss and revocation with deletion pending. [Installed recovery](../history/qualification/storage.md#installed-collection-and-retained-readers) stops during mark and grace. | [Combine reuse and both refusals](#reuse-a-direct-key-during-pending-deletion) on the same installed pass and [verify the two allocation epochs](#pending-deletion-acceptance). |
 | Metadata, sync or quota failure | [Collection components](../../packages/zig/transit-backend-local/src/data_collection_test.zig) reject corrupted progress and quota exhaustion. `storage-io-faults` injects disk errors. The [installed workload](../../tests/storage/tables/maintenance.md) observes convergence and retained reads. | Use the [maintenance caller](../../tests/storage/tables/direct_table_service.py) and a test-only storage owner to inject each refusal. Check the blocked target, continued control service, recovery of the original receipts and replacement of a poisoned owner before retry. |
 
-- [ ] After the publication races, exercise reuse during pending deletion,
-  then metadata, sync and quota failures. Keep P4.5 open until all three
-  rows pass and keep [P4.4](#combined-resource-test) behind unit 2.
+- [ ] After the reuse case, exercise metadata, sync and quota failures.
+  Keep P4.5 open until all three rows pass, including the outstanding
+  [publication checks](#archive-and-checkpoint-fencing-acceptance).
+  Keep [P4.4](#combined-resource-test) behind unit 2.
 
 #### Fence archive and checkpoint publication
 
@@ -1402,6 +1404,69 @@ introducing a second writer or a production fault hook.
 - [x] Record the [test cases](../../tests/storage/README.md#archive-and-checkpoint-publication-after-a-fence),
   [verification owners](../../tests/verification/invariants.json) and
   [qualification limits](#publication-fence-results). Recheck P0.5.
+
+#### Reuse a direct key during pending deletion
+
+Start from [the #525 merge](https://github.com/spoke-sh/transit/tree/87b50ff8aefd59c2224f54250a689b816b90ea6a).
+The [direct collector](../../packages/zig/transit-backend-local/src/DataCollection.zig)
+records its choice in one step and rechecks the latest marker under the
+creator fence in the next. A PUT between those steps can leave the key,
+length and digest unchanged while ownership moves to a newer epoch.
+[Native block locations](../../packages/zig/transit-backend-local/src/PageStore.zig)
+include the candidate epoch and nonce. Keep native deletion as a control
+and exercise same-key reuse through the [direct inventory](../../contracts/TRANSIT_STORAGE_V1.md#local-direct-data-collection).
+
+- [ ] **1. Establish the comparison.** Freeze the [P0.1 inputs](#p0--freeze-the-contracts-and-baseline)
+  and run the unchanged `server-direct-collection` on synchronous local
+  disk. Extend that [driver](../../tests/interfaces/installation/server_direct_collection.py)
+  in a fresh installation. Track multiple candidates under one direct
+  `Pass`. Preserve the original native block and direct segment for removal
+  and `table/untouched.data` for readback. Have the [staging helper](../../tests/storage/local/installed_collection.zig)
+  add a distinct unpublished `table-segments/reused.tseg` containing 65,537
+  bytes of `r`. Save each FIFO position from the actual append. Derive both
+  expected markers and the shared descriptor, payload and chunk checksums
+  independently with the [disk reader](../../tests/storage/local/collection.py).
+- [ ] **2. Interrupt the installed sweep.** Keep the [mark and grace stops](#collect-unreachable-objects-across-restart),
+  real six-minute grace, persisted time fence and high restart threshold.
+  Check scheduler health before arming the stop in `resume_node`. During
+  sweep with 40 ms between steps, watch for `.data-collection` in `deleting`
+  with the original cursor and allocation for `reused.tseg`. Immediately
+  SIGKILL and join the node before any further status query. Re-read the
+  checkpoint and [committed FIFO](../../tests/storage/local/wal.py) after
+  exit. Require the same pending item at the head with all files intact.
+  A missed stop, early unlink or advanced cursor fails the run.
+- [ ] **3. Reuse the key on the stopped installation.** Add a reuse mode
+  to the helper. Check the private path, definition, genesis, saved intent
+  and current head on exclusive reopen. Call [`Backend.put`](../../packages/zig/transit-backend-local/src/Backend.zig)
+  with the same key and bytes at the recovered storage epoch. Repeat the
+  exact PUT and reject different bytes with `ImmutableObjectConflict`.
+  Report the before and after inventory heads for independent comparison.
+  Leave the native journal head and Table roots unchanged. Never bootstrap,
+  edit storage files or run collection in the helper.
+- [ ] **4. Withhold each prerequisite separately.** On the same directory,
+  use a private node configuration with maintenance and its dependent
+  automatic work disabled for signed grant changes. Revoke the configured
+  [maintenance principal](../../apps/transit-cli/server/Installation.zig)
+  through the root caller. Restart with the scheduler enabled and a working
+  clock. Observe denial, stop and join, then explicitly restore the original
+  key and permissions through the same control path. Preserve the signed
+  request and resolve its original outcome if a reply is lost.
+
+  With authority restored, use the [installed fault role](../../tests/interfaces/installation/node_fault_role.zig)
+  wired through [the test build](../../build/checks.zig). Build it alongside
+  the ordinary executable and helper from the same revision and definition.
+  Supply a failing clock source only for the matching direct intent at
+  [`LocalCollection.unit`](../../apps/transit-node/LocalCollection.zig)
+  after authorization. Record the selected cursor and `ClockUnavailable`
+  privately on each attempt until shutdown. Keep inspection on real time.
+  Supply no artificial timestamp, host clock change or shipped fault switch.
+  Join every owner before reopening. Keep the two-second operation limit
+  and existing phase deadlines across these stops.
+- [ ] **5. Finish under the ordinary executable.** Resume both original
+  passes with current authority and trusted time. Apply the
+  [acceptance checks](#pending-deletion-acceptance) through cleanup and
+  another server restart. Keep the newer allocation eligible for a later
+  pass. This test gives unpublished bytes no permanent retention right.
 
 #### Combined resource test
 
@@ -2333,6 +2398,53 @@ both remain 3 until completion.
   controlled disk faults, native authorization and installed regressions
   separately. The installed regression alone cannot establish an injected
   authority change. Keep incomplete checks and the reserved-host comparison open.
+
+### Pending deletion acceptance
+
+For the [P4.5d installed case](#reuse-a-direct-key-during-pending-deletion),
+let `c` be the original direct FIFO position, `E` the pass's exclusive
+`inventory_end` and `j` the tail immediately before the reuse PUT. Compare
+the full cut, grace deadline, source-activity target and `E` across every
+reopen. Read the latest marker separately from the saved deletion intent.
+
+| Observation | Required result |
+| --- | --- |
+| Joined stop before unlink | `c < E <= j`. The FIFO item at `c`, pending allocation and marker agree on key, length, digest and epoch. That epoch precedes the cut. |
+| Reuse, exact retry and conflicting PUT | One new entry at `j` and one source-activity increment. The latest marker matches that entry at the current epoch, at or above the cut. The checkpoint still names the old epoch at `c`. Neither retry nor conflict adds an entry. |
+| Revoked grant, then unavailable time | On each fresh owner require `failed_steps > 0` and `last_failure` of `denied` or `clock`, respectively, from [signed storage inspection](../../contracts/SERVICE_V1.md). Require the matching clock attempt. Each stop preserves the direct checkpoint, consumed prefix, newer marker and all files for the reused key. Grant changes may append native allocations. |
+| Authorized recovery | Find exactly one FIFO transition from `c` to `c + 1` with no carried item. The old intent clears. The newer entry at `j`, its marker, descriptor, payload and checksum sidecar survive. Check the committed frames across the transition even if the old prefix has since been trimmed. |
+| Completion and cold reopen | Both passes complete without abort. Each cursor, trim floor and physical cleanup frontier reaches its own fixed end. The two original orphans are absent, the independent object is intact and the newer entry remains outside the consumed prefix. |
+
+- [ ] Reject altered observations with the old marker but identical bytes,
+  a substituted pending cursor, a replaced cut, a missing or duplicate
+  consume and a missing sidecar. Keep `failed_steps == 0` on normal runs.
+  A timeout, idle node or aggregate reclamation count cannot establish
+  refusal or physical survival.
+- [ ] Repeat the [installed reader checks](#interrupted-maintenance-acceptance)
+  against the same caller, Table and definition. Verify all five original
+  outcomes, pinned WAL and segment rows, both complete history intervals,
+  current row `(1,10)`, unchanged logical frontier, revocation and release.
+- [ ] Run `just test NAME` for `local-data-collection`, `local-native-collection`,
+  `local-catalog`, `server-direct-collection`, `server-direct-tables`,
+  `server-direct-faults` and `direct-table-maintenance`. Keep the existing
+  [task registration](../../tests/runner/suite.json). Update the
+  [installed test guide](../../tests/interfaces/README.md#installed-collection),
+  [collection checks](../../tests/storage/README.md#collection-recovery)
+  and [STORAGE-01](../../tests/verification/invariants.json).
+  Run `python3 -B tests/runner/test_task_coverage.py` and
+  `python3 -B tests/runner/launch.py tests/verification/check.py` in the
+  pinned shell. Recheck P0.5 against the final diff. Expect no change to
+  v1, signing, stored formats, bindings or installed settings.
+- [ ] Apply the [validation gates](#validation-and-delivery-gates), including
+  affected server and startup checks. Run `just ci clean --lane NAME` on
+  committed HEAD sequentially for `core`, `storage-query` and `installation-ui`.
+  Record [disk admission](../../tests/runner/README.md#concurrent-local-disk-proofs)
+  separately from execution. Link the runtime, fault binary, helper and
+  driver revisions and digests, verified stops, FIFO transitions, readbacks
+  and cleanup in [storage qualification](../history/qualification/storage.md).
+  Distinguish the injected clock failure from ordinary installed recovery.
+  Preserve failures and the last verified state privately. If a case reveals
+  a defect, retain the failing schedule, fix its owner and rerun affected gates.
 
 ### Acceptance for Table read attribution
 
