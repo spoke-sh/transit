@@ -26,9 +26,15 @@ ORIGINAL = Build("cc8817bccb5831254f79da4b1a797e35dbb060d0",
                  "b5f36ce0a7ac789a5d8b14293159141ebe9a1e8ecfa660006303a9f466d06bb7")
 MERGED = Build("7ba7b89415272dd81f3b55e43b773d5e17735696",
                "c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908")
-BUILDS = {build.revision: build for build in (ORIGINAL, MERGED)}
+# Disk admission changes the tested checkout even though the installed
+# schedules and protocol definition are the same.
+ADMITTED = Build("5b30b916a6a0466658e66dd11ecc94e404c2a212", MERGED.definition)
+RESET_BUILDS = (MERGED, ADMITTED)
+BUILDS = {build.revision: build for build in (ORIGINAL, *RESET_BUILDS)}
 DIRECT = "test::direct-table-service"
 SQL = "test::sql-sessions"
+STATION = "test::station-transaction"
+EXCHANGE = "test::exchange-storage"
 TASKS = {"storage-query": DIRECT, "interfaces-sql": SQL}
 
 
@@ -122,10 +128,16 @@ def inspect_lane(root, lane, inventory, lock, build=ORIGINAL):
         if row["exit_code"] != 0:
             report.update(failed_task=task, exit_code=row["exit_code"])
             files.append(path)
-        elif task == TASKS[lane]:
-            require(log["omitted_bytes"] == 0 and log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
+        elif task == TASKS[lane] or (build in RESET_BUILDS and task in (STATION, EXCHANGE)):
+            require(type(log["omitted_bytes"]) is int and log["omitted_bytes"] == 0 and
+                    log["bytes"] == log["retained_bytes"] == log["artifact"]["bytes"],
                     f"incomplete {task} log")
-            report.update(check_cases(path, task, lock, build))
+            if task == STATION:
+                report["station"] = check_station(path, lock, build)
+            elif task == EXCHANGE:
+                report["exchange"] = check_exchange(path)
+            else:
+                report.update(check_cases(path, task, lock, build))
             files.append(path)
     report["sha256"] = {path.name: capture.identity(path)["sha256"] for path in files}
     return report
@@ -229,7 +241,7 @@ def check_retention(row, build):
     checkpoints = row["checkpoints"]
     require(all(type(n) is int and n > 0 for n in [*checkpoints, row["decision"], row["trim_floor"]]),
             "invalid retention positions")
-    if build == MERGED:
+    if build in RESET_BUILDS:
         stages.extend(["cleared", "cleared"])
         reset = row["truncate_position"]
         require(len(checkpoints) == 3 and type(reset) is int and checkpoints[1] < reset < checkpoints[2],
@@ -285,7 +297,7 @@ def check_truncate(row):
 
 
 def profiles(task, build):
-    # A case is local to its driver. On the merged build each WAL point
+    # A case is local to its driver. On reset builds each WAL point
     # occurs twice, once per action. Never match just the first occurrence.
     if task == DIRECT:
         cases = {
@@ -295,14 +307,14 @@ def profiles(task, build):
             "installed-token-capacity": ("case", token_capacity.CASES, check_capacity),
             "installed-direct-table-decisions": (None, (None,), lambda row, _: check_decisions(row, False)),
         }
-        if build == MERGED:
+        if build in RESET_BUILDS:
             points = tuple((action, point) for action in ("insert", "truncate") for point in append_interruption.POINTS)
             cases[INTERRUPTION] = (("action", "point"), points, lambda row, case: check_interruption(row, case[1]))
         return cases
     cases = {
         "installed-sql-table-decisions": ("parameterized", (False, True), lambda row, _: check_decisions(row, True)),
     }
-    if build == MERGED:
+    if build in RESET_BUILDS:
         cases[TRUNCATE] = (None, (None,), lambda row, _: check_truncate(row))
     return cases
 
@@ -321,6 +333,89 @@ RESET_BINARIES = {
 def check_binary(tool, name):
     require(tool["path"] == name and type(tool["bytes"]) is int and tool["bytes"] > 0 and
             re.fullmatch("[0-9a-f]{64}", tool["sha256"]), f"invalid binary identity for {name}")
+
+
+def log_records(path):
+    with path.open("rb") as log:
+        for line in log:
+            if line.lstrip().startswith(b"{"):
+                yield json.loads(line, object_pairs_hook=unique_fields)
+
+
+# The schedule belongs to the pinned build. A later checkout may have a
+# different case order, replacement principals or interruption boundaries.
+STATION_FAULTS = ("head", "begin", "claim", "input", "acquire", "dispatch",
+                  "draft", "staged", "executed", "decision", "cleared")
+STATION_RECOVERY = ("small", "large", *STATION_FAULTS, "poison", "exception",
+                    "capacity", "stop", "stale")
+STATION_SERVICES = {"calls": 1202, "timers_pool": 1209, "services": 1210, "server_services": 1214}
+
+
+def check_station(path, lock, build):
+    summaries = (row for row in log_records(path) if row.get("profile") == "private_transactional_station")
+    row = next(summaries, None)
+    require(row is not None and next(summaries, None) is None, "expected exactly one Station summary")
+    check_source(row["source"], lock, build)
+    require(row["complete"] is True and row["passed"] is True, "incomplete or failed Station schedule")
+    tools = row["binaries"]
+    roles = ("native-authority-fixture", "transit-direct-table-proof", "transit")
+    require(isinstance(tools, list) and len(tools) == len(roles), "wrong Station binaries")
+    for tool, role in zip(tools, roles, strict=True):
+        check_binary(tool, role)
+    cases = [*STATION_RECOVERY, *STATION_SERVICES]
+    require([item["case"] for item in row["outcomes"]] == cases, "wrong Station case inventory or order")
+    for index, item in enumerate(row["outcomes"]):
+        case = item["case"]
+        require(item["passed"] is True and item["original_binding_unchanged"] is True and
+                item["worker_sigkill"] is (case in STATION_FAULTS or case == "server_services") and
+                type(item["owner_sigkill_restarts"]) is int and
+                item["owner_sigkill_restarts"] == (1 if case in STATION_SERVICES else 2) and
+                type(item["replacement_principal"]) is int and
+                item["replacement_principal"] == STATION_SERVICES.get(case, 1000 + index),
+                f"incorrect Station recovery for {case}")
+    return {"cases": cases, "binaries": tools}
+
+
+# These are the structured completions emitted by the pinned Exchange driver.
+# A start banner or a collection from a different installation cannot stand in
+# for a completion at its place in the schedule.
+EXCHANGE_COLLECTIONS = {"capture_collection": 1, "lifecycle_collection": 3}
+EXCHANGE_STEPS = (
+    "retention-prepare", "capture_collection", "retention-recover",
+    "lifecycle-gc-setup", "lifecycle-await-expiry", "lifecycle_collection", "lifecycle-verify-gc",
+    "lifecycle-setup", "conflicts", "growth", "growth-read", "access-prepare",
+    "access-first-metadata", "access-first-stream", "access-terminal-metadata", "access-terminal-stream",
+    "access-empty-metadata", "access-empty-stream", "tamper-corrupt", "tamper-missing",
+    "tamper-substitute", "tamper-reorder", "tamper-prefix", "tamper-allocation",
+)
+
+
+def check_exchange(path):
+    keys = {"capture_phase", *EXCHANGE_COLLECTIONS}
+    records = (row for row in log_records(path) if keys.intersection(row))
+    phases = []
+    collections = {}
+    peak = 0
+    for step in EXCHANGE_STEPS:
+        row = next(records, None)
+        key = step if step in EXCHANGE_COLLECTIONS else "capture_phase"
+        require(row is not None and keys.intersection(row) == {key}, f"expected Exchange step {step}")
+        if key == "capture_phase":
+            require(row[key] == step, f"expected Exchange phase {step}")
+            size = row["allocator_peak_bytes"]
+            live = row["allocator_live_bytes"]
+            require(type(size) is int and 0 < size <= 32 * 1024 * 1024 and type(live) is int and live == 0,
+                    f"invalid Exchange memory evidence for {step}")
+            peak = max(peak, size)
+            phases.append(step)
+        else:
+            summary = row[key]
+            require(summary["phase"] == "complete" and summary["aborted"] is False and
+                    type(summary["reclaimed_objects"]) is int and
+                    summary["reclaimed_objects"] >= EXCHANGE_COLLECTIONS[key], f"incomplete Exchange {key}")
+            collections[key] = summary["reclaimed_objects"]
+    require(next(records, None) is None, "unexpected extra Exchange record")
+    return {"phases": phases, "reclaimed_objects": collections, "allocator_peak_bytes": peak}
 
 
 def check_binaries(row, task):
@@ -350,7 +445,7 @@ def check_cases(path, task, lock, build=ORIGINAL):
     expected = profiles(task, build)
     missing = {(profile, case) for profile, (_, cases, _) in expected.items() for case in cases}
     report = {"cases": []}
-    if build == MERGED:
+    if build in RESET_BUILDS:
         report["reset_cases"] = []
     inputs = {}
     with path.open("rb") as log:
@@ -378,14 +473,14 @@ def check_cases(path, task, lock, build=ORIGINAL):
                 require(row.get("passed", profile.endswith("-decisions") or profile == TRUNCATE) is True,
                         "missing or failed outcome")
                 check(row, case)
-                if build == MERGED and profile == INTERRUPTION:
+                if build in RESET_BUILDS and profile == INTERRUPTION:
                     digest = row["inputs_sha256"]
                     require(re.fullmatch("[0-9a-f]{64}", digest) and
                             inputs.setdefault(digest, row["action"]) == row["action"],
                             "invalid or reused inputs across actions")
                 if profile == TRUNCATE:
                     report["reset_binaries"] = row["binaries"]
-                if build == MERGED and profile == RETENTION:
+                if build in RESET_BUILDS and profile == RETENTION:
                     report["retention"] = {key: row[key] for key in ("decision", "checkpoints", "truncate_position")}
             except AssertionError:
                 raise ValueError(f"{label} failed schedule assertions on line {line_number}") from None

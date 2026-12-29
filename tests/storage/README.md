@@ -160,24 +160,34 @@ source or contract definition.
 | --- | ---: | ---: |
 | [Original single-decision build](https://github.com/spoke-sh/transit/commit/cc8817bccb5831254f79da4b1a797e35dbb060d0) (default) | 20 | 2 |
 | [Merged settings build](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696) | 20 plus 8 empty reset interruptions | 2 plus 1 reset summary |
+| [Exclusive disk admission](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212) | 20 plus 8 empty reset interruptions | 2 plus 1 reset summary |
 
 Run the full `storage-query` and `interfaces-sql` lanes sequentially on
-the same clean revision. For each successful `just ci clean --lane` run,
-keep the entire directory under
+the same clean revision. Leave `TRANSIT_STATION_TRANSACTION_CASES` and
+`TRANSIT_STATION_TRANSACTION_BASELINE` unset. Use an idle physical disk.
+The [launcher](../runner/README.md#concurrent-local-disk-proofs) now takes
+exclusive access for transactional Query, Exchange storage and transactional
+Station. On `7ba7b8941`, Query bypasses admission and the other two
+drivers use shared access. Check for competing jobs when reproducing that run.
+
+For each successful `just ci clean --lane` run, keep the entire directory under
 `.cache/ci/clean/` containing `preparation.json`, `preparation/` and `runs/`.
 Pass the two directories in storage and SQL order from the repository root.
 For a failed task, supply the retained work directory containing
 `preparation.json` and `src/.cache/ci/`. The report names the first failed
-task and checks the records of an earlier successful Table task if present.
-This diagnostic always exits nonzero.
+task and checks any earlier completed schedules. This diagnostic always
+exits nonzero. Keep each attempt separate even when a focused repeat passes.
 
-For the merged build, use this command. Omit the `--revision` line only
-when reviewing the original pair of captures.
+Use the exact revision for both captures. The two reset builds share a
+contract definition but their lane results cannot be paired. This example
+checks the disk admission build. For the merged settings build substitute
+its full revision from the table. Omit `--revision` only for the original
+single-decision build.
 
 ```sh
 nix develop --command python3 -B tests/runner/launch.py \
   tests/storage/tables/recovery_runs.py \
-  --revision 7ba7b89415272dd81f3b55e43b773d5e17735696 \
+  --revision 5b30b916a6a0466658e66dd11ecc94e404c2a212 \
   "$storage_capture" "$sql_capture"
 ```
 
@@ -186,12 +196,26 @@ source, contract definition, log digests and recorded binary identities.
 Exit zero requires both complete lanes, untruncated installed task logs and
 the [expected Table schedules](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#local-table-recovery-acceptance).
 Each lane's `cases` lists its recovery schedules. For the
-[merged build](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#merged-build-acceptance),
+[reset schedules](../../docs/roadmap/06-streams-queues-and-durable-runtime.md#merged-build-acceptance),
 `reset_cases` lists the extra schedules. The direct retention record is
 counted once and covers both sides of the reset. Compare its three
 checkpoint positions and reset position in `retention`. The SQL
 `reset_binaries` identify all seven roles. The node and gateway must match
 both SQL decision runs within that task.
+
+On both reset builds, two more entries under `lanes.storage-query` show
+which installed checks completed. Each requires a successful task and its
+own untruncated log, identified in `sha256`. They add no Table records.
+
+| Entry | What to inspect |
+| --- | --- |
+| `station` | All 22 [Station cases](../runtime/README.md#private-transactional-station) in order, with the authority, caller and server identities. The verifier checks the recorded interruptions, owner restarts, replacement principals and unchanged bindings. A successful subset still fails verification. |
+| `exchange` | All 22 [Exchange phase completions](exchange_capture.py) in order, the largest reported allocator peak and the reclaimed object counts for both collections. Each phase must finish with zero live bytes and a positive peak of at most 32 MiB. The retention and lifecycle collections must complete without abort and reclaim at least one and three objects respectively. |
+
+Exchange phase records carry no per-phase source or binary identities.
+Review them within the verified task and lane. The installed driver owns
+the lost-reply assertions and the physical checks for expired and held
+segments.
 
 Keep the original artifacts with the report. The verifier checks consistency
 within saved evidence. It cannot authenticate the archive, remeasure binaries,

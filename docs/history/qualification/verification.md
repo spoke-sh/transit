@@ -9,6 +9,140 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table recovery and complete storage schedules — 2026-12-25
+
+Can a [caller recover a Table write](../../handbook/reference/callers.md#recovering-a-table-write)
+on a build that also passes the complete Station and Exchange schedules?
+On [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+one clean storage run and the matching SQL run passed all 42 tasks.
+The [independent review](../../../tests/storage/README.md#verify-saved-table-recovery-runs)
+accepted this pair and rejected each of the eight incomplete attempts below.
+
+Each invocation of `nix develop --command just ci clean --lane "$lane" --work-root "$work"`
+used a fresh checkout on local disk. We ran our lanes sequentially, with
+`TRANSIT_STATION_TRANSACTION_CASES` and `TRANSIT_STATION_TRANSACTION_BASELINE`
+unset. Other builds and disk tests ran on this host. The [runner lock](../../../tests/runner/README.md#concurrent-local-disk-proofs)
+coordinates participating drivers across checkouts. It cannot establish
+an idle host or attribute a timeout to another job.
+
+**Original source.** On [`7ba7b8941`](https://github.com/spoke-sh/transit/commit/7ba7b89415272dd81f3b55e43b773d5e17735696),
+[attempts A and B](#merged-settings-build-and-table-recovery--2026-12-23)
+stopped at Station and Exchange respectively. On December 23–24 UTC
+two more storage runs (C and D) each passed 15/34 tasks. Scenario 4 of
+[transactional Query](../../../tests/query/execution/query_transactional.py)
+exceeded the 180-second subprocess limit both times. The driver removed
+its session directories. The last job and its outcome are unknown.
+Another checkout ran `local-catalog` during both failures. C recorded
+an earlier 89.28 s shared lock wait. In D a separate observer could not
+acquire the exclusive lock within 15 s at Query startup.
+
+Between C and D, a separate diagnostic checkout used C's Transit and
+Query host binaries with exclusive admission and timing on stderr.
+The first timing probe failed to compile. After correction,
+`nix develop --command just test::query-transactional` passed both
+sessions. In scenario 4, submissions of jobs 401–403 finished by
+53.631 s. Terminal observations arrived at 97.512, 114.848 and
+133.051 s. Rows arrived by 138.017 s. Open and page access were denied
+after revocation and the restored open succeeded at 140.819 s.
+This diagnostic cannot settle the original jobs.
+
+**New source.** On December 24–25 UTC, the [updated launcher](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/runner/physical_disk.py)
+requested exclusive access before the Query, Exchange and Station drivers
+started their timers. Both sources use the same task inventory, runtime,
+definition `c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`
+and flake lock SHA-256 `f2a54112f10ddbb20633fdb012197aa091ba647992c4ce58adfea351595fe6e3`.
+Deadlines, synchronous writes, memory bounds and fixture workloads stayed
+fixed.
+
+| Clean lane in execution order | Passed | Observation |
+| --- | ---: | --- |
+| `storage-query` E | 28/34 | All 22 Station cases and 22 Exchange phases passed. `native-blocks` stopped at initialization with `ObjectProviderFailure`. |
+| `interfaces-sql` | 8/8 | Installed SET completion over TLS, both lost-reply schedules, reset and transactions passed. |
+| `storage-query` F | 16/34 | Query waited 519.84 s for the lock and passed. Exchange waited 175.12 s and failed in `retention-prepare` with `AuthorityTimeout`. |
+| `storage-query` G | 16/34 | Query waited 1,789.13 s and passed. Both Exchange collections completed. Growth exceeded 3,600 s. |
+| `storage-query` H | 15/34 | With CPU affinity restricted to 18–23, Query scenario 1 returned `AuthorityUnavailable`. |
+| `storage-query` I | 34/34 | On default CPU affinity, Query, Exchange, Station, native blocks and the final catalog task passed in one checkout. |
+
+**Failure boundaries.** A fresh diagnostic initialization with E's
+node and the pinned MinIO returned HTTP 507 `XMinioStorageFull` on PUT.
+After disk space became available, the unmodified [native block proof](../../../tests/storage/providers/block_native.py)
+passed on a fresh installation with that node, including lost reply,
+exact retry, restart, corrupt and missing reads and revocation during I/O.
+The original failure recorded no provider status.
+
+In F the last recorded [Stream declaration](../../../tests/catalog/exchange_storage.zig)
+`log_operation` took 6.809 s at the node. The client had a 5 s request
+budget. The proxy reported a broken pipe. HTTP 200 at the node cannot
+establish what the caller received or settle the original operation.
+On a fresh installation with F's three binaries, exclusive admission and
+a timed proxy, all nine `log_operation` calls took 107–267 ms each and
+preparation passed. The separate collection mark then exceeded its
+1,800 s budget.
+
+In G the [growth driver](../../../tests/storage/exchange_capture.py)
+reported all 256 request chunks and 225 attempts to recover from `AuthorityTimeout`
+using original identities. Six timeout observations followed chunk 256.
+The final growth file was absent. Neither the request seal nor the
+response coverage can be inferred from the chunk count. The
+[compaction qualification](storage.md#clean-checkout-results-for-the-compaction-tests)
+used a different source and cannot complete this schedule.
+
+In H the worker recorded a step receipt, but the helper identified
+no completed scenario. Both sessions passed on a new installation
+using H's three binaries and the unmodified Query driver with default
+CPU affinity. The cause remains unknown. The focused runs and timing
+probes contributed no tasks to the passing pair.
+
+**Independent review.** The clean [verifier](https://github.com/spoke-sh/transit/commit/d3f90bd78a427d7f0e15b6f33ff58619e5a7f161)
+`d3f90bd78` ran the [saved-run command](../../../tests/storage/README.md#verify-saved-table-recovery-runs)
+with `--revision` set to each full tested commit. It paired each storage
+attempt separately with its source's complete SQL run. The earlier SQL
+artifacts matched the original digests. Reports A–H each exited 1,
+identified the failed task and retained all 28 direct and three SQL
+records. Among A–D only A had complete Exchange evidence. None completed
+Station. E retained both schedules. F and G contributed no Exchange
+evidence. H stopped before either task.
+
+The report for I and SQL exited 0. The [31 Table records](../../roadmap/06-streams-queues-and-durable-runtime.md#merged-build-acceptance)
+included both actions at all eight WAL interruption points. The retention
+decision at 7 and reset at 14 fell between checkpoints 4, 11 and 18.
+Ordinary and parameterized SQL each recovered 11 original results. The reset retry
+returned the original two matched and two changed rows and preserved
+the later row `[3]`.
+
+All 22 Station cases passed in order, including `timers_pool`, `services`
+and `server_services`, with the original bindings unchanged. All 22
+Exchange phases completed with zero live bytes and a maximum reported
+peak of 26,728,768 bytes. The two collections reclaimed 175 and 467
+objects. The installed driver verified removal of one expired segment
+and retention of both held segments.
+
+Raw logs, retained installations, binaries and reports remain private.
+Each report includes preparation, run, task and log digests.
+These checks cannot qualify the SDKs, other revisions, the formal or
+core lanes or console latency.
+
+| Local artifact | SHA-256 |
+| --- | --- |
+| A and matching SQL report | `cf020cecf39deaacaab1b5a9e8fbe2298e5c7f22a96fe30683e8b5edbfa0c24e` |
+| B and matching SQL report | `575db417cd41bba199eb052bfd30d0c2a9cc69ab75179175e600fd66ca98b29b` |
+| C and matching SQL report | `c74e99557113c70f5e44768bda18fb871e91c069aa36ba9d3b412de739f0e384` |
+| D and matching SQL report | `f0cb006a720fdf357d40fc8fb61c7f413d105f926c9fffc5d85d432f7e69abdc` |
+| E and matching SQL report | `4eb383b7fc52a2fa1237b3f9a1200cdeabd7b703ba750b83465c5f23559ae2b6` |
+| F and matching SQL report | `00931a3c1c20bcf58b4e89a0eda19cfb1f36a8a9fe94314847221345e95a52e1` |
+| G and matching SQL report | `b21320922d0ca75bcca9a5089e3dc8ade34c4ee70dfeee393676fc3f3f45ba9d` |
+| H and matching SQL report | `ff0c051ee83daa9430197a0cf93990be16af024bf2ff3ef38cfebb4e72ca458b` |
+| I and matching SQL report | `381d5ff9ae4298e88c7dd5980f755543984b7fc0da6db68acae6f7dfe42af438` |
+| Query scenario 4 diagnostic | `6e249bc0e734ad073ec53dff2defc78c8a512a557a64c781ea5dc0d5991275cd` |
+| MinIO initialization diagnostic | `3871f977b3e996cb75e509592db4a8c09593878116f01eaf85587123b4bd7c8f` |
+| Native block repeat | `099abf259b9ca04a938f5357b0c8d36a35769a4eeec751ba1e4858aed0707530` |
+| Exchange retention diagnostic | `b934415851d868d37b73d8234dac2cafcd8842595b751102370d5e1fb805f9f6` |
+| G growth stderr | `fd8be9c3cadc483003494e8d53133d8d0e4d55e72482917215660f4aae9d6281` |
+| Direct Table log in the passing pair | `549e715dbb76ddf0d08f7d8a3f45679e9a3a31af3e1b0037e56dfa651b5dc724` |
+| Exchange log in the passing pair | `b7bc7cecc07c001c77f0aaa8c6db262a4e2a236a29713e392758d715d03c01f3` |
+| Station log in the passing pair | `7b7bddb3c2298392ea5c6455c7591a30ac70923f447c6adc115436deab350e14` |
+| SQL sessions log in the passing pair | `47e54ecdc9412e30ea25b919e0e0a6f1cbd883f6d8d1209d6cf112a6f1cb140b` |
+
 ## Merged settings build and Table recovery — 2026-12-23
 
 Can a [caller recover a Table write](../../handbook/reference/callers.md#recovering-a-table-write)

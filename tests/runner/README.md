@@ -69,6 +69,14 @@ readers and compactor concurrent. The console gate
 holds the lock through all five fresh installations. Rechecking saved
 transcripts takes no lock.
 
+The transactional Query, Exchange storage and transactional Station drivers
+also take exclusive access before provisioning. This includes the focused
+`exchange-lifecycle-gc` and Station case selections. Each driver holds the
+lock across its subprocesses and restarts, including Exchange growth and
+collection. Other participating proofs may wait for the full driver. Worker
+concurrency and the request, lease and scenario deadlines inside each
+installation stay unchanged.
+
 Other installation, local storage, direct Table and growing-service drivers
 participate in shared mode. They can run together. The lane runner also takes
 shared access per SDK task and for the native Zig tasks in
