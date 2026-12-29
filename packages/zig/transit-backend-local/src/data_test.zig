@@ -501,6 +501,128 @@ test "direct Table archive uses control reserve and trims only accepted coverage
     try t.expectEqualDeep(accepted, (try table.observe(exact, authority.guard())).?);
 }
 
+const ArchiveChange = enum { storage_fence, revoke, unrelated_grant };
+
+test "direct Table archive and checkpoint recheck native authority after staging" {
+    for ([_]bool{ false, true }) |checkpoint| {
+        for ([_]ArchiveChange{ .storage_fence, .revoke, .unrelated_grant }) |change| {
+            try archiveAuthorityAfterStaging(checkpoint, change);
+        }
+    }
+}
+
+fn archiveAuthorityAfterStaging(checkpoint: bool, change: ArchiveChange) !void {
+    const f = @import("transit_fuze");
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+    defer owner.deinit();
+    var pages = try backend.PageStore.init(&owner, 1);
+    defer pages.deinit();
+    var journal: backend.Store = .{ .backend = &owner };
+    var engine = try Engine.bootstrap(&journal, &pages, try genesis());
+    const setup = try provision(&engine);
+    var clock_context: u8 = 0;
+    engine.clock = .{ .context = &clock_context, .read = clock };
+    const command: g.Command = switch (change) {
+        .storage_fence => .{ .storage_fence = {} },
+        .revoke => .{ .grant_resource = .{ .resource = setup.resource, .subject = 1, .permissions = 0 } },
+        .unrelated_grant => blk: {
+            const other = try submit(&engine, .{ .create_resource = .{ .writer = setup.pid, .owned = false } });
+            try t.expect(other != setup.resource);
+            break :blk .{ .grant_resource = .{ .resource = other, .subject = 1, .permissions = p.State.all_permissions } };
+        },
+    };
+    var authority: backend.DataAuthority = .{ .engine = &engine, .request = setup.guard, .audience = 100, .resource = setup.resource };
+    var data: backend.DataStore = .{ .backend = &owner };
+    var control: backend.DataStore = .{ .backend = &owner, .control = true };
+    const object: p.DataLifecycle.Object = .{ .scope = .{ .realm = 42, .resource = setup.resource, .catalog = 3 }, .branch = 1, .object = 7 };
+    const schema: f.TableSchema.Schema = .{ .object = 7, .revision = 1, .next_column = 2, .columns = &.{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }}, .primary_key = &.{1} };
+    var table = try storage.TablePartition.init(t.allocator, 17, .{ .object = object, .revision = 1, .schema = schema, .properties = "" }, data.log(), data.objects(), .{ .resident_pages = 1, .control = .{ .log = control.log(), .objects = control.objects() } });
+    defer table.deinit();
+    try table.recover();
+    const creation: p.DataLifecycle.Binding = .{ .definition = g.current_definition, .identity = .{ .scope = object.scope, .principal = 1, .operation = 1 }, .target = object, .action = .create, .expected_definition = null, .expected_data = null, .intent = @splat(5) };
+    const accepted = try table.apply(creation, &.{.{ .put = .{ .row = .{
+        .identity = .{ .origin = 7, .operation = 1, .ordinal = 0 },
+        .cells = &.{.{ .value = .{ .atom = .{ .signed = 42 } } }},
+    } } }}, .point, authority.guard());
+    try t.expect(try table.archiveMaintenanceUnit(.{}, authority.guard()));
+    if (checkpoint) try t.expect(try table.archiveMaintenanceUnit(.{}, authority.guard()));
+
+    const Race = struct {
+        authority: *backend.DataAuthority,
+        allocated: u64,
+        command: g.Command,
+        calls: usize = 0,
+
+        fn acquire(context: *anyopaque) !storage.TablePartition.Guard.Fence {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            self.calls += 1;
+            if (self.calls == 3) {
+                // Check staging before the native command consumes any bytes.
+                const native = self.authority.engine;
+                try t.expect(native.journal.backend.allocated > self.allocated);
+                _ = try submit(native, self.command);
+            }
+            const guard = self.authority.guard();
+            return guard.acquire(guard.context);
+        }
+
+        fn release(context: *anyopaque) void {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            const guard = self.authority.guard();
+            guard.release(guard.context);
+        }
+    };
+    const before = try table.recoveryState();
+    const revision = engine.head.authorization.revision;
+    var race: Race = .{ .authority = &authority, .allocated = owner.allocated, .command = command };
+    const result = table.archiveMaintenanceUnit(.{}, .{ .context = &race, .acquire = Race.acquire, .release = Race.release });
+    try t.expectEqual(@as(usize, 3), race.calls);
+    var fresh: backend.DataAuthority = .{ .engine = &engine, .request = setup.guard, .audience = 100, .resource = setup.resource };
+    if (change == .unrelated_grant) {
+        try t.expect(try result);
+        try t.expect(engine.head.authorization.revision > revision);
+    } else {
+        try t.expectError(if (change == .storage_fence) error.StaleStorageEpoch else error.Forbidden, result);
+        try t.expectEqual(before.root.next_lsn, try data.log().tail(17));
+        try t.expectEqualDeep(before.root, table.root);
+        try t.expectEqualDeep(before.chain, table.chain);
+        if (change == .storage_fence) {
+            try t.expectError(error.TableRecoveryRequired, table.recoveryState());
+            try table.recover();
+            try t.expectEqualDeep(accepted, (try table.observe(creation, authority.guard())).?);
+            try t.expectError(error.StaleStorageEpoch, table.archiveMaintenanceUnit(.{}, authority.guard()));
+            try table.recover();
+        } else {
+            try t.expectError(error.Forbidden, table.observe(creation, authority.guard()));
+            try t.expectError(error.Forbidden, table.history(.{ .partition = 17, .next_lsn = 0 }, accepted.position, 1, fresh.guard()));
+            try t.expectError(error.Forbidden, table.archiveMaintenanceUnit(.{}, fresh.guard()));
+            _ = try submit(&engine, .{ .grant_resource = .{ .resource = setup.resource, .subject = 1, .permissions = p.State.all_permissions } });
+        }
+        try t.expectEqualDeep(before, try table.recoveryState());
+        try t.expect(try table.archiveMaintenanceUnit(.{}, fresh.guard()));
+    }
+
+    try t.expectEqual(before.root.next_lsn + 1, try data.log().tail(17));
+    var publication = try data.log().read(t.allocator, 17, before.root.next_lsn, 1);
+    defer publication.deinit();
+    try t.expectEqual(@as(usize, 1), publication.frames.len);
+    const header = publication.frames[0].header;
+    try t.expectEqual(engine.head.storage_epoch, header.writer_epoch);
+    try t.expectEqual(engine.head.authorization.revision + 1, header.policy_epoch);
+    if (!checkpoint) try t.expect(try table.archiveMaintenanceUnit(.{}, fresh.guard()));
+    try t.expect(try table.archiveMaintenanceUnit(.{}, fresh.guard()));
+    try table.recover();
+    try t.expect(!(try table.archiveMaintenanceUnit(.{}, fresh.guard())));
+    try t.expectEqual(@as(u64, 5), table.root.next_lsn);
+    try t.expectEqual(@as(u64, 3), table.recovery_work.checkpoint_lsn);
+    try t.expectEqual(accepted.position.next_lsn, table.root.archive.through);
+    try t.expectEqual(accepted.position.next_lsn, table.root.maintenance.archived_source_lsn);
+    try t.expect(table.root.maintenance.archive_target == null);
+    try t.expectEqualDeep(accepted, (try table.observe(creation, fresh.guard())).?);
+}
+
 test "native policy revocation after Table staging denies the whole batch and exact observation" {
     try revocationAfterStaging(false);
     try revocationAfterStaging(true);

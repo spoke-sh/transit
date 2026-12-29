@@ -116,6 +116,42 @@ when its release survives. After completion a repeated release and another
 maintenance call leave tail 8, two original receipts and one merged segment.
 The parent releases the copy last.
 
+## Archive and checkpoint publication after a fence
+
+The [disk driver](local/local_storage_faults.py) starts an automatic pass
+over the two-row flush fixture at tail 3. The child holds the only WAL
+handle. On the third guard acquisition it checks that staging synced,
+advances either the writer or policy epoch and presents the old pair to
+the real append. Direct archive and checkpoint calls still use two guards.
+
+For each epoch and publication, kill the child after the fence, after
+the stale append fails and requires recovery, or after the fresh append
+before its reply. These are 12 distinct stops even when several recipes
+run the same driver. Before retry, the [verifier](local/archive_fencing.py)
+checks all three archived frames and the directory pages or compares the
+checkpoint with the accepted root and chain. The parent checks the WAL
+metadata before reopening and requires the old pair to fail again.
+
+| Recovered tail | Required coverage |
+| ---: | --- |
+| 4 | Target through 3 with no archive coverage |
+| 5 | Archive through 3 with checkpoint target 5 |
+| 6 | Recovery from checkpoint 5 |
+| 7 | Source 3 complete, no target and no work on the next call |
+
+Every reopen must preserve the original pin handle, receipts at 1 and 3,
+two changes through exhaustion and both zero floors. The verifier rejects
+a changed target, partial coverage, stale epochs, duplicate publication
+and a different pin that reads the same value.
+
+The [native tests](../../packages/zig/transit-backend-local/src/data_test.zig)
+in `just test::table-archives` and `just test::table-checkpoints` change
+actual authority at the same two publications. A storage fence requires a
+fresh candidate. Revocation denies publication and protected reads until
+the grant returns. An unrelated grant allows publication with the current
+policy revision plus one. The disk epoch tests alone cannot prove these
+authorization decisions.
+
 ## Collection recovery
 
 `just test::local-data-collection` exercises explicit Table history expiry,

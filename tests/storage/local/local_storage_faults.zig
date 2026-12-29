@@ -46,7 +46,7 @@ const Fault = struct {
         if (std.mem.eql(u8, point, "publish") or numbered("publish", publish_count)) stop();
     }
     fn linked(name: []const u8) void {
-        if (!std.mem.endsWith(u8, name, ".tseg") and !std.mem.endsWith(u8, name, ".data") and !std.mem.endsWith(u8, name, ".checks")) return;
+        if (!std.mem.endsWith(u8, name, ".tseg") and !std.mem.endsWith(u8, name, ".data") and !std.mem.endsWith(u8, name, ".checks") and !std.mem.endsWith(u8, name, ".tman")) return;
         content_links += 1;
         if (numbered("content-link", content_links)) stop();
     }
@@ -245,6 +245,61 @@ const TableAccess = struct {
     }
 };
 
+// Automatic work checks the target, enters archive or checkpoint, then acquires the
+// publication guard. Fence the one open WAL here and return the old pair
+// so the real conditional append rejects the candidate.
+const ArchiveRace = struct {
+    const Fence = storage.TablePartition.Guard.Fence;
+    const Point = enum { fenced, rejected, reject, stale, ack, none };
+
+    log: storage.TransitLog.Log,
+    point: Point,
+    fresh: Fence,
+    minimum_objects: usize,
+    calls: usize = 0,
+
+    fn acquire(context: *anyopaque) !Fence {
+        const self: *ArchiveRace = @ptrCast(@alignCast(context));
+        self.calls += 1;
+        if (self.point == .ack or self.point == .none) return self.fresh;
+        if (self.calls == 3 and self.point != .stale) {
+            // Measure the three immutable frames and directory, or the
+            // checkpoint, before the fence can contribute any syncs.
+            if (Fault.content_links < self.minimum_objects or Fault.sync_count.load(.monotonic) < self.minimum_objects) return error.StagingMissing;
+            try self.log.fence(17, self.fresh.writer_epoch, self.fresh.policy_epoch);
+            if (self.point == .fenced) Fault.stop();
+        }
+        return .{ .writer_epoch = 1, .policy_epoch = 1 };
+    }
+
+    fn run(init: std.process.Init, owner: *storage.TablePartition, name: []const u8, writer: bool) !void {
+        const before = try owner.recoveryState();
+        var race: ArchiveRace = .{
+            .log = owner.log,
+            .point = std.meta.stringToEnum(Point, name) orelse return error.InvalidArguments,
+            .fresh = .{ .writer_epoch = if (writer) 2 else 1, .policy_epoch = if (writer) 1 else 2 },
+            .minimum_objects = if (before.root.next_lsn == 4) 4 else 1,
+        };
+        const guard: storage.TablePartition.Guard = .{ .context = &race, .acquire = acquire, .release = TableAccess.release };
+        const current = race.point == .ack or race.point == .none;
+        if (!current and before.root.next_lsn != 4 and before.root.next_lsn != 5) return error.WrongArchiveTarget;
+        const worked = owner.archiveMaintenanceUnit(.{}, guard) catch |err| {
+            const expected = if (writer) error.StaleWriterEpoch else error.StalePolicyEpoch;
+            if (current or race.calls != 3 or err != expected) return err;
+            if (!std.meta.eql(before.root, owner.root) or !std.meta.eql(before.chain, owner.chain)) return error.AcceptedStalePublication;
+            if (owner.archiveMaintenanceUnit(.{}, guard)) |_| {
+                return error.MissingRecoveryBarrier;
+            } else |retry_err| if (retry_err != error.TableRecoveryRequired) return retry_err;
+            if (race.point == .rejected) Fault.stop();
+            return emit(init, .{ .stale = @errorName(err), .tail = owner.root.next_lsn });
+        };
+        if (!current) return error.AcceptedStalePublication;
+        if (race.point == .ack and (!worked or race.calls != 3)) return error.MissingPublication;
+        Fault.acknowledged();
+        return emit(init, .{ .worked = worked, .tail = owner.root.next_lsn });
+    }
+};
+
 // The pin is the second frame. The next INSERT starts at the exclusive cut.
 const flush_cut = 2;
 
@@ -384,11 +439,13 @@ fn table(init: std.process.Init, io: std.Io, directory: []const u8, operation: [
         }
         if (std.mem.eql(u8, operation, "checkpoint-inspect")) return emit(init, .{ .archived = owner.root.archive.through, .tail = owner.root.next_lsn, .rows = owner.root.live_rows, .pinned = page.rows[0].?.row().cells[0].value.atom.signed, .receipt = receipt.position.next_lsn, .history = history.count, .current = current, .checkpoint = owner.recovery_work.checkpoint_lsn, .replayed = owner.recovery_work.replayed_frames });
         if (std.mem.eql(u8, operation, "maintenance-inspect")) return emit(init, .{ .archived = owner.root.archive.through, .tail = owner.root.next_lsn, .rows = owner.root.live_rows, .pinned = page.rows[0].?.row().cells[0].value.atom.signed, .receipt = receipt.position.next_lsn, .history = history.count, .current = current, .next_segment = owner.root.next_segment, .target = owner.root.maintenance.compaction_target, .completed = owner.root.maintenance.compacted_source_lsn });
-        if (std.mem.eql(u8, operation, "archive-maintenance-inspect")) return emit(init, .{ .archived = owner.root.archive.through, .tail = owner.root.next_lsn, .rows = owner.root.live_rows, .pinned = page.rows[0].?.row().cells[0].value.atom.signed, .receipt = receipt.position.next_lsn, .history = history.count, .current = current, .next_segment = owner.root.next_segment, .target = owner.root.maintenance.archive_target, .completed = owner.root.maintenance.archived_source_lsn, .checkpoint = owner.recovery_work.checkpoint_lsn });
+        if (std.mem.eql(u8, operation, "archive-maintenance-inspect")) return emit(init, .{ .handle = pin, .state = try owner.recoveryState(), .archived = owner.root.archive.through, .tail = owner.root.next_lsn, .rows = owner.root.live_rows, .pinned = page.rows[0].?.row().cells[0].value.atom.signed, .receipt = receipt.position.next_lsn, .history = history.count, .current = current, .next_segment = owner.root.next_segment, .target = owner.root.maintenance.archive_target, .completed = owner.root.maintenance.archived_source_lsn, .checkpoint = owner.recovery_work.checkpoint_lsn });
         return emit(init, .{ .archived = owner.root.archive.through, .tail = owner.root.next_lsn, .rows = owner.root.live_rows, .pinned = page.rows[0].?.row().cells[0].value.atom.signed, .receipt = receipt.position.next_lsn, .history = history.count, .current = current, .next_segment = owner.root.next_segment });
     }
     access.calls = 0;
     Fault.arm(point);
+    if (std.mem.eql(u8, operation, "fence-writer")) return ArchiveRace.run(init, &owner, point, true);
+    if (std.mem.eql(u8, operation, "fence-policy")) return ArchiveRace.run(init, &owner, point, false);
     if (std.mem.eql(u8, operation, "flush")) {
         const moved = owner.flushThroughRows(flush_cut, 2, access.guard()) catch |err| {
             if (err != error.PermissionDenied or !std.mem.eql(u8, point, "deny-accept") or access.calls != 2) return err;
