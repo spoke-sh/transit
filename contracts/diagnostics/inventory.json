@@ -1743,12 +1743,13 @@
         "releaseRoot()": "<inferred>",
         "reserveRoot()": "<inferred>",
         "save()": "<inferred>",
+        "sendPending()": "<inferred>",
         "settingsBinding()": "<inferred>",
         "submit()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 81,
+        "try": 82,
         "catch": 4
       },
       "imports": [
@@ -1758,6 +1759,7 @@
         "Files.zig",
         "Provider.zig",
         "Startup.zig",
+        "root",
         "std",
         "transit_query"
       ]
