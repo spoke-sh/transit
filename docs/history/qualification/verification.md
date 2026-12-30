@@ -11,9 +11,12 @@ and [test index](../../../tests/README.md) for current navigation.
 
 ## Core and installed SQL on the SDK pin — 2026-12-30
 
-The installed SQL checks passed on [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
-The first `nix develop --command just ci clean --lane core --work-root "$work"`
-attempt passed 29/30 tasks. The last task, `bindings::native`, failed
+All 30 `core` tasks and all 30 installed SQL cases passed on
+[Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
+Only the third clean attempt completed the core lane.
+
+**First attempt.** `nix develop --command just ci clean --lane core --work-root "$work"`
+passed 29/30 tasks. The last task, `bindings::native`, failed
 in the [growing authority fixture](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/native/client_abi_growing.py)
 during initialization. The node reported `ObjectProviderFailure` without
 the provider status. The [run verifier](../../../tests/runner/capture.py)
@@ -80,8 +83,23 @@ of the original executable passed all 30 SQL cases again.
 
 Another clean `formal` run passed 15/15. The review of its retained copy
 verified all 74 configurations and matched both replay files to their
-original digests. Each attempt used a fresh clone and disk-backed test
-data. Only the first series placed the Zig build cache in memory.
+original digests. The clean lanes used fresh clones and disk-backed test
+data. The first series placed the Zig build cache in memory. The retained
+repeats used the default disk cache.
+
+**Complete core run.** The third attempt ran the full command in a fresh
+checkout. The review matched all 30 tasks in order, including the SQL wire
+contracts. The final `bindings::native` passed in 471.51 s, including growing
+Station, query recovery and materialization. The run verifier checked
+the retained lane and each nested report. All 74 fast checks, 18 contract
+validators, native checks and 49 package builds passed in that attempt.
+The review also checked the preparation phases, clean revision, lock,
+profile digests and complete logs. Neither earlier attempt supplied a task.
+
+A second `just test server-sql-types` build passed 30/30 again. Its
+executable digest matched the prepared console build. Separately,
+`nix develop --command just test local-data-collection` passed the Table
+collection tests and the ReleaseSafe driver with 37 process kills.
 
 | Retained repeat | SHA-256 |
 | --- | --- |
@@ -91,6 +109,26 @@ data. Only the first series placed the Zig build cache in memory.
 | Write lifecycle evidence | `cb23fff6b2750329a40a87ec252b180ea096647b6666dc9feb4f07ccc796595d` |
 | Zig adapter | `67355999f41414c676d31177adec1684401c2b52547859672f44bf3454433444` |
 | Lifecycle and token replay results | `1738c4b92486a3642c5fb385a905255467c2cbe6b79eaec5b848fac60e95cbab` |
+| Core preparation | `85a41d26928fad0acbc8d92744a02c5200cb0c6caeee83e8d77cdd4bbba1fcb0` |
+| Core task results | `f1a8ea0723a1f64bbf13ffbcaf8806815af63eb8df14e5db3617bf34213c28ac` |
+| Contract report | `63f95c00d285b9ff736475cbff096df2e3df77ef3af0f29fc8feb6eca2f048bf` |
+| Rebuilt executable | `7f9f314ceede8ea1a5e2de41f0868562f3dccb0e685fbb43ed1d0ac76a521f8e` |
+| Rebuilt server SQL report | `4cb130c56923d2d0e532d80a5318576bb7b5645f0a5c4c6e0891a674ff30df8f` |
+| Local data collection log | `148192ff1b94d78240ff5819d06e5af246cb8575a2300602b18d2a1fa5ff0fc3` |
+
+**Recovery coverage.** The [installed SDKs](#installed-sdks-on-the-storage-recovery-build--2026-12-29)
+used this Transit source. The five [G.1b groups](../../roadmap/06-streams-queues-and-durable-runtime.md#g1b-acceptance)
+below rely on the [verified storage and SQL tasks](#table-recovery-and-complete-storage-schedules--2026-12-25).
+The SDK suites cover their own client operations. The console regression
+gate remains a separate requirement for closure.
+
+| Group | Evidence on `5b30b916a` |
+| --- | --- |
+| Competing owners | The [four admission orders](#table-routing-and-replay-on-the-sdk-pin--2026-12-29) each produced a single winner and preserved both accounts' histories. |
+| Process loss | Each of INSERT and reset ran through eight interruption points. Only `before` and `partial` lacked a recovered decision before retry. The three [lost-reply histories](#signed-table-recovery-on-the-sdk-pin--2026-12-29) preserved the later insert. |
+| Coverage and retention | Checkpoints 4, 11 and 18 covered the decision at 7 and reset at 14. The 65-entry inventory survived collection and name reuse. Three damaged histories refused to open. |
+| Authorization and capacity | Both grant revocations blocked all four buffered responses. Three account limits and both last-slot orders ran. Resident peaks for one and 67 partitions were 555,449 and 566,089 bytes against a 268,435,456-byte limit. |
+| Decision count | All 33 submissions matched their own expected actions and counts. Each caller recorded 11 Table appends, zero foreground Catalog appends and zero retry appends. The [SQL charge checks](#sql-account-charges-on-the-sdk-pin--2026-12-30) accounted for the unrelated CREATE separately. |
 
 ## SQL account charges on the SDK pin — 2026-12-30
 

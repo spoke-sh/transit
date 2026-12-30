@@ -1926,7 +1926,7 @@ any fixes on a separate branch based on `main`.
   pinned shell if the filtered client token tests lack execution evidence.
   The [signed check and Catalog results](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
   reproduced the fixtures and covered the receipt checks on this pin.
-- [ ] **3. Run the clean lanes.** Check disk space for fresh clones,
+- [x] **3. Run the clean lanes.** Check disk space for fresh clones,
   scratch and retained evidence. Choose a short, persistent disk-backed
   parent `$work`. Run `nix develop --command just ci clean --lane "$lane" --work-root "$work"`
   separately for `formal` then `core`. Save the preparation logs, task
@@ -1934,6 +1934,9 @@ any fixes on a separate branch based on `main`.
   retained run with `python3 -B tests/runner/capture.py "$run"` in the
   pinned shell. Check the revision, clean status and lock in the
   preparation and run records. Compare task order with the [pinned inventory](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/runner/suite.json).
+  The [retained runs](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30)
+  passed 15/15 and 30/30 respectively. The verifier checked each complete
+  run separately.
 - [ ] **4. Measure the installed console alone.** Reserve an idle host
   after the lanes finish. Record CPU affinity, load, cache conditions,
   disk and toolchain. The [disk lock](../../tests/runner/README.md#concurrent-local-disk-proofs)
@@ -2762,13 +2765,14 @@ on `cc8817bcc` separate, including both failed local console runs.
   histories and the three process kills. Check the model-only ordering,
   readiness and serialization failures against the installed history,
   damaged recovery and Table/Queue races in [G.1b](#g1b-acceptance).
-- [ ] **Core and callers.** Require 30/30 `core` tasks. Verify the nested
+- [x] **[Core and callers](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30).** All 30 `core` tasks passed. Verify the nested
   [checks](../../tasks/check.just), including all 18 validators in `just check contracts`,
   invariant and task coverage checks and native collection faults.
   Match `sql-wire-contracts` in `core` and the [`sql-wire-types` schedule](../../tests/interfaces/sql_wire/README.md)
   in `sql-wire-gateway`. Require exact values and metadata. Verify the
   installed console, PostgreSQL and MySQL across restart in `server-sql-types`.
-  This task alone cannot qualify the full `installation-ui` lane.
+  All 30 installed cases passed. This task alone cannot qualify the full
+  `installation-ui` lane.
 - [ ] **Console regression gate.** Verify the source, clean tree, driver,
   helpers and executable hashes across `startup.jsonl` and
   `statements-0.jsonl` through `statements-4.jsonl`. Require fresh startup
