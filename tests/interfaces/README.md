@@ -86,9 +86,12 @@ distinguish the two allocations even though their payloads are identical.
 
 The root caller revokes the configured maintenance grant with automatic work
 disabled. The ordinary node restarts with maintenance enabled and must report
-`denied`. After explicit regrant, only the [clock fault node](installation/collection_clock.zig)
-fails the clock read after selecting this direct intent. Check its cursor
-against the private log and require `clock` from signed storage inspection.
+`denied`. After explicit regrant, run the [test server's node role](installation/node_fault_role.zig)
+with `TEST_TRANSIT_COLLECTION_CLOCK_CURSOR` set only for that child. The
+[clock fault](installation/collection_clock.zig) requires both the selected
+cursor and the staged key. The node fails the next time sample on that
+thread after authorization. Check the cursor against the private log and
+require `clock` from signed storage inspection.
 Each refusal must leave the intent and files intact. The ordinary executable
 resumes the same pass, consumes the older entry once and preserves the new
 marker, descriptor, payload and checksums through cleanup. Both the native

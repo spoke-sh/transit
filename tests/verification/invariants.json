@@ -1884,6 +1884,7 @@
         "apps/transit-node/local_collection_test.zig",
         "tests/interfaces/installation/server_direct_collection.py",
         "tests/interfaces/installation/collection_clock.zig",
+        "tests/interfaces/installation/node_fault_role.zig",
         "tests/interfaces/installation/server_direct_history.py",
         "tests/storage/local/installed_collection.zig",
         "tests/storage/local/local_native_collection_faults.py",
@@ -1920,7 +1921,7 @@
         "Verified relocation followed by actual old immutable object absence",
         "Missing allocation evidence and stale epochs reject delayed creation; exact quota release"
       ],
-      "limits": "Injected trusted clock in graph fixtures. The installed case uses real reader grace with a shorter delay between steps during mark and sweep. A separate test node injects clock loss at the direct intent. Recovery uses the ordinary installed executable. Native allocation accounting includes durable local metadata but is not remote billing or whole-process RSS. Provider deletion does not prove backup erasure. Each physical provider/profile requires its own executed proof.",
+      "limits": "Injected trusted clock in graph fixtures. The installed case uses real reader grace with a shorter delay between steps during mark and sweep. The test server injects clock loss only on the matching direct intent and configured cursor. Recovery uses the ordinary installed executable. Native allocation accounting includes durable local metadata but is not remote billing or whole-process RSS. Provider deletion does not prove backup erasure. Each physical provider/profile requires its own executed proof.",
       "model": null,
       "qualification": "Current cutover gates and retired assertion mapping are recorded in docs/history/qualification/native-storage-cutover.md; registration is not a passing run."
     },

@@ -50,15 +50,20 @@ def check_scheduler(fixture, threshold, interval):
 
 
 @contextmanager
-def node_process(fixture, node, clock_fixture=None):
+def node_process(fixture, node, *, clock_fault=None):
     """Run one exclusive owner. Only the clock refusal uses a decorated node."""
     assert fixture.process is None
     path = fixture.root / 'resume.json'
     path.write_text(json.dumps(node))
-    command = [clock_fixture] if clock_fixture else [fixture.cli, '__transit_role_v1', 'node']
-    with (fixture.root / ('clock.log' if clock_fixture else 'resume.log')).open('ab') as log:
+    command = [fixture.cli, '__transit_role_v1', 'node']
+    environment = fixture.environment
+    if clock_fault:
+        executable, cursor = clock_fault
+        command = [executable, '__transit_role_v1', 'node', '__test_native_node']
+        environment = dict(environment, TEST_TRANSIT_COLLECTION_CLOCK_CURSOR=str(cursor))
+    with (fixture.root / ('clock.log' if clock_fault else 'resume.log')).open('ab') as log:
         with subprocess.Popen([*command, str(path)],
-                              cwd=fixture.root, env=fixture.environment, stdin=subprocess.DEVNULL,
+                              cwd=fixture.root, env=environment, stdin=subprocess.DEVNULL,
                               stdout=log, stderr=log) as child:
             try:
                 yield child
@@ -113,11 +118,13 @@ def check_refusals(fixture, reuse, clock_fixture, deadline):
     public = ExistingKey(fixture.root, maintenance['seed_file']).public
     # Installation's realm-wide admin, effect and delivery permissions.
     grant = dict(subject=principal, public_key=public, permissions=1 | 32 | 128, pid=None)
-    for failure, command, executable in [('denied', dict(revoke=principal), None),
-                                         ('clock', dict(grant=grant), clock_fixture)]:
+    for failure, command, fault in (
+        ('denied', dict(revoke=principal), None),
+        ('clock', dict(grant=grant), (clock_fixture, reuse.cursor)),
+    ):
         change_grant(fixture, command)
         reuse.blocked()
-        with node_process(fixture, node, executable) as child:
+        with node_process(fixture, node, clock_fault=fault) as child:
             while True:
                 assert child.poll() is None and time.monotonic() < deadline, failure
                 activity = scheduler(fixture, HIGH, 1000)
@@ -125,7 +132,7 @@ def check_refusals(fixture, reuse, clock_fixture, deadline):
                     assert activity['last_failure'] == failure, activity
                     break
                 time.sleep(.1)
-        if executable:
+        if fault:
             expected = f'Direct deletion cursor {reuse.cursor}: adjtimex unavailable'
             assert expected in (fixture.root / 'clock.log').read_text().splitlines()
         reuse.blocked()

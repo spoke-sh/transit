@@ -1,4 +1,4 @@
-//! Private node for the installed collection proof. LocalCollection.unit
+//! Optional clock fault in the installed test server. LocalCollection.unit
 //! reads the authorized checkpoint and samples its clock synchronously.
 //! Fail that sample only. HTTP inspection and native collection use UTC.
 const std = @import("std");
@@ -25,8 +25,9 @@ pub const DataCollection = struct {
                 var direct: Direct = .{ .backend = self.backend };
                 const state = (try direct.current()) orelse return null;
                 if (state.pending) |pending| {
-                    if (std.mem.eql(u8, pending.allocation.object_key.slice(), "table-segments/reused.tseg"))
-                        selected = pending.cursor;
+                    if (!std.mem.eql(u8, pending.allocation.object_key.slice(), "table-segments/reused.tseg")) return state;
+                    const target = std.c.getenv("TEST_TRANSIT_COLLECTION_CLOCK_CURSOR") orelse return state;
+                    if (pending.cursor == try std.fmt.parseInt(u64, std.mem.span(target), 10)) selected = pending.cursor;
                 }
                 return state;
             }
