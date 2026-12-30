@@ -514,16 +514,21 @@ pub fn Engine(comptime Journal: type, comptime PageStore: type) type {
             return self.submitWithBlocks(signed, null);
         }
         pub fn submitWithBlocks(self: *Self, signed: g.SignedRequest, body: ?*const p.Blocks.Body) !u64 {
-            return self.submitVerified(signed, body, null);
+            return self.submitVerified(signed, body, null, {});
+        }
+        /// Same authority path with caller-owned, infallible stage boundaries.
+        /// No observer participates in authentication or determines a result.
+        pub fn submitObserved(self: *Self, signed: g.SignedRequest, body: ?*const p.Blocks.Body, observer: anytype) !u64 {
+            return self.submitVerified(signed, body, null, observer);
         }
         /// Trusted service composition only. The service must verify the exact
         /// committed Queue row under current read/acquire policy before calling.
         /// No proof is carried over the native command transport.
         pub fn admitCommittedEffect(self: *Self, signed: g.SignedRequest, verified: VerifiedEffectIntent) !u64 {
             if (signed.request.command != .admit_effect) return error.InvalidEffectSource;
-            return self.submitVerified(signed, null, verified);
+            return self.submitVerified(signed, null, verified, {});
         }
-        fn submitVerified(self: *Self, signed: g.SignedRequest, body: ?*const p.Blocks.Body, verified: ?VerifiedEffectIntent) !u64 {
+        fn submitVerified(self: *Self, signed: g.SignedRequest, body: ?*const p.Blocks.Body, verified: ?VerifiedEffectIntent, observer: anytype) !u64 {
             // A local journal may sequence complete submissions before private
             // staging. This is scheduling, never authority: explicit prepared
             // candidates still require the same conditional append, and every
@@ -532,10 +537,16 @@ pub fn Engine(comptime Journal: type, comptime PageStore: type) type {
             defer if (@hasDecl(Journal, "beginSubmission")) self.journal.endSubmission();
             self.block_body = body;
             defer self.block_body = null;
+            if (@TypeOf(observer) != void) observer.step(.refresh);
             try self.refresh();
+            if (@TypeOf(observer) != void) observer.step(.authenticate);
             const principal_value = try self.authenticate(signed);
+            if (@TypeOf(observer) != void) observer.step(.lookup);
             if (try self.duplicate(signed.request, principal_value)) |receipt| return receipt;
-            return self.commit(try self.prepareCurrent(signed.request, verified));
+            if (@TypeOf(observer) != void) observer.step(.prepare);
+            const prepared = try self.prepareCurrent(signed.request, verified);
+            if (@TypeOf(observer) != void) observer.step(.append);
+            return self.commit(prepared);
         }
         /// Privileged host projection. Public callers use the signed query;
         /// installed admission returns it only after current command admission.
