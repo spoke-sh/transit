@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import pyarrow as pa
 from performance.console.console_latency import override, representation_sample, local_trace
-from performance.console import gate, resources, statements, table_baseline
+from performance.console import gate, resources, startup_capture, startup_review, statements, table_baseline
 from performance.mutations.mutation_latency import distribution
 from performance.console.startup import timings as startup_timings, run as startup_run
 
@@ -129,6 +129,196 @@ class ReadWork(unittest.TestCase):
             self.verify(rows)
 
 
+def export_timings(entries):
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / 'startup.jsonl'
+        path.write_text(''.join(json.dumps(entry) + '\n' for entry in entries))
+        return startup_timings(path)
+
+
+class StartupReview(unittest.TestCase):
+    def test_collector_stops_at_failure_and_preserves_original_bytes(self):
+        def launch(args, *, cwd, stdout, stderr):
+            self.assertEqual(cwd, source)
+            self.assertEqual(args[2:4], ['tests/runner/launch.py', 'tests/performance/console/console_latency.py'])
+            self.assertEqual(args[4:7], [str(binary)] * 3)
+            debug = '--startup-debug' in args
+            stdout.write(b'prefix' if debug else b'complete')
+            stderr.write(b'private')
+            return subprocess.CompletedProcess(args, int(debug))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(startup_capture, 'admission') as lock, \
+                patch.object(startup_capture.os, 'sched_getaffinity', return_value=set(range(4))), \
+                patch.object(subprocess, 'check_output', side_effect=['pin', b''] * 3), \
+                patch.object(subprocess, 'run', side_effect=launch) as run:
+            source = Path(tmp) / 'source'
+            binary = Path(tmp) / 'cli'
+            binary.write_bytes(b'cli')
+            capture = Path(tmp) / 'output'
+            sha = hashlib.sha256(b'cli').hexdigest()
+            with self.assertRaisesRegex(ValueError, 'digest'):
+                startup_capture.collect(capture, source, binary, 'pin', 'foreign')
+            with self.assertRaisesRegex(ValueError, '2-debug exited 1'):
+                startup_capture.collect(capture, source, binary, 'pin', sha)
+            lock.assert_called_once_with('exclusive')
+            self.assertEqual(run.call_count, 2)
+            failed = capture / '2-debug'
+            self.assertEqual(json.loads((failed / 'result.json').read_text()),
+                             dict(exit_code=1, sha256=hashlib.sha256(b'prefix').hexdigest()))
+            self.assertEqual((failed / 'stderr').read_bytes(), b'private')
+            with self.assertRaises(FileExistsError):
+                startup_capture.collect(capture, source, binary, 'pin', sha)
+            self.assertEqual((failed / 'startup.jsonl').read_bytes(), b'prefix')
+
+    def sample(self, index=0, debug=True, retry=False):
+        # Construct raw events independently of the reader, then exercise the real exporter.
+        events = []
+
+        def span(kind, number, parent, operation, duration, outcome='ok'):
+            event = dict(name=f'server.startup.{kind}', outcome=outcome, operation=operation)
+            events.append(dict(span_id=f'{number:016x}', parent_span_id=f'{parent:016x}',
+                               event=event, duration_ns=duration))
+
+        if retry:
+            prior = ['configuration', 'installation', 'storage', 'storage', 'node', 'journal_recovery',
+                     'application_recovery']
+            for i, name in enumerate(prior, 110):
+                span('phase', i, 101, name, 1)
+            span('work', 103, 102, 'native_submit', 7, 'timeout')
+            span('phase', 102, 101, 'provisioning', 10, 'failed')
+            span('complete', 101, 0, None, 11 + len(prior), 'failed')
+        names = ['retry_delay'] if retry else ['configuration', 'installation', 'storage']
+        names += ['storage', 'node', 'journal_recovery', 'application_recovery', 'provisioning']
+        if index == 0:
+            names.append('node_restart')
+        names += ['board_provisioning', 'workers', 'table_readiness', 'configuration_checkpoint',
+                  'gateway', 'sql_setup', 'board', 'sql_readiness']
+        for i, name in enumerate(names, 2):
+            if debug and name == 'provisioning' and index == 0:
+                span('work', 40, i, 'native_submit', 12)
+                span('work', 41, i, 'native_submit', 11)
+            if debug and name == 'sql_setup':
+                span('work', 42, 43, 'native_submit', 8)
+                span('work', 43, i, 'sql_enrollment', 19)
+            span('phase', i, 1, name, 30)
+        span('complete', 1, 0, None, 30 * len(names) + 2)
+        trace = export_timings(events)
+        return dict(phase='startup', index=index, profile='fresh' if not index else 'restart',
+                    verified_rows=int(bool(index)), ui=True, outcome='ok', ready_ns=600,
+                    verification_ns=50, first_verified_result_ns=651, **trace)
+
+    def test_repeated_labels_keep_attempts_phases_and_nested_costs_separate(self):
+        row = self.sample(retry=True)
+        failed, success = startup_review.attribute(row, True)
+        self.assertEqual(failed['outcome'], 'failed')
+        self.assertEqual(failed['phases'][-1]['work']['native_submit'],
+                         dict(count=1, failed=1, duration_ns=7, exclusive_ns=7))
+        self.assertEqual(success['unattributed_ns'], 2)
+        phases = {p['operation']: p for p in success['phases']}
+        provision = phases['provisioning']
+        self.assertEqual(provision['remainder_ns'], 7)
+        self.assertEqual(provision['work']['native_submit'],
+                         dict(count=2, failed=0, duration_ns=23, exclusive_ns=23))
+        setup = phases['sql_setup']
+        self.assertEqual(setup['remainder_ns'], 11)
+        self.assertEqual(setup['work']['sql_enrollment']['exclusive_ns'], 11)
+        self.assertEqual(setup['work']['native_submit']['exclusive_ns'], 8)
+        self.assertNotIn('span_id', json.dumps(success))
+        for debug in (False, True):
+            result, = startup_review.attribute(self.sample(1, debug), debug)
+            provision = next(p for p in result['phases'] if p['operation'] == 'provisioning')
+            self.assertEqual(provision['work'], {} if debug else None)
+            self.assertEqual(provision['remainder_ns'], 30 if debug else None)
+
+    def test_reject_damaged_spans_and_missing_provisioning_detail(self):
+        row = self.sample()
+        for field, key, bad in (
+            ('phases', 'span_id', row['attempts'][0]['span_id']),
+            ('phases', 'parent_span_id', '0' * 16),
+            ('phases', 'operation', 'unknown'),
+            ('work', 'parent_span_id', row['work'][0]['span_id']),
+            ('work', 'parent_span_id', '0' * 16),
+            ('work', 'operation', 'unknown'),
+            ('work', 'duration_ns', -1),
+            ('work', 'duration_ns', 31),
+            ('work', 'exclusive_ns', 11),
+            ('attempts', 'unattributed_ns', 3),
+            ('attempts', 'outcome', 'failed'),
+        ):
+            damaged = copy.deepcopy(row)
+            damaged[field][0][key] = bad
+            with self.subTest(field=field, key=key, bad=bad), self.assertRaises(ValueError):
+                startup_review.attribute(damaged, True)
+        for damage in ('loss', 'totals', 'count', 'depth', 'missing'):
+            damaged = copy.deepcopy(row)
+            if damage == 'loss':
+                damaged['losses']['suppressed'] = 1
+            elif damage == 'totals':
+                damaged['work_totals']['native_submit']['exclusive_ns'] += 1
+            elif damage == 'count':
+                damaged['work'] *= 513
+            elif damage == 'depth':
+                parent = damaged['work'][0]
+                for n in range(16):
+                    parent = dict(parent, span_id=f'{n + 200:016x}', parent_span_id=parent['span_id'],
+                                  duration_ns=0, exclusive_ns=0)
+                    damaged['work'].append(parent)
+            else:
+                damaged = self.sample(1)
+                damaged['index'] = 0
+            with self.subTest(damage=damage), self.assertRaisesRegex(ValueError, {
+                'depth': 'depth', 'count': 'inventory', 'missing': 'provisioning',
+                'totals': 'totals', 'loss': 'telemetry'}[damage]):
+                startup_review.attribute(damaged, True)
+
+    def test_transcripts_require_matching_inputs_and_six_distinct_completed_runs(self):
+        expected = dict(source_revision='a', binary_revision='a', executables={'cli': 'b'},
+                        driver_sha256='c', driver_helpers={'startup.py': 'd'}, source_diff_sha256='e')
+        header = dict(expected, startup_default=True, startup_restarts=2, startup_ui=False,
+                      instrumented=False, local_trace=False, remote_sql=False, historical_result_profile=False,
+                      resource_snapshots=False, owner_metrics=False, source_rows=0, age_queries=0,
+                      repeat=1, cycles=1, warm_reads=1, statement_run_index=0, execution='server_session',
+                      probe_scope=None, overrides=dict(resident_pages=None, worker_interval_ms=None))
+
+        def save(path, rows, code=0):
+            data = ''.join(json.dumps(row) + '\n' for row in rows).encode()
+            (path / 'startup.jsonl').write_bytes(data)
+            (path / 'result.json').write_text(json.dumps(dict(exit_code=code, sha256=hashlib.sha256(data).hexdigest())))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for i, mode in enumerate(('info', 'debug', 'debug', 'info', 'info', 'debug'), 1):
+                debug = mode == 'debug'
+                path = root / f'{i}-{mode}'
+                path.mkdir()
+                first = dict(header, startup_debug=debug, load_average=[i, 0, 0])
+                rows = [first, *(self.sample(index, debug) for index in range(3))]
+                save(path, rows)
+            result = startup_review.review(root, expected)
+            self.assertEqual([len(run['launches']) for run in result['runs']], [3] * 6)
+            self.assertNotIn('load_average', json.dumps(result))
+            for field in (*expected, 'startup_default', 'startup_debug', 'overrides'):
+                save(path, [dict(first, **{field: False}), *rows[1:]])
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'inputs'):
+                    startup_review.read_run(path, expected, True)
+            for bad in (rows[:-1], rows + rows[-1:], [*rows[:3], rows[2]],
+                        [*rows[:3], dict(rows[3], verified_rows=0)],
+                        [*rows[:3], dict(rows[3], outcome='failed')]):
+                save(path, bad)
+                with self.assertRaises(ValueError):
+                    startup_review.read_run(path, expected, True)
+            save(path, rows, 1)
+            with self.assertRaisesRegex(ValueError, 'driver'):
+                startup_review.read_run(path, expected, True)
+            save(path, rows)
+            (path / 'startup.jsonl').write_bytes((root / '2-debug' / 'startup.jsonl').read_bytes())
+            with self.assertRaisesRegex(ValueError, 'altered'):
+                startup_review.read_run(path, expected, True)
+            (path / 'result.json').write_bytes((root / '2-debug' / 'result.json').read_bytes())
+            with self.assertRaisesRegex(ValueError, 'Repeated'):
+                startup_review.review(root, expected)
+
+
 class StartupTimings(unittest.TestCase):
     def test_failed_launch_is_reported_without_private_exception_text(self):
         fixture = type('Fixture', (), {'no_ui': True})()
@@ -142,12 +332,6 @@ class StartupTimings(unittest.TestCase):
         self.assertNotIn('private', output.getvalue())
         self.assertNotIn('first_verified_result_ns', sample)
 
-    def trace(self, entries):
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / 'startup.jsonl'
-            path.write_text(''.join(json.dumps(entry) + '\n' for entry in entries))
-            return startup_timings(path)
-
     def entries(self):
         return [dict(duration_ns=30, span_id='p1', parent_span_id='a',
                      event=dict(name='server.startup.phase', operation='node', outcome='ok')),
@@ -159,7 +343,7 @@ class StartupTimings(unittest.TestCase):
     def test_phase_times_exclude_total_and_private_fields(self):
         entries = self.entries()
         entries[0]['event']['payload'] = 'private'
-        result = self.trace(entries)
+        result = export_timings(entries)
         self.assertEqual([p['duration_ns'] for p in result['phases']], [30, 40])
         self.assertEqual(result['attempts'][0]['duration_ns'], 80)
         self.assertEqual(result['attempts'][0]['unattributed_ns'], 10)
@@ -170,15 +354,15 @@ class StartupTimings(unittest.TestCase):
         child = dict(duration_ns=20, span_id='w', parent_span_id='p1',
                      event=dict(name='server.startup.work', operation='native_submit', outcome='ok'))
         entries.insert(0, child)
-        result = self.trace(entries)
+        result = export_timings(entries)
         self.assertEqual(result['attempts'][0]['unattributed_ns'], 10)
         self.assertEqual(result['work'][0]['duration_ns'], 20)
         child['duration_ns'] = 31
         with self.assertRaisesRegex(ValueError, 'overlapping startup work'):
-            self.trace(entries)
+            export_timings(entries)
         child['parent_span_id'] = 'missing'
         with self.assertRaisesRegex(ValueError, 'no terminal phase'):
-            self.trace(entries)
+            export_timings(entries)
 
     def test_missing_completion_losses_and_wrong_parent_cannot_pass(self):
         for changed in ('empty', 'terminal', 'loss', 'parent', 'overlap', 'duration', 'failed', 'restarted_after_ready'):
@@ -200,7 +384,7 @@ class StartupTimings(unittest.TestCase):
             else:
                 entries[-1]['event']['outcome'] = 'failed'
             with self.subTest(changed=changed), self.assertRaises(ValueError):
-                self.trace(entries)
+                export_timings(entries)
 
     def test_nested_sql_work_has_exclusive_costs_and_operation_counts(self):
         entries = self.entries()
@@ -210,7 +394,7 @@ class StartupTimings(unittest.TestCase):
             dict(duration_ns=20, span_id='enroll', parent_span_id='p1',
                  event=dict(name='server.startup.work', operation='sql_enrollment', outcome='ok')),
         ]
-        result = self.trace(entries)
+        result = export_timings(entries)
         self.assertEqual(result['work_totals']['sql_enrollment'],
                          dict(count=1, failed=0, duration_ns=20, exclusive_ns=8))
         self.assertEqual(result['work_totals']['authorization_publish']['exclusive_ns'], 12)
@@ -227,7 +411,7 @@ class StartupTimings(unittest.TestCase):
             else:
                 damaged[0]['duration_ns'] = 21
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                self.trace(damaged)
+                export_timings(damaged)
 
 
 class Resources(unittest.TestCase):

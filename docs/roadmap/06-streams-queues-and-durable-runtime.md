@@ -8,11 +8,12 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Investigate fresh server provisioning](#console-failures-on-the-sdk-pin).
+**Next delivery:** [Locate the cost of provisioning commands inside the node](#console-failures-on-the-sdk-pin).
 All three callers [recovered the original Table decisions](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
 without a second Table decision. G.1b remains open because the installed
 console missed 46 of 70 limits on the [SDK pin](#acceptance-on-the-sdk-pin).
-Fresh provisioning alone took longer than the full readiness budget.
+In [three debug starts](../history/qualification/verification.md#fresh-provisioning-on-the-sdk-pin--2026-12-30),
+53 command submissions took about five seconds per installation.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -24,8 +25,8 @@ including the synchronous-durability latency targets and deployment proofs.
 
 **Planning review target:** 2027-01-04 (proposed).
 
-At the next review identify which provisioning work accounts for the
-fresh-start delay and which statement paths need separate investigation.
+At the next review identify which part of command submission to change
+or which boundary still lacks timing evidence.
 A forecast for the [seven remaining reviews](#delivered-units-and-remaining-effort)
 depends on the console results, a matching build for any fix and M7's
 Document handoff.
@@ -1174,7 +1175,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [saved-run verifier](https://github.com/spoke-sh/transit/pull/516), [SET completion](https://github.com/spoke-sh/transit/pull/517) and [matching SDK pin](#sdk-handoff-after-storage-qualification) merged. All five [recovery groups](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30) passed | Resolve the [console failures](#console-failures-on-the-sdk-pin) and require all 70 comparisons on the qualifying pair |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [saved-run verifier](https://github.com/spoke-sh/transit/pull/516), [SET completion](https://github.com/spoke-sh/transit/pull/517) and [matching SDK pin](#sdk-handoff-after-storage-qualification) merged. All five [recovery groups](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30) passed | [Separate command preparation and commit costs](#console-failures-on-the-sdk-pin), then resolve startup and statement misses. Require all 70 comparisons on the qualifying pair |
 | G.2 — `TRUNCATE TABLE` | [Reset implementation](https://github.com/spoke-sh/transit/pull/513) and [installed races](https://github.com/spoke-sh/transit/pull/514) merged | Qualify the four callers, retention, crash recovery and matching SDKs on one reset candidate |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1927,22 +1928,46 @@ affect the server, WAL and console driver. Keep their results separate.
 
 ##### Console failures on the SDK pin
 
-The first miss was fresh readiness. The [installed server](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/apps/transit-cli/server/Server.zig#L231-L233)
-spent 6,706 ms in provisioning within an 11,847 ms launch. The full
-readiness limit was 6,661 ms. Both restart medians passed.
+Fresh readiness [missed its limit by 5,186.695 ms](../history/qualification/verification.md#console-qualification-on-the-sdk-pin--2026-12-30).
+Both restart medians passed. The [paired comparison](../history/qualification/verification.md#fresh-provisioning-on-the-sdk-pin--2026-12-30)
+attributes about 75% of fresh provisioning to command submissions. Each
+submission span includes the wait for the node to respond.
 
-1. On the pinned source and four CPUs, isolate a single fresh launch with
-   `nix develop .#ci-experience --command taskset --cpu-list 0-3 just test console-latency --startup-default --startup-restarts 0`.
-   Use a separate [debug run](../../tests/performance/README.md#installed-startup)
-   with `--startup-debug` to separate journal, native and authorization work.
-   Preserve the provisioning receipts, readiness checks and sync policy.
-2. Trace Table INSERT and the first SELECT after it against warm reads.
-   Use the [per-installation results](../history/qualification/verification.md#console-qualification-on-the-sdk-pin--2026-12-30)
-   to check Document, KV, Stream and Queue independently. All five
-   installations exceeded the same nine class and 35 case limits.
-3. Develop any fix on current `main`. Select a new matching Transit and
-   SDK pair for changed sources and repeat affected qualification.
-   Diagnostic runs cannot replace a passing gate with the original budgets.
+- [x] **Account for work within each phase.** The [offline reader](../../tests/performance/console/startup_review.py)
+  joins work to phases and attempts, reconciles exclusive time and
+  preserves failed attempts. Info runs leave operation detail unknown.
+- [x] **Repeat the installed comparison.** The [collector](../../tests/performance/README.md#compare-fresh-provisioning-with-retained-starts)
+  ran the original pinned driver and executable. Preserve the first
+  collection with competing workloads separately from the three pairs
+  in the quiet window.
+- [x] **Select the next measurement.** The 53 submissions took
+  5,034–5,041 ms per fresh debug launch. All 141 provisioning journal
+  checkpoints together took 1,483–1,524 ms. The first of two consecutive
+  checkpoints after each authorization publication accounted for only
+  168–175 ms in total per launch. Defer changes to that recovery boundary.
+- [ ] **Separate command preparation from commit.** On a diagnostic build
+  from current `main`, follow one [pending installation request](../../apps/transit-cli/server/Installation.zig)
+  through [node admission](../../apps/transit-node/NativeServer.zig)
+  and [preparation and append](../../packages/zig/transit-core/src/growing.zig).
+  Use bounded timing records with a run-local correlation ID. Account
+  for every submission, including duplicate receipts, conflict retries
+  and failed attempts. Keep the unmeasured remainder visible. Exclude
+  request contents, keys and durable identities. Compare against the
+  uninstrumented build on the same source, preserving the
+  [startup checks](#fresh-provisioning-acceptance). Identify one change
+  to test at the largest repeatable cost. Revisit checkpoint consolidation
+  only with the [recovery controls](../history/qualification/verification.md#fresh-provisioning-on-the-sdk-pin--2026-12-30).
+
+Any later fix must preserve the signed pending request before dispatch,
+the original [lost-reply recovery](../../tests/interfaces/installation/server_faults.py),
+current authorization and durable receipts before advancing. Develop it
+on current `main` and qualify a new matching Transit and SDK pair.
+
+**Separate statement investigation.** All five installations exceeded
+the same nine class and 35 case limits. Compare Table INSERT and the
+first SELECT after it with warm reads using [M3's read attribution](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read).
+Trace Document, KV, Stream and Queue independently. A startup improvement
+cannot settle those 44 comparisons.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2786,6 +2811,25 @@ metric and installation outside the qualifying run. A source fix requires
 a new matching pair and fresh affected checks. Keep [G.2 and G.3](#g2-and-g3-complete-table-commands-and-measure-latency)
 separate, including four-caller reset coverage and matched latency targets.
 
+##### Fresh provisioning acceptance
+
+- [x] **Accounting.** The [console controls](../../tests/performance/console/console_latency_test.py)
+  separated failed attempts and repeated labels across phases. They
+  rejected inconsistent spans, telemetry loss, missing fresh debug
+  work, wrong profiles, altered captures and nonzero exits.
+- [x] **Installed evidence.** The [second collection](../history/qualification/verification.md#fresh-provisioning-on-the-sdk-pin--2026-12-30)
+  completed six fresh starts and twelve retained restarts. Each verified
+  the expected readback. Restarts preserved installation identity, root,
+  provisioning receipts and authorization steps. Independent calculations
+  matched the operation counts and times. Replaying both collections
+  reproduced both reports byte for byte.
+- [ ] **Command timing.** Require complete attribution on the diagnostic
+  build, reconcile parent and child durations and reject missing,
+  duplicate or dropped observations. Keep readiness, first verified result
+  and instrumentation overhead separate. Preserve synchronous durability,
+  the [original 70 comparisons](#acceptance-on-the-sdk-pin) and the
+  [implementation gates](#validation-required-for-review-and-implementation).
+
 ##### Settings completion acceptance
 
 - [ ] In the [installed terminal](../../tests/interfaces/sql_sessions/native.py),
@@ -2982,6 +3026,7 @@ Implementation PRs add the owning checks below inside `nix develop` (using
 | Public wire/ABI/stored definitions (`B`–`G`) | `just check contracts`, foreign/missing-definition rejection tests and all dependent SDK/browser/caller checks |
 | Token routing model and replay (`G.1a`) | `just test::write-lifecycle-model`, `python3 -B tests/runner/launch.py tests/verification/check.py`, `python3 -B tests/runner/test_task_coverage.py`, `just test catalog`, `storage` and `direct-workload-token`. Preserve configuration hashes, state and edge counts, complete failing traces and replay results. Run the affected `formal`, `core` and `storage-query` lanes |
 | Table decision and recovery (`G.1b`) | Repeat G.1a against the combined implementation. Run `just test wal-model`, `resident-owner-cache-model`, `object-publication-model`, `local-catalog`, `local-data-collection`, `direct-table-service`, `direct-mixed-transaction` and `node-concurrency`. Extend [SQL-WRITE-02](../../tests/verification/invariants.json) with the [installed schedules](#g1b-acceptance) and retain proof that each fault fired |
+| Offline startup attribution (`G.1b`) | Run `python3 -B tests/runner/launch.py tests/performance/console/console_latency_test.py`, the [paired installed workload and replay](../../tests/performance/README.md#compare-fresh-provisioning-with-retained-starts) and `just ci clean --lane core` on committed HEAD |
 | Table commands and SQL (`G.1b`–`G.3`) | Include the Table decision and recovery checks above. Run `just test sql-sessions`, `sql-history`, `sql-transactions`, `transaction-decision-model`, `transaction-workspace-model`, `server-sql-types`, [SQL interface validation loop](../../tasks/README.md#sql-interface-validation) (`sql-wire-contracts`, `sql-wire-types`), `nix develop .#ci-experience --command just test console-latency-gate` and matched `console-latency` runs |
 | Board read-only inspection (`F`) | `just transit-board::check` and affected browser inspection proofs |
 | Pre-push & final closure (`A`–`H`) | Run affected `just ci clean --lane NAME` gates against committed `HEAD` per PR. [H](#h-qualify-one-final-revision-and-close-milestone-6) requires the complete matrix across both repositories and external deployments |

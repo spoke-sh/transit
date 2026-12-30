@@ -9,6 +9,127 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Fresh provisioning on the SDK pin — 2026-12-30
+
+**Command submissions accounted for about three quarters of provisioning.**
+In each of three fresh debug launches, 53 calls to
+[`Client.submit`](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/packages/zig/transit-client/src/root.zig#L426-L429)
+took 5,034–5,041 ms. The 141 installation journal checkpoints took
+1,483–1,524 ms. Every fresh info launch exceeded both startup limits in
+the [original comparison](#console-qualification-on-the-sdk-pin--2026-12-30).
+This diagnostic leaves all 46 misses open.
+
+**Method.** The [collector and reader at `576b33651`](https://github.com/spoke-sh/transit/blob/576b3365187852fcdd53ec84c2d87d66af90096c/tests/performance/README.md#compare-fresh-provisioning-with-retained-starts)
+used the clean [Transit source](https://github.com/spoke-sh/transit/tree/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+selected by the [SDK lock](https://github.com/spoke-sh/transit-sdks/blob/0f509bf29f1a9c1d0b4dd7d54720ad347515caaa/flake.lock).
+The CLI matched the [verified ReleaseSafe executable](#core-and-installed-sql-on-the-sdk-pin--2026-12-30).
+The review checked the source and binary revisions, empty diff, driver,
+nine helpers, profile, process exits and transcript digests. Each
+[installed run](../../../tests/performance/README.md#compare-fresh-provisioning-with-retained-starts)
+used the pinned `ci-experience` shell, Zig `0.17.0-dev.2267+48abf1a34`,
+Linux x86-64, CPUs 0–3 and local ext4 on NVMe. The original driver ran
+with `--startup-default --startup-restarts 2`, adding `--startup-debug`
+in one run per pair. Durability remained synchronous. The driver did
+not evict OS caches between launches.
+
+**Host activity.** Both collections held exclusive disk admission. In
+the first, 64 host observations included an unrelated benchmark, builds
+and other tests. The first fresh launch took 77,955 ms to reach readiness.
+The failed attempt spent 31,063 ms in provisioning. The retry spent
+another 10,721 ms there and succeeded. The comparison below uses a
+separate collection.
+The overlap alone cannot establish why the attempt failed.
+
+The second collection ran from 18:21:52 to 18:23:53 UTC with 168 GiB
+free at the start. All 38 host observations showed the collector's lock.
+A background server remained active. No competing build, proof or
+benchmark was observed. One-minute load at the headers ranged from
+5.09 to 5.86. All 18 launches succeeded on the first attempt with no
+reported telemetry loss. The [driver](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/performance/console/startup.py#L103-L131)
+verified the empty read, a single changed row, retained `(1, 73)` and
+unchanged installation, root, provisioning receipts and authorization
+steps across both restarts.
+
+**Second collection, in launch order.** Times are milliseconds. Each
+restart column lists both observations. Readiness and first verified
+result both start at launch. Provisioning is an internal phase.
+
+| Pair / logging | Fresh ready | First result | Provisioning | Restart ready | Restart first result |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 / info | 12,668.92 | 12,990.91 | 7,581.84 | 1,468.61 / 1,560.02 | 1,759.77 / 1,892.61 |
+| 1 / debug | 13,342.79 | 13,675.57 | 6,710.19 | 1,484.73 / 1,390.61 | 1,770.30 / 1,737.03 |
+| 2 / debug | 11,840.76 | 12,184.39 | 6,729.43 | 1,398.15 / 1,752.71 | 1,706.78 / 2,062.35 |
+| 2 / info | 11,824.62 | 12,144.99 | 6,722.81 | 1,446.18 / 1,542.94 | 1,756.41 / 1,834.81 |
+| 3 / info | 12,256.49 | 12,554.41 | 7,123.27 | 1,462.94 / 1,415.85 | 1,772.43 / 1,772.70 |
+| 3 / debug | 11,691.26 | 11,990.10 | 6,661.52 | 1,464.62 / 1,527.99 | 1,787.86 / 1,830.05 |
+
+Retained provisioning took less than 0.01 ms each time. Each debug
+restart recorded zero provisioning operations. The 32 work spans
+elsewhere in each restart stayed separate. The debug launch in pair 1
+spent 1,739 ms in Table readiness and 2,069 ms in SQL setup, so faster
+provisioning alone did not predict faster readiness.
+
+**Fresh debug provisioning.** Each column gives total exclusive
+milliseconds and mean milliseconds per call. Every run had the same
+counts and zero failed operations. The remainder includes time outside
+the child spans. Rounding applies only to the displayed values.
+
+| Operation | Calls | Pair 1 | Pair 2 | Pair 3 |
+| --- | ---: | ---: | ---: | ---: |
+| `native_submit` | 20 | 2,218.18 / 110.91 | 2,262.07 / 113.10 | 2,261.71 / 113.09 |
+| `authorization_begin` | 16 | 1,612.11 / 100.76 | 1,565.26 / 97.83 | 1,570.75 / 98.17 |
+| `journal_checkpoint` | 141 | 1,506.03 / 10.68 | 1,524.21 / 10.81 | 1,483.09 / 10.52 |
+| `authorization_publish` | 16 | 1,140.67 / 71.29 | 1,143.34 / 71.46 | 1,135.95 / 71.00 |
+| `authorization_query` | 49 | 86.71 / 1.77 | 83.81 / 1.71 | 71.61 / 1.46 |
+| `authorization_advance` | 1 | 62.84 / 62.84 | 70.40 / 70.40 | 68.25 / 68.25 |
+| `native_capabilities` | 53 | 71.19 / 1.34 | 68.81 / 1.30 | 60.08 / 1.13 |
+| Remainder | — | 12.46 | 11.53 | 10.08 |
+
+The four submission labels cover 20 ordinary commands, 16 authorization
+begins, one advance and 16 publishes. Together they account for
+75.02%, 74.91% and 75.61% of the phase. A second calculation joined
+each phase to its descendant set in the raw transcripts and matched the
+reader's counts, failures and times. The 296 provisioning spans were a
+subset of 423 work spans per fresh debug launch. Counting the entire
+attempt would instead charge 201 checkpoints and 27 ordinary submissions.
+
+**Decision.** Measure the submission path first. The
+[installation](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/apps/transit-cli/server/Installation.zig#L136-L176)
+persists a signed request before dispatch and saves the receipt and
+cleared pending state afterward. The client span includes waits. It
+cannot separate admission, [preparation and journal append](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/packages/zig/transit-core/src/growing.zig#L493-L539)
+or identify physical sync counts. The next measurement should split
+those costs on the original request, including conflicts and retries.
+
+One smaller candidate is visible in all three raw debug sequences.
+All 16 authorization publishes per run were followed by a status query
+and two consecutive checkpoints. The [query](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/apps/transit-cli/server/Installation.zig#L109-L123)
+can advance the recorded position before `flush` records publication.
+Test whether a verified published result at the exact receipt position
+can persist both updates in one journal image. The prediction is 16
+fewer checkpoints with unchanged submission counts and recovered identities.
+Summing the first checkpoint of each pair gives 168 ms in run 2,
+175 ms in run 3 and 168 ms in run 6.
+That is too little to explain the 5,187 ms readiness gap. Reject the
+change if the position fence, original pending request, authorization
+or durable outcome changes across a crash or lost reply. No checkpoint
+was removed or speedup measured here.
+
+**Replay.** Both collections completed six fresh launches and twelve
+restarts each. Two offline passes per collection produced byte-identical
+reports. The raw captures remain private. Debug overhead, background
+activity and the small sample count limit comparisons between runs.
+
+| Artifact | First collection SHA-256 | Second collection SHA-256 |
+| --- | --- | --- |
+| 1-info | `7d16f701030dfe6f59a535718d3eadbb7c3c0fff5c06b7484e5fbdaa8e627f1c` | `c9be49d325a5b516a729ad12861e7f43205b27d3b0f1509193e513193beab8d9` |
+| 2-debug | `e735d3ff108eb6af748e895a7fd26c47f44138eed8621bc358889e0982bca019` | `e4622795ac789f7862ab044e0fa5988accb98f1fa5b2a8e7283b004fd90b20cb` |
+| 3-debug | `f294af7f11288975148b054fcb83522724e220bb89634f5c3ea47cf25614e377` | `ee2562a6552e9fcdce03dd4f9ba917903671f8d12b00e559fc67f1af325983b5` |
+| 4-info | `0567d76c14115ddae8b70a47fea728b3166e04300025afd697dfa5c7cca265fc` | `46f860ee3b4760c7a00fa465026f80ac7eda99d8dffe7a19b1ed74894a7182b4` |
+| 5-info | `41dcc7469b251519858cbce5ecf31e93ea1c720adc359e23381be44de29844df` | `1721373953cdd4b48ddb2c1c240eda078edbd7c4ad8ba7592ff1653a9e43a5c5` |
+| 6-debug | `17907207350120c9773d61512fee2564960b4ec28b2d163bfbc70b605c8135b0` | `914e5696d455e544df48cd57296d80f09cae894e9eda1f52fa06c1600b8ac42d` |
+| Report | `04430a231140d9a2fdc5359cf08ea3b889f3b77059111938600ece52237f76fb` | `c881f28b107746a4d4f4e342a86d3af21bbba0255462dd1160dd5c3ba0828f97` |
+
 ## Console qualification on the SDK pin — 2026-12-30
 
 **G.1b remains open.** The [recovery checks](#core-and-installed-sql-on-the-sdk-pin--2026-12-30)

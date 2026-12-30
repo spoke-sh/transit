@@ -86,6 +86,52 @@ host load. These few diagnostic observations establish no percentile, regression
 budget or speedup. Unclean recovery, larger retained histories, Board-enabled
 startup and full SDK host costs need separate controlled workloads.
 
+### Compare fresh provisioning with retained starts
+
+The [offline reader](console/startup_review.py) separates each attempt and
+phase in three pairs of default launches. It uses the measured commit's
+driver and helper digests, so the checkout running the review needs that
+Git object and may be newer. The reader has no latency budgets.
+
+Set `source` to the clean measured checkout, `tools` to the checkout
+containing the [collector](console/startup_capture.py) and reader,
+`binary` to the frozen ReleaseSafe CLI, `pin` to its full source commit,
+`sha` to its independently recorded SHA-256 and `capture` to a new private
+directory path outside both checkouts. Use absolute paths. Record the
+toolchain, CPU set, filesystem and competing host load. Keep builds and
+other benchmarks outside the measurement window.
+
+Run the collector in the measured checkout's experience shell. The parent
+reserves the disk across all six invocations of the original driver.
+Each starts a new installation with two retained restarts. The order
+alternates between info first and debug first. Each private directory
+contains the transcript, stderr, exit code and transcript digest. Preserve
+failures and use a fresh destination for any later comparison.
+
+```sh
+cd "$source"
+nix develop .#ci-experience --command taskset --cpu-list 0-3 \
+  python3 -B "$tools/tests/runner/launch.py" tests/performance/console/startup_capture.py \
+  "$capture" --source "$source" --binary "$binary" --revision "$pin" --cli-sha256 "$sha"
+```
+
+Review a complete set offline. Keep the six digests independently for replay.
+
+```sh
+cd "$tools"
+nix develop --command python3 -B tests/runner/launch.py \
+  tests/performance/console/startup_review.py "$capture" --revision "$pin" --cli-sha256 "$sha"
+```
+
+The output keeps attempts and repeated phase names in order. For each
+debug phase, sum the operations' `exclusive_ns` and the phase's
+`remainder_ns` to recover its elapsed time. Divide an operation's
+exclusive time by its count to compare per-call cost. Info phases have
+`null` detail. An empty debug work map means no child spans were recorded,
+as can happen when a retained installation skips completed provisioning.
+Keep raw captures private. Compare external readiness and first verified
+result separately from the internal spans.
+
 ## SQL result consumption
 
 The [allocation coverage inventory](allocations.json) records owner boundaries,
