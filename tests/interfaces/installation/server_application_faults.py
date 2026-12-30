@@ -198,7 +198,7 @@ def node(real, directory, args):
                 # These hints classify scheduling; native authorization still
                 # validates every request at the real authority.
                 headers = {'Content-Type': 'application/json'}
-                for name in ('x-transit-control', 'x-transit-wait'):
+                for name in ('x-transit-control', 'x-transit-wait', 'traceparent'):
                     if (value := self.headers.get(name)) is not None:
                         headers[name] = value
                 upstream.request(self.command, self.path, body, headers)
