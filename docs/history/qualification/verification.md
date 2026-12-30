@@ -26,6 +26,14 @@ binaries reproduced the initialization failure with 64 resident pages.
 These probes establish a capacity failure on the same volume. The original
 request's HTTP status remains unknown.
 
+With 62.36 GiB available, the same PUT returned HTTP 200 and the original
+authority initialized. A separate retry of `tests/interfaces/native/bindings.py`
+through the pinned launcher with the five original binaries passed the
+growing Station checks. It then failed with `AuthorityTimeout` during
+`deliver()` in [the query schedule](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/native/station_query_abi.py).
+Another benchmark was active during the timeout. The cause and the
+outcome of that delivery remain unknown.
+
 **Partial coverage.** The review matched all six preparation and 30 task
 logs to their recorded digests and checked the four complete nested reports.
 The 74 fast checks included task coverage and a catalog of 105 invariants
@@ -53,7 +61,36 @@ the clean source, lock and executable digest. This covers one task from
 | Failed native task log | `3a4d45a7ab81d5cc39a3b522ec47e346332f88478538d4b77d8840d3b3328557` |
 | MinIO | `46ae57b4d5a4530b2ef7e1a8f7d5d7a2aadbf90dec0e268224562bdcb0f51aef` |
 | Installed SQL executable | `8837672a9f083cc0d3982d5e8552819a11137dfa29ff3640eed4ec84dd073ec3` |
-| Installed SQL report | `ad125b2b16c8ae2364b53f30df6ddf09bf37114f77cf18ea1e573675db6a4813` |
+| First installed SQL report | `ad125b2b16c8ae2364b53f30df6ddf09bf37114f77cf18ea1e573675db6a4813` |
+
+**Repeat after loss of local artifacts.** The temporary work directory
+disappeared during the second clean `core` attempt. That run is incomplete.
+The earlier preparation, lane and SQL reports in that directory are no
+longer available. Their digests above and in the
+[first complete formal review](#table-routing-and-replay-on-the-sdk-pin--2026-12-29)
+identify the original attempts. The retained binaries and the
+[42-task storage and SQL pair](#table-recovery-and-complete-storage-schedules--2026-12-25)
+survived separately.
+
+The signed check passed again. The saved-run verifier reproduced the
+[review report](#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+byte for byte. Repeating the [account observations](#sql-account-charges-on-the-sdk-pin--2026-12-30)
+with the archived binaries reproduced their digest. A fresh installation
+of the original executable passed all 30 SQL cases again.
+
+Another clean `formal` run passed 15/15. The review of its retained copy
+verified all 74 configurations and matched both replay files to their
+original digests. Each attempt used a fresh clone and disk-backed test
+data. Only the first series placed the Zig build cache in memory.
+
+| Retained repeat | SHA-256 |
+| --- | --- |
+| Installed SQL report on the original executable | `84cdfb6b7844ad01ad1be530f1fa44dd2b95be72b12df20a4b6ea775d7b7e91f` |
+| Formal preparation | `bdfc548434f4aff045143de846da6fb5dcc5caa58b2718a23078adbc9659af98` |
+| Formal task results | `c75963f58dbe588fbb5577aa18e03221d27df7629c899f820d5d7f49ac9cb8b1` |
+| Write lifecycle evidence | `cb23fff6b2750329a40a87ec252b180ea096647b6666dc9feb4f07ccc796595d` |
+| Zig adapter | `67355999f41414c676d31177adec1684401c2b52547859672f44bf3454433444` |
+| Lifecycle and token replay results | `1738c4b92486a3642c5fb385a905255467c2cbe6b79eaec5b848fac60e95cbab` |
 
 ## SQL account charges on the SDK pin — 2026-12-30
 
@@ -109,8 +146,8 @@ The [write lifecycle driver](https://github.com/spoke-sh/transit/blob/5b30b916a6
 exhausted 41 finite safety profiles and three conditional progress checks.
 All 30 removed-guard controls produced the expected violations. The review
 matched the 74 configurations by name and digest, checked the state counts
-and read each counterexample from `Init`. The run retained the configurations,
-traces and replay results privately.
+and read each counterexample from `Init`. See the [repeat](#core-and-installed-sql-on-the-sdk-pin--2026-12-30)
+for the retained configurations, traces and replay results.
 
 The Zig adapter replayed nine split routing traces, six other in-memory
 histories and six disk histories. The process kills covered the intervals
