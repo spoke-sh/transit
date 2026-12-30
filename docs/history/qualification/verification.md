@@ -9,6 +9,44 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## SQL account charges on the SDK pin — 2026-12-30
+
+Each ordinary and parameterized SQL history charged 11 Table writes
+exactly once, including the recorded duplicate-key rejection. The
+[original summaries](#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+preserve decisions and WAL counts but omit the numeric usage samples.
+Two fresh runs on [the same source](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+checked the totals separately.
+
+1. `nix develop .#sql-wire --command zig build test-sql-table-decisions -Doptimize=ReleaseSafe --verbose`
+   passed both schedules.
+2. The same shell repeated the logged `gateway.py` invocation with its
+   seven executable arguments and `sessions-decisions`. An external
+   Python profile callback read the [driver's](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/sql_sessions/decisions.py)
+   completed trace at function return, after owner shutdown. It matched
+   the [inspection events](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/storage/local/token_contention_node.zig)
+   by account and token to receipt budgets. All 38 ordinary and 39
+   parameterized observations matched the expected cumulative usage.
+
+| Observation | Operations | Charged bytes | Pending |
+| --- | ---: | ---: | ---: |
+| Initial CREATE complete | 1 | 4,608 | 0 |
+| After the 11 lost replies, before the control CREATE | 12 | 55,296 | 0 |
+| Control settled after restart, throughout retries and conflicts | 13 | 59,904 | 0 |
+
+Each Table binding reserved 4,608 bytes. Retrying the rejected INSERT
+after deleting the conflicting key left the usage unchanged. Both runs
+matched the original actions, counts, positions, live rows, reply losses
+and phase counters. Each fresh installation had its own data-operation
+IDs. The focused binaries differed from the original SQL build and
+were identical across the two focused runs.
+
+| Focused artifact | SHA-256 |
+| --- | --- |
+| Node | `b5cb2c2a333bfc4ee844cc87ada3e6449a0c88efe4cc3827572e7e6316d381c4` |
+| Gateway | `05619746f1a73e97df1abac233266ab854ca6cf74fcd76766687bf5ee3bb4bba` |
+| Numeric observations | `8d03dbadf23f57d00dcad2481fe2a9e1a677e4298b46a964a9573061d54042b1` |
+
 ## Table routing and replay on the SDK pin — 2026-12-29
 
 The clean `formal` lane passed 15/15 tasks on
