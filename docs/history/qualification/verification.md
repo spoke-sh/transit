@@ -9,6 +9,52 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Core and installed SQL on the SDK pin — 2026-12-30
+
+The installed SQL checks passed on [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
+The first `nix develop --command just ci clean --lane core --work-root "$work"`
+attempt passed 29/30 tasks. The last task, `bindings::native`, failed
+in the [growing authority fixture](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/native/client_abi_growing.py)
+during initialization. The node reported `ObjectProviderFailure` without
+the provider status. The [run verifier](../../../tests/runner/capture.py)
+rejected the incomplete lane.
+
+**Capacity diagnostic.** On fresh local installations, the [pinned MinIO fixture](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/storage/providers/cold_storage.py)
+returned HTTP 507 `XMinioStorageFull` on a small PUT with 2.57, 5.57,
+9.95 and 12.90 GiB free. In each case the retained authority and client
+binaries reproduced the initialization failure with 64 resident pages.
+These probes establish a capacity failure on the same volume. The original
+request's HTTP status remains unknown.
+
+**Partial coverage.** The review matched all six preparation and 30 task
+logs to their recorded digests and checked the four complete nested reports.
+The 74 fast checks included task coverage and a catalog of 105 invariants
+and 75 classified bounds. All 18 contract checks and 49 package builds
+passed. The native checks included 37 process kills each for native and
+direct collection. These results cannot substitute for a complete lane.
+
+**SQL interfaces.** `sql-wire-contracts` passed as task 15. In the
+[saved SQL lane](#table-recovery-and-complete-storage-schedules--2026-12-25),
+`sql-wire-gateway` ran the [types schedule](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/sql_wire/gateway.py)
+used by `sql-wire-types`. PostgreSQL and MySQL passed the text and binary
+checks for values, aliases, typed empty results and NULLs, along with
+the C clients and schema checks.
+
+Separately, `nix develop --command just test server-sql-types` passed
+30/30 cases. The [installed driver](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/installation/server_sql_types.py)
+checked the console, psql and MySQL against one copied ReleaseSafe
+executable and reopened the local data after restart. The report matched
+the clean source, lock and executable digest. This covers one task from
+`installation-ui`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| First core task results | `dcfc5dd8ebd48aa83d76aa30219c721b942eb677ce9a44e94afb16c67baca203` |
+| Failed native task log | `3a4d45a7ab81d5cc39a3b522ec47e346332f88478538d4b77d8840d3b3328557` |
+| MinIO | `46ae57b4d5a4530b2ef7e1a8f7d5d7a2aadbf90dec0e268224562bdcb0f51aef` |
+| Installed SQL executable | `8837672a9f083cc0d3982d5e8552819a11137dfa29ff3640eed4ec84dd073ec3` |
+| Installed SQL report | `ad125b2b16c8ae2364b53f30df6ddf09bf37114f77cf18ea1e573675db6a4813` |
+
 ## SQL account charges on the SDK pin — 2026-12-30
 
 Each ordinary and parameterized SQL history charged 11 Table writes
