@@ -4,25 +4,25 @@
     "version": 1,
     "channel": "nightly",
     "base_version": "0.0.1",
-    "release": "0.0.1-nightly.20261229.g35c6d041b042",
-    "tag": "nightly-20261229-g35c6d041b042",
-    "source_revision": "35c6d041b042246f36f248ce7ba53785d0abb54f",
-    "source_date_epoch": 1798130421,
-    "date": "20261229",
+    "release": "0.0.1-nightly.20261230.g9c8a74c26314",
+    "tag": "nightly-20261230-g9c8a74c26314",
+    "source_revision": "9c8a74c26314ddde8493aab7fa02fd3c6f174116",
+    "source_date_epoch": 1798642644,
+    "date": "20261230",
     "package_versions": {
-      "python": "0.0.1.dev20261229+g35c6d041b042",
-      "node": "0.0.1-nightly.20261229.g35c6d041b042",
-      "rust": "0.0.1-nightly.20261229.g35c6d041b042",
-      "ruby": "0.0.1.nightly.20261229.g35c6d041b042",
-      "c": "0.0.1-nightly.20261229.g35c6d041b042",
-      "java": "0.0.1-nightly.20261229.g35c6d041b042",
-      "dotnet": "0.0.1-nightly.20261229.g35c6d041b042",
-      "beam": "0.0.1-nightly.20261229.g35c6d041b042",
-      "go": "0.0.1-nightly.20261229.g35c6d041b042",
-      "zig": "0.0.1-dev.g35c6d041b042"
+      "python": "0.0.1.dev20261230+g9c8a74c26314",
+      "node": "0.0.1-nightly.20261230.g9c8a74c26314",
+      "rust": "0.0.1-nightly.20261230.g9c8a74c26314",
+      "ruby": "0.0.1.nightly.20261230.g9c8a74c26314",
+      "c": "0.0.1-nightly.20261230.g9c8a74c26314",
+      "java": "0.0.1-nightly.20261230.g9c8a74c26314",
+      "dotnet": "0.0.1-nightly.20261230.g9c8a74c26314",
+      "beam": "0.0.1-nightly.20261230.g9c8a74c26314",
+      "go": "0.0.1-nightly.20261230.g9c8a74c26314",
+      "zig": "0.0.1-dev.g9c8a74c26314"
     }
   },
-  "manifest_sha256": "cde589f001c977f0d5d1a8f41f41adb297a67a7bae65ead661c72ff522c544ea",
-  "checksums_sha256": "33981476347e556ca4429356d28fabf9c731498d161c92a1a4d2153226cdb8f7",
-  "workflow_run": 52555845136
+  "manifest_sha256": "418c1a1f8c7218cf8a59ad2333d67111c5d5e4cd81fc4c9e37281fb45f75f259",
+  "checksums_sha256": "1660070a91e1936b8a0c614d2860e0ae60c05cdbe2bf50472a88d2b0d5f8fc01",
+  "workflow_run": 52776557660
 }
