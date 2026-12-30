@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import pyarrow as pa
 from performance.console.console_latency import override, representation_sample, local_trace
-from performance.console import gate, resources, startup_review, statements, table_baseline
+from performance.console import gate, resources, startup_capture, startup_review, statements, table_baseline
 from performance.mutations.mutation_latency import distribution
 from performance.console.startup import timings as startup_timings, run as startup_run
 
@@ -137,6 +137,39 @@ def export_timings(entries):
 
 
 class StartupReview(unittest.TestCase):
+    def test_collector_stops_at_failure_and_preserves_original_bytes(self):
+        def launch(args, *, cwd, stdout, stderr):
+            self.assertEqual(cwd, source)
+            self.assertEqual(args[2:4], ['tests/runner/launch.py', 'tests/performance/console/console_latency.py'])
+            self.assertEqual(args[4:7], [str(binary)] * 3)
+            debug = '--startup-debug' in args
+            stdout.write(b'prefix' if debug else b'complete')
+            stderr.write(b'private')
+            return subprocess.CompletedProcess(args, int(debug))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(startup_capture, 'admission') as lock, \
+                patch.object(startup_capture.os, 'sched_getaffinity', return_value=set(range(4))), \
+                patch.object(subprocess, 'check_output', side_effect=['pin', b''] * 3), \
+                patch.object(subprocess, 'run', side_effect=launch) as run:
+            source = Path(tmp) / 'source'
+            binary = Path(tmp) / 'cli'
+            binary.write_bytes(b'cli')
+            capture = Path(tmp) / 'output'
+            sha = hashlib.sha256(b'cli').hexdigest()
+            with self.assertRaisesRegex(ValueError, 'digest'):
+                startup_capture.collect(capture, source, binary, 'pin', 'foreign')
+            with self.assertRaisesRegex(ValueError, '2-debug exited 1'):
+                startup_capture.collect(capture, source, binary, 'pin', sha)
+            lock.assert_called_once_with('exclusive')
+            self.assertEqual(run.call_count, 2)
+            failed = capture / '2-debug'
+            self.assertEqual(json.loads((failed / 'result.json').read_text()),
+                             dict(exit_code=1, sha256=hashlib.sha256(b'prefix').hexdigest()))
+            self.assertEqual((failed / 'stderr').read_bytes(), b'private')
+            with self.assertRaises(FileExistsError):
+                startup_capture.collect(capture, source, binary, 'pin', sha)
+            self.assertEqual((failed / 'startup.jsonl').read_bytes(), b'prefix')
+
     def sample(self, index=0, debug=True, retry=False):
         # Construct raw events independently of the reader, then exercise the real exporter.
         events = []
