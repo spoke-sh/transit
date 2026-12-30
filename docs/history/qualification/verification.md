@@ -9,6 +9,48 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Table routing and replay on the SDK pin — 2026-12-29
+
+The clean `formal` lane passed 15/15 tasks on
+[Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
+The first `nix develop --command just ci clean --lane formal --work-root "$work"`
+ended with status 143 after 12 tasks, during the write lifecycle model.
+Its record is incomplete. A fresh clone ran the entire lane. The review
+matched the revision, clean tree, [lock](#installed-sdks-on-the-storage-recovery-build--2026-12-29),
+preparation logs and task order to the pinned inventory.
+`nix develop --command python3 -B tests/runner/capture.py "$run"`
+verified the complete run and its artifacts.
+
+The [write lifecycle driver](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/verification/models/write_lifecycle_model.py)
+exhausted 41 finite safety profiles and three conditional progress checks.
+All 30 removed-guard controls produced the expected violations. The review
+matched the 74 configurations by name and digest, checked the state counts
+and read each counterexample from `Init`. The run retained the configurations,
+traces and replay results privately.
+
+The Zig adapter replayed nine split routing traces, six other in-memory
+histories and six disk histories. The process kills covered the intervals
+before append, after durable append and during index rebuild. Separate
+replays covered 14 lifecycle, five token and four Table reset cases.
+The three [combined routing controls](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/verification/models/WriteRouting.tla)
+below ran only in the model. [Storage run I](#table-recovery-and-complete-storage-schedules--2026-12-25)
+tested the corresponding behavior on installed owners. Neither check
+establishes correspondence for every model transition.
+
+| Control | Installed observation |
+| --- | --- |
+| `CheckOrder` | All four races returned account 61's IDs 1–17 across three pages and ten pending IDs across two. Account 62 had only ID 1 and no pending work. The two Tables could share a local log position. |
+| `CheckReady` | Recovery refused to open with a missing index object, a digest mismatch or missing WAL history. Restoring the evidence recovered the winner. |
+| `CheckSerialization` | Both Table/Queue orders and both Table/Table orders yielded one decision each. Only Queue first used the Catalog log. Each retry added zero decisions. |
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Clean preparation | `4265b6c8948f6e6d9a455ccdc8d1ff2ed6d7b2a7a6c19d332ce2fc68548217ce` |
+| Formal task results | `7fd711db0945ed76185bf11a0eefa0ad5a435c0503f556df64babd394dd409b2` |
+| Write lifecycle evidence | `2da4596060f01df7d3a53e68d80e5a2d03e900d94f8ed02fa0c93dd87061c4ca` |
+| Zig adapter | `60ed35ac4a92a027071ad4552e7dbad915822ea4fb4ca4e84eebddfe6f78a040` |
+| Routing replay results | `3287d575bb09931688203a52c9bf29e7642dbd5573c6eda2050d9220c7f6284e` |
+
 ## Signed Table recovery on the SDK pin — 2026-12-29
 
 Did the three [Table callers](../../handbook/reference/callers.md#recovering-a-table-write)

@@ -2753,7 +2753,7 @@ on `cc8817bcc` separate, including both failed local console runs.
   `duplicate_key` outcomes, altered content, missing fields, mismatched
   positions and incompatible definitions. A split binding alone cannot
   establish a terminal Table result.
-- [ ] **Model and implementation.** Require 15/15 `formal` tasks.
+- [x] **[Model and implementation](../history/qualification/verification.md#table-routing-and-replay-on-the-sdk-pin--2026-12-29).** All 15 `formal` tasks passed.
   In the [write lifecycle evidence](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/verification/models/write_lifecycle_model.py)
   match 41 safety profiles, three conditional progress checks and 30
   negative controls by name. Preserve configuration hashes, state counts,
