@@ -207,6 +207,84 @@ class StartupReview(unittest.TestCase):
                     verified_rows=int(bool(index)), ui=True, outcome='ok', ready_ns=600,
                     verification_ns=50, first_verified_result_ns=651, **trace)
 
+    def command_sample(self):
+        row = self.sample(retry=True)
+        clients, nodes = [], []
+        for i, (work, result) in enumerate(zip(row['work'], ('commit', 'duplicate', 'commit')), 1):
+            trace = work['trace_id'] = ('a' if i == 1 else 'b') * 32
+            key = dict(trace=trace, client=f'{i + 300:016x}')
+            clients.append(dict(key, work=work['span_id'], duration_ns=6,
+                                outcome='uncertain' if i == 1 else 'receipt'))
+            attempts = [dict(index=0, result=result, duration_ns=9,
+                             stages=[1, 1, 1, 1, None, None] if i == 2 else [1, 1, 1, 1, 2, 2])]
+            if i == 3:
+                attempts[0]['index'] = 1
+                attempts.insert(0, dict(attempts[0], index=0, result='conflict'))
+            nodes.append(dict(key, instance=1, duration_ns=5 + len(attempts) * 9,
+                              lane_ns=1, validate_ns=1, reply_ns=2, attempts=attempts, outcome='receipt'))
+        row['commands'] = dict(instances=2, clients=clients, nodes=nodes[::-1])
+        return row
+
+    def test_command_accounting_keeps_timeouts_duplicates_and_repreparation(self):
+        row = self.command_sample()
+        failed, success = startup_review.attribute(row, True, commands=True)
+        original = failed['phases'][-1]['commands']['native_submit']
+        self.assertEqual(original['client_uncertain'], 1)
+        self.assertEqual(original['engine_commit'], 1)
+        self.assertEqual(original['append_ns'], 2)
+        provision, = [p for p in success['phases'] if p['operation'] == 'provisioning']
+        measured = provision['commands']['native_submit']
+        self.assertEqual(measured['calls'], 2)
+        self.assertEqual(measured['engine_duplicate'], 1)
+        self.assertEqual(measured['engine_conflict'], 1)
+        self.assertEqual(measured['engine_commit'], 1)
+        self.assertEqual(measured['authenticate_calls'], 3)
+        self.assertEqual(measured['append_calls'], 2)
+        self.assertEqual(measured['prepare_ns'], 4)
+        self.assertEqual(measured['engine_other_ns'], 7)
+        self.assertEqual(measured['handler_other_ns'], 2)
+        self.assertNotIn('trace', json.dumps(success))
+        with self.assertRaises(ValueError):
+            startup_review.attribute(row, True)
+
+    def test_reject_incomplete_or_ambiguous_command_capture(self):
+        for fault in ('missing', 'duplicate', 'wrong_trace', 'malformed', 'instance', 'order', 'outcome',
+                      'stages', 'duration', 'engine', 'gap', 'overflow', 'wrong_work', 'extra'):
+            row = self.command_sample()
+            nodes, clients = row['commands']['nodes'], row['commands']['clients']
+            attempt = nodes[0]['attempts'][0]
+            if fault == 'missing':
+                nodes.pop()
+                clients.pop()
+            elif fault == 'duplicate':
+                nodes[0] = nodes[1]
+            elif fault == 'wrong_trace':
+                clients[1]['trace'] = 'c' * 32
+            elif fault == 'malformed':
+                nodes[0]['client'] = clients[2]['client'] = '0' * 16
+            elif fault == 'instance':
+                nodes[0]['instance'] = 3
+            elif fault == 'order':
+                attempt['index'] = 1
+            elif fault == 'outcome':
+                attempt['result'] = 'commit'
+            elif fault == 'stages':
+                nodes[1]['attempts'][0]['stages'][4] = 1
+            elif fault == 'duration':
+                nodes[0]['lane_ns'] = 50
+            elif fault == 'engine':
+                attempt['duration_ns'] = 1
+            elif fault == 'gap':
+                attempt['stages'][1] = None
+            elif fault == 'overflow':
+                nodes[0]['attempts'] *= 5
+            elif fault == 'wrong_work':
+                clients[0]['work'] = row['work'][-1]['span_id']
+            elif fault == 'extra':
+                clients[1]['work'] = clients[0]['work']
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                startup_review.attribute(row, True, commands=True)
+
     def test_repeated_labels_keep_attempts_phases_and_nested_costs_separate(self):
         row = self.sample(retry=True)
         failed, success = startup_review.attribute(row, True)
