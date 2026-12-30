@@ -9,6 +9,98 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Console qualification on the SDK pin — 2026-12-30
+
+**G.1b remains open.** The [recovery checks](#core-and-installed-sql-on-the-sdk-pin--2026-12-30)
+passed on [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+with [SDK `0f509bf2`](https://github.com/spoke-sh/transit-sdks/blob/0f509bf29f1a9c1d0b4dd7d54720ad347515caaa/flake.lock).
+The console completed all 70 comparisons and failed 46. The original
+gate and the independent assessment of the saved transcripts both exited 1.
+
+| Comparison | Passed | Over budget |
+| --- | ---: | ---: |
+| Startup | 2 | 2 |
+| Statement classes | 3 | 9 |
+| Individual statements | 15 | 35 |
+| Resources | 4 | 0 |
+
+**First failure.** Fresh readiness took 11,847.421 ms against 6,660.726 ms.
+The first verified result took 12,162.388 ms against 6,894.529 ms. The
+two restart medians passed at 1,604.975 and 1,915.501 ms respectively.
+The fresh [server provisioning phase](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/apps/transit-cli/server/Server.zig#L231-L233)
+alone took 6,705.73 ms. SQL setup took 1,591.68 ms and Table readiness
+890.15 ms. These spans include waits. The info-level run cannot attribute
+the delay to a particular write, sync or service call.
+
+**Statement results.** The offline review used the pinned
+[gate](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/performance/console/gate.py)
+to extract each installation's medians in milliseconds. Each of the nine
+failing classes and 35 failing individual cases was over its limit in all
+five installations. The gate uses the highest installation median for
+recurring cases and classes. It pools the five first reads for each cold
+read comparison.
+
+| Class | Run 0 | Run 1 | Run 2 | Run 3 | Run 4 | Limit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Table warm read | 18 | 18 | 18 | 18 | 18 | 37.8 |
+| Table refresh | 281 | 282 | 283 | 281 | 278 | 99.6 |
+| Table write | 199 | 200 | 201 | 199 | 201 | 127.2 |
+| Document warm read | 18 | 19 | 18 | 18 | 18 | 37.8 |
+| Document refresh | 278 | 289 | 277 | 278 | 280 | 99.6 |
+| Document write | 216 | 223 | 218 | 218 | 206 | 127.2 |
+| KV read | 15 | 14 | 14 | 14 | 14 | 99.6 |
+| KV write | 334 | 341 | 354 | 336 | 341 | 127.2 |
+| Stream read | 445 | 446 | 444 | 448 | 447 | 170.4 |
+| Stream write | 411 | 379 | 383 | 370 | 425 | 134.4 |
+| Queue read | 301 | 299 | 307 | 298 | 305 | 162 |
+| Queue write | 294 | 284 | 287 | 290 | 296 | 153.6 |
+
+The individual misses covered ten Table, seven Document, four KV, five
+Stream and nine Queue cases. Table INSERT reached 211 ms against 146.4 ms.
+The first SELECT after INSERT reached 298 ms against 121.2 ms. Cold
+Table and Document reads measured 215 and 258 ms against 121.2 ms.
+The resource maxima were seven processes, 219 threads, 1,295,790,080
+bytes of proportional set size and a growth ratio of 1.143.
+
+**Execution and review.** On Linux x86-64 with Zig
+`0.17.0-dev.2267+48abf1a34`,
+`nix develop .#ci-experience --command just test console-latency-gate`
+ran with synchronous durability and the checked-in budgets. The driver
+selected CPUs 0–3 from 0–47. The host had 181 GiB free on local NVMe.
+The [disk lock](../../../tests/runner/README.md#concurrent-local-disk-proofs)
+reserved the measurement window after a 2.56 s launcher wait.
+All 287 host samples under the gate's exclusive lock showed the other
+storage lane waiting. No competing compilation, fault suite or benchmark
+was observed. Background services remained active. One-minute load at
+the six transcript headers ranged from 6.04 to 10.68.
+
+Fresh startup and two retained restarts used new processes without
+evicting OS caches. Each of five fresh statement installations shared
+the node cache after bootstrap and completed 15 cycles, 795 timed
+statements and 795 resource samples. The review matched the clean source
+and binary revisions, empty source diff, ReleaseSafe executable, driver,
+nine helpers and all six transcript digests. The executable matched the
+[rebuilt SQL server](#core-and-installed-sql-on-the-sdk-pin--2026-12-30).
+
+In the same shell,
+`python3 -B tests/runner/launch.py tests/performance/console/gate.py --check-only --from-dir "$capture" --output "$review"`
+produced a byte-identical report in a new directory. The private capture
+retains every sample and comparison. The [older local failures](#pinned-table-recovery-runs--2026-12-21)
+belong to a different pair. These observations establish neither a trend
+nor the matched G.3 latency targets.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Budgets | `d3fcbdc583e6e445d9c840aa7e51b91712597242aa28bc13e0b51d7fe8f3db67` |
+| Console driver | `fb1223c2eca51603cb001bc388828a8c187935b952f925f9b29d23f0cc9890ac` |
+| Startup | `e0d32506a56c7961c6198fbb3582f7aeb25a97fcb85511a76c50c32925e5e0b4` |
+| Statements 0 | `3b2e47174354b3f7a1000b2d9fc9df97c9d007440d1b4fda5408945a3964230a` |
+| Statements 1 | `58764ae532a1378a49b65d1cff28053bc818c15d00f927e9d5eb95d4bd49734c` |
+| Statements 2 | `b8436a33b004389d31e4e17a6c2a9f40c475d800cda88e634203930ba4a559eb` |
+| Statements 3 | `570276b85d3426be11bca8ac52fd503f3bbec2166e77a63e77520ec2fd42d9c1` |
+| Statements 4 | `4b9e6932a0fa4d8526fd201842ca6de63f58ee58e35c2990a8f1d8f7bd7ce535` |
+| Both reports | `66d6fb59e746a5d6b4948fa9fcd6d78ef9b3e10a674e639bf2a29bf61bf1fb52` |
+
 ## Core and installed SQL on the SDK pin — 2026-12-30
 
 All 30 `core` tasks and all 30 installed SQL cases passed on
