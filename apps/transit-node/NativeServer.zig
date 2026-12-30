@@ -1,6 +1,7 @@
 //! Shared native HTTP admission, current-rights checks and snapshot ownership.
 //! Provider composition supplies persistence; these request semantics are shared.
 const std = @import("std");
+const CommandTiming = if (@hasDecl(@import("root"), "CommandTiming")) @import("root").CommandTiming else void;
 const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const core = @import("transit_core");
 const wire = @import("transit_client");
@@ -61,6 +62,7 @@ pub fn Host(comptime Provider: type) type {
             allocation_probe: ?*memory.AllocationProbe = null,
             engine: *Engine,
             observation: telemetry.Http = .{},
+            command_timing: if (CommandTiming != void) ?*CommandTiming else void = if (CommandTiming != void) null else {},
             accept_trace_parent: bool,
             readiness_file: ?[]const u8 = null,
             context: *Context = undefined,
@@ -381,9 +383,17 @@ pub fn Host(comptime Provider: type) type {
             /// and expected resource revision is validated again. Other failures leave
             /// uncertainty/reconciliation with the caller.
             fn submitCommand(self: *Server, signed: g.SignedRequest, body: ?*const wire.protocol.Blocks.Body) !u64 {
+                if (CommandTiming != void) if (self.command_timing) |timer| timer.validate();
+                defer if (CommandTiming != void) {
+                    if (self.command_timing) |timer| timer.reply();
+                };
                 for (0..8) |_| {
                     if (self.deadline) |cap| try cap.check(self.io);
-                    return self.engine.submitWithBlocks(signed, body) catch |err| {
+                    const result = if (CommandTiming != void and self.command_timing != null)
+                        self.command_timing.?.submit(self.engine, signed, body)
+                    else
+                        self.engine.submitWithBlocks(signed, body);
+                    return result catch |err| {
                         if (err == error.Conflict) continue;
                         return err;
                     };
@@ -844,12 +854,32 @@ pub fn Host(comptime Provider: type) type {
                 if (!started and err != error.EndOfStream) self.diagnostics.event(.{ .name = "transit.http.connection", .level = .debug, .error_type = @errorName(err) });
             }
             pub fn handle(self: *@This(), io: std.Io, allocator: std.mem.Allocator, request: *std.http.Server.Request) !void {
+                // This private fixture starts before lane admission. The ordinary
+                // HTTP trace policy, request and response remain unchanged.
+                var timing = if (CommandTiming != void) blk: {
+                    if (CommandTiming.enabled() and std.mem.eql(u8, request.head.target, "/v1/command")) {
+                        if (telemetry.Context.fromRequest(request, true)) |parent| break :blk @as(?CommandTiming, .begin(io, parent));
+                    }
+                    break :blk @as(?CommandTiming, null);
+                };
+                defer if (CommandTiming != void) {
+                    if (timing) |*timer| timer.finish();
+                };
                 const lane = self.acquire(io, if (self.isControl(request)) .control else if (self.isWait(request)) .wait else .data, null) catch |err| {
                     if (err == error.ControlCapacity) return http.respond(request, .service_unavailable, "{\"err\":\"ControlCapacity\"}");
                     return err;
                 };
                 defer self.release(io, lane);
                 var server = self.server.*;
+                if (CommandTiming != void) {
+                    if (timing) |*timer| {
+                        timer.admit();
+                        server.command_timing = timer;
+                    }
+                }
+                defer if (CommandTiming != void) {
+                    if (timing) |*timer| timer.result(server.observation.protocol_outcome);
+                };
                 // One probe per admitted handler; response buffers remain
                 // charged while request.respond waits on a slow client. Engine
                 // caches and provider owners retain their separate allocators.

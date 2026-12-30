@@ -133,9 +133,22 @@ pub fn checkCourier(self: *Self) !void {
     if (identity.principal != courier or identity.pid != null or identity.permissions != (p.permission(.inspect) | p.permission(.delivery) | p.permission(.send))) return error.UnsafeCourierPrincipal;
     _ = try self.wire.query(.{ .realm = self.config.realm, .principal = courier, .kind = .delivery }, key);
 }
+fn sendPending(self: *Self, signed: g.SignedRequest) !q.wire.Receipt {
+    const previous = self.wire.parent_context;
+    defer self.wire.parent_context = previous;
+    if (self.startup) |startup| {
+        if (startup.phase == .provisioning) self.wire.parent_context = startup.work_parent;
+    }
+    return self.wire.submit(signed);
+}
+
 pub fn flush(self: *Self) !void {
     const pending = self.record.pending orelse return;
-    const receipt = try Startup.measure(self.startup, Startup.submission(pending.signed.request.command), q.wire.Client.submit, .{ self.wire, pending.signed });
+    const label = Startup.submission(pending.signed.request.command);
+    const receipt = if (@hasDecl(@import("root"), "CommandTiming") and @import("root").CommandTiming != void)
+        try Startup.measure(self.startup, label, sendPending, .{ self, pending.signed })
+    else
+        try Startup.measure(self.startup, label, q.wire.Client.submit, .{ self.wire, pending.signed });
     switch (pending.effect) {
         .provision => self.record.provision[pending.index] = receipt.position,
         .initialize => self.record.initialized[pending.index] = true,

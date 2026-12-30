@@ -2,6 +2,7 @@
 //! The production executable never imports this module or reads its descriptor.
 const std = @import("std");
 const node = @import("node");
+pub const CommandTiming = @import("CommandTiming.zig");
 pub const ReadWork = @import("ReadWork.zig");
 pub const LocalRuntime = node.LocalRuntime;
 pub const LocalConfiguration = node.LocalConfiguration;
@@ -11,6 +12,8 @@ pub fn main(init: std.process.Init) !void {
     if (args.len > 1 and std.mem.eql(u8, args[1], "__test_native_node")) {
         if (init.environ_map.get("TRANSIT_TEST_READ_WORK")) |path|
             ReadWork.configure(init.io, path, init.environ_map.get("TRANSIT_TEST_CONFIRM_CUT") != null);
+        if (args.len > 2) CommandTiming.configure(init, std.fs.path.dirname(args[2]) orelse ".");
+        defer CommandTiming.deinit();
         var selected = init;
         selected.minimal.args.vector = init.minimal.args.vector[1..];
         return node.main(selected);
@@ -20,7 +23,11 @@ pub fn main(init: std.process.Init) !void {
     const directory = std.fs.path.dirname(std.fs.path.dirname(args[1]) orelse return error.MissingInstallation) orelse return error.MissingFixture;
     const path = try std.fs.path.join(init.arena.allocator(), &.{ directory, "node-proxy.json" });
     const bytes = std.Io.Dir.cwd().readFileAlloc(init.io, path, init.arena.allocator(), .limited(4096)) catch |err| switch (err) {
-        error.FileNotFound => return node.main(init),
+        error.FileNotFound => {
+            CommandTiming.configure(init, directory);
+            defer CommandTiming.deinit();
+            return node.main(init);
+        },
         else => return err,
     };
     const proxy = try std.json.parseFromSlice([]const []const u8, init.arena.allocator(), bytes, .{});
