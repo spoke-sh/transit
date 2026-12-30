@@ -8,12 +8,11 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** Verify the signed Table fixtures and run clean
-`formal` and `core` lanes on [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
-The [storage and SQL results](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
-and [installed SDKs](#sdk-handoff-after-storage-qualification) now agree
-on that source. Run the console gate separately on an idle host before
-deciding [G.1b](#matching-definition-qualification).
+**Next delivery:** [Investigate fresh server provisioning](#console-failures-on-the-sdk-pin).
+All three callers [recovered the original Table decisions](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+without a second Table decision. G.1b remains open because the installed
+console missed 46 of 70 limits on the [SDK pin](#acceptance-on-the-sdk-pin).
+Fresh provisioning alone took longer than the full readiness budget.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -25,12 +24,11 @@ including the synchronous-durability latency targets and deployment proofs.
 
 **Planning review target:** 2027-01-04 (proposed).
 
-The December 29 review confirmed the [SDK pair](#sdk-pair-acceptance)
-after [#526](https://github.com/spoke-sh/transit/pull/526). At the next
-review report the first outstanding Transit check and its owner, or the
-evidence for closing G.1b. A forecast for the [seven remaining reviews](#delivered-units-and-remaining-effort)
-depends on the remaining Table checks, an isolated measurement window
-and M7's Document handoff.
+At the next review identify which provisioning work accounts for the
+fresh-start delay and which statement paths need separate investigation.
+A forecast for the [seven remaining reviews](#delivered-units-and-remaining-effort)
+depends on the console results, a matching build for any fix and M7's
+Document handoff.
 
 ## Design
 
@@ -1176,7 +1174,7 @@ The earlier proofs retain their original revisions and limits.
 | Review | Entry condition | Evidence for the next review |
 | --- | --- | --- |
 | G.1a — token routing and recovery | [Model and replay merged](#g1a-prove-account-wide-routing-and-recovery) | Three candidate counterexamples to reproduce against the real owners |
-| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [saved-run verifier](https://github.com/spoke-sh/transit/pull/516), [SET completion](https://github.com/spoke-sh/transit/pull/517) and [matching SDK pin](#sdk-handoff-after-storage-qualification) merged | Signed Table fixtures, clean `formal` and `core` lanes and the isolated console gate on `5b30b916a` |
+| G.1b — Table commit | [Single-decision path](https://github.com/spoke-sh/transit/pull/501), [recovery checks](https://github.com/spoke-sh/transit/pull/510), [saved-run verifier](https://github.com/spoke-sh/transit/pull/516), [SET completion](https://github.com/spoke-sh/transit/pull/517) and [matching SDK pin](#sdk-handoff-after-storage-qualification) merged. All five [recovery groups](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30) passed | Resolve the [console failures](#console-failures-on-the-sdk-pin) and require all 70 comparisons on the qualifying pair |
 | G.2 — `TRUNCATE TABLE` | [Reset implementation](https://github.com/spoke-sh/transit/pull/513) and [installed races](https://github.com/spoke-sh/transit/pull/514) merged | Qualify the four callers, retention, crash recovery and matching SDKs on one reset candidate |
 | G.3 — interactive latency | G.1b and G.2 on the measurement build | Matched persistent-console results for fresh, warm and post-write reads and writes under synchronous durability |
 | F.1 — one installed Station behavior | E6 and the shared transaction runner | Host replacement settles the original inbox, state, journal and reply through the proposed binding |
@@ -1654,7 +1652,7 @@ explains how to recover after a lost reply.
   The pin, binding checks, [raw client vectors](https://github.com/spoke-sh/transit-sdks/blob/0df844c01267c3b785a6f8e8a07ab8cc1c403b7d/tests/sdk/client_abi_growing.py)
   and [four installed lanes](../history/qualification/verification.md#installed-sdk-checks-for-table-recovery--2026-12-20)
   passed on the SDK tree merged in [#6](https://github.com/spoke-sh/transit-sdks/pull/6).
-- [ ] **5. Repeat the full local acceptance matrix.** Run the [G.1a and G.1b checks](#validation-required-for-review-and-implementation)
+- [ ] **5. Pass the full local acceptance matrix.** Run the [G.1a and G.1b checks](#validation-required-for-review-and-implementation)
   on the frozen Transit source, including the clean `formal`, `core`,
   `storage-query` and `interfaces-sql` lanes. Reproduce all five
   [acceptance groups](#g1b-acceptance) with observed faults, exact history,
@@ -1666,9 +1664,10 @@ explains how to recover after a lost reply.
   [local formal and core](../history/qualification/verification.md#local-table-recovery-qualification--2026-12-20)
   passed. Storage, SQL and the console gate stayed open on `cc8817bcc`.
   For [`5b30b916a` and its SDK lock](#sdk-handoff-after-storage-qualification),
-  storage and SQL passed. The signed Table fixtures, clean `formal` and
-  `core` lanes and isolated console gate still need evidence on that source.
-- [ ] **6. Decide closure.** [Tables](../handbook/reference/tables.md) explains
+  all four clean lanes passed. The [console gate](../history/qualification/verification.md#console-qualification-on-the-sdk-pin--2026-12-30)
+  failed on fresh startup and statement latency.
+- [x] **6. Record the decision.** The [SDK pin review](#acceptance-on-the-sdk-pin)
+  keeps both recovery items open. [Tables](../handbook/reference/tables.md) explains
   how to distinguish a split binding from a terminal Table receipt.
   [Caller recovery](../handbook/reference/callers.md#recovering-a-table-write)
   covers what to save before submission, how to inspect an uncertain write with
@@ -1897,6 +1896,53 @@ definition.
   ties the PR checks to the merged SDK tree. Repeat affected checks if
   either source changes. [G.1b](#matching-definition-qualification) and
   G.2 retain their independent Transit checks.
+
+##### Transit checks on the SDK pin
+
+The [review plan](https://github.com/spoke-sh/transit/blob/e2b839ef3473ffc3157bd67b814842e70c7521df/docs/roadmap/06-streams-queues-and-durable-runtime.md#transit-checks-on-the-sdk-pin)
+applied [steps 5 and 6](#matching-definition-qualification) to
+[Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+and [SDK `0f509bf2`](https://github.com/spoke-sh/transit-sdks/blob/0f509bf29f1a9c1d0b4dd7d54720ad347515caaa/flake.lock).
+Execution used clean detached checkouts of that Transit revision.
+[Changes since the pin](https://github.com/spoke-sh/transit/compare/5b30b916a6a0466658e66dd11ecc94e404c2a212...32dd8dd16fbab02488265d2198badb8e87406a33)
+affect the server, WAL and console driver. Keep their results separate.
+
+- [x] **Confirm the inputs.** Both commits, the version, definition and
+  lock digests matched the [installed SDK record](../history/qualification/verification.md#installed-sdks-on-the-storage-recovery-build--2026-12-29).
+  The [saved-run verifier](../../tests/storage/README.md#verify-saved-table-recovery-runs)
+  matched storage attempt I and its SQL run. Only the verifier identity
+  differed from the original report.
+- [x] **Check the signed operations.** The [generator and Catalog tests](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+  reproduced the schema and both signed fixtures and checked terminal
+  receipts against the original binding.
+- [x] **Run the clean lanes.** Independent [complete runs](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30)
+  passed 15/15 `formal` and 30/30 `core` tasks. The verifier checked each
+  retained run against the [pinned inventory](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/runner/suite.json).
+- [x] **Measure the installed console.** The [isolated measurement](../history/qualification/verification.md#console-qualification-on-the-sdk-pin--2026-12-30)
+  completed. Both the gate and its reassessment failed 46 comparisons.
+- [x] **Reconcile the SQL checks and report.** The [SQL interface checks](../../tasks/README.md#sql-interface-validation)
+  passed in `core`, the saved `interfaces-sql` lane and a separate
+  `server-sql-types` run outside the measurement window. The executable
+  matched the one in the [qualification decision](#acceptance-on-the-sdk-pin).
+
+##### Console failures on the SDK pin
+
+The first miss was fresh readiness. The [installed server](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/apps/transit-cli/server/Server.zig#L231-L233)
+spent 6,706 ms in provisioning within an 11,847 ms launch. The full
+readiness limit was 6,661 ms. Both restart medians passed.
+
+1. On the pinned source and four CPUs, isolate a single fresh launch with
+   `nix develop .#ci-experience --command taskset --cpu-list 0-3 just test console-latency --startup-default --startup-restarts 0`.
+   Use a separate [debug run](../../tests/performance/README.md#installed-startup)
+   with `--startup-debug` to separate journal, native and authorization work.
+   Preserve the provisioning receipts, readiness checks and sync policy.
+2. Trace Table INSERT and the first SELECT after it against warm reads.
+   Use the [per-installation results](../history/qualification/verification.md#console-qualification-on-the-sdk-pin--2026-12-30)
+   to check Document, KV, Stream and Queue independently. All five
+   installations exceeded the same nine class and 35 case limits.
+3. Develop any fix on current `main`. Select a new matching Transit and
+   SDK pair for changed sources and repeat affected qualification.
+   Diagnostic runs cannot replace a passing gate with the original budgets.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
@@ -2681,11 +2727,64 @@ tested storage source. G.2 closure and G.3 latency measurements remain open.
 
 This decision covers the exercised SDK surfaces. The [signed direct and
 SQL schedules](#merged-build-acceptance) own Table receipts and reset
-counts. Keep the signed fixtures, clean `formal` and `core` runs and
-isolated console gate on the exact Transit candidate open until verified.
+counts. The [Transit checks](#transit-checks-on-the-sdk-pin) verified
+the signed fixtures, clean lanes and installed SQL on the same source.
+The [console gate](#console-failures-on-the-sdk-pin) still blocks G.1b.
 The [four-caller reset checks](#g2-and-g3-complete-table-commands-and-measure-latency),
 G.3 measurements and [final integration](#h-qualify-one-final-revision-and-close-milestone-6)
 retain their own acceptance criteria.
+
+##### Acceptance on the SDK pin
+
+**Decision on 2026-12-30.** Keep G.1b and [account-wide recovery](#completion-evidence)
+open. The [console report](../history/qualification/verification.md#console-qualification-on-the-sdk-pin--2026-12-30)
+passed 24/70 comparisons. Keep the [earlier results](../history/qualification/verification.md#pinned-table-recovery-runs--2026-12-21)
+on `cc8817bcc` separate, including both failed local console runs.
+
+- [x] **[Receipt identity](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29).**
+  The combined INSERT bound account operation 31 and data operation 12
+  to partition 9 at `next_lsn` 11. Both terminal outcomes and the
+  rejection controls passed. A split binding alone cannot establish a
+  terminal Table result.
+- [x] **[Model and implementation](../history/qualification/verification.md#table-routing-and-replay-on-the-sdk-pin--2026-12-29).**
+  The review matched all 41 safety profiles, three conditional progress
+  checks and 30 negative controls. Replays covered nine split traces,
+  six additional memory histories, six disk histories and three process
+  kills. Ordering, readiness and serialization controls remain model-only.
+- [x] **[Core and callers](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30).**
+  All 18 contract validators, invariant and task coverage checks, native
+  collection faults and SQL wire checks passed. All 30 installed cases
+  passed through the console, PostgreSQL and MySQL including restart.
+  That task alone cannot qualify the full `installation-ui` lane.
+- [x] **[Recovery coverage](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30).**
+  The [34 storage and eight SQL tasks](#storage-repeat-acceptance),
+  31 Table records and [installed SDKs](#sdk-pair-acceptance) cover the
+  [five recovery groups](#g1b-acceptance) on the same source. The signed,
+  ordinary SQL and parameterized SQL callers each recovered 11 outcomes
+  with zero foreground Catalog appends and zero new decisions on retry.
+  The [charge review](../history/qualification/verification.md#sql-account-charges-on-the-sdk-pin--2026-12-30)
+  matched all 77 SQL usage observations.
+- [ ] **Console regression gate.** Verify the source, clean tree, driver,
+  helpers and executable hashes across `startup.jsonl` and
+  `statements-0.jsonl` through `statements-4.jsonl`. Require fresh startup
+  and two restarts, then five fresh installations with all 15 cycles on
+  four CPUs. Check `report.json` against the [pinned budgets](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/performance/console/budgets.json)
+  and six transcript digests. Require exit zero, completion and all 70
+  comparisons passing (4 startup, 12 classes, 50 statements, 4 resources).
+  In the same shell, reassess the saved run without overwriting it.
+  Use `python3 -B tests/runner/launch.py tests/performance/console/gate.py --check-only --from-dir "$capture" --output "$review"`
+  with a fresh review directory. Match every comparison and preserve
+  every miss and incomplete attempt.
+  Never recalibrate, drop slow samples or substitute a diagnostic run.
+- [ ] **Closure.** Close G.1b and [account-wide recovery](#completion-evidence) together
+  only when all required evidence passes on the pair.
+
+If a check fails or lacks evidence, keep both items open. Identify the
+first divergence, its owner and the smallest reproducer. Preserve the
+original identities and private artifacts. Diagnose console misses by
+metric and installation outside the qualifying run. A source fix requires
+a new matching pair and fresh affected checks. Keep [G.2 and G.3](#g2-and-g3-complete-table-commands-and-measure-latency)
+separate, including four-caller reset coverage and matched latency targets.
 
 ##### Settings completion acceptance
 
@@ -2963,9 +3062,11 @@ on `7ba7b8941`. After the disk admission change the
 [complete storage and SQL pair](../history/qualification/verification.md#table-recovery-and-complete-storage-schedules--2026-12-25)
 passed on `5b30b916a`. The [saved-run verifier](../../tests/storage/README.md#verify-saved-table-recovery-runs)
 accepted all 42 tasks and rejected each incomplete pair. The
-[installed SDKs](#sdk-pair-acceptance) passed on that source.
-[G.1b](#matching-definition-qualification) and [G.2](#g2-and-g3-complete-table-commands-and-measure-latency)
-remain open pending the Transit checks above.
+[installed SDKs](#sdk-pair-acceptance), [formal, core and installed SQL checks](../history/qualification/verification.md#core-and-installed-sql-on-the-sdk-pin--2026-12-30)
+passed on that source. [G.1b](#matching-definition-qualification) remains
+open on [console latency](#console-failures-on-the-sdk-pin).
+[G.2](#g2-and-g3-complete-table-commands-and-measure-latency) still needs
+its four-caller reset checks.
 
 The 2026-11-21 completion review
 reconciles remaining work at `origin/main` revision `aa52980ad`. Units A/B landed

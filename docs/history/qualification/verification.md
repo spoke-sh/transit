@@ -9,6 +9,355 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Console qualification on the SDK pin — 2026-12-30
+
+**G.1b remains open.** The [recovery checks](#core-and-installed-sql-on-the-sdk-pin--2026-12-30)
+passed on [Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+with [SDK `0f509bf2`](https://github.com/spoke-sh/transit-sdks/blob/0f509bf29f1a9c1d0b4dd7d54720ad347515caaa/flake.lock).
+The console completed all 70 comparisons and failed 46. The original
+gate and the independent assessment of the saved transcripts both exited 1.
+
+| Comparison | Passed | Over budget |
+| --- | ---: | ---: |
+| Startup | 2 | 2 |
+| Statement classes | 3 | 9 |
+| Individual statements | 15 | 35 |
+| Resources | 4 | 0 |
+
+**First failure.** Fresh readiness took 11,847.421 ms against 6,660.726 ms.
+The first verified result took 12,162.388 ms against 6,894.529 ms. The
+two restart medians passed at 1,604.975 and 1,915.501 ms respectively.
+The fresh [server provisioning phase](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/apps/transit-cli/server/Server.zig#L231-L233)
+alone took 6,705.73 ms. SQL setup took 1,591.68 ms and Table readiness
+890.15 ms. These spans include waits. The info-level run cannot attribute
+the delay to a particular write, sync or service call.
+
+**Statement results.** The offline review used the pinned
+[gate](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/performance/console/gate.py)
+to extract each installation's medians in milliseconds. Each of the nine
+failing classes and 35 failing individual cases was over its limit in all
+five installations. The gate uses the highest installation median for
+recurring cases and classes. It pools the five first reads for each cold
+read comparison.
+
+| Class | Run 0 | Run 1 | Run 2 | Run 3 | Run 4 | Limit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Table warm read | 18 | 18 | 18 | 18 | 18 | 37.8 |
+| Table refresh | 281 | 282 | 283 | 281 | 278 | 99.6 |
+| Table write | 199 | 200 | 201 | 199 | 201 | 127.2 |
+| Document warm read | 18 | 19 | 18 | 18 | 18 | 37.8 |
+| Document refresh | 278 | 289 | 277 | 278 | 280 | 99.6 |
+| Document write | 216 | 223 | 218 | 218 | 206 | 127.2 |
+| KV read | 15 | 14 | 14 | 14 | 14 | 99.6 |
+| KV write | 334 | 341 | 354 | 336 | 341 | 127.2 |
+| Stream read | 445 | 446 | 444 | 448 | 447 | 170.4 |
+| Stream write | 411 | 379 | 383 | 370 | 425 | 134.4 |
+| Queue read | 301 | 299 | 307 | 298 | 305 | 162 |
+| Queue write | 294 | 284 | 287 | 290 | 296 | 153.6 |
+
+The individual misses covered ten Table, seven Document, four KV, five
+Stream and nine Queue cases. Table INSERT reached 211 ms against 146.4 ms.
+The first SELECT after INSERT reached 298 ms against 121.2 ms. Cold
+Table and Document reads measured 215 and 258 ms against 121.2 ms.
+The resource maxima were seven processes, 219 threads, 1,295,790,080
+bytes of proportional set size and a growth ratio of 1.143.
+
+**Execution and review.** On Linux x86-64 with Zig
+`0.17.0-dev.2267+48abf1a34`,
+`nix develop .#ci-experience --command just test console-latency-gate`
+ran with synchronous durability and the checked-in budgets. The driver
+selected CPUs 0–3 from 0–47. The host had 181 GiB free on local NVMe.
+The [disk lock](../../../tests/runner/README.md#concurrent-local-disk-proofs)
+reserved the measurement window after a 2.56 s launcher wait.
+All 287 host samples under the gate's exclusive lock showed the other
+storage lane waiting. No competing compilation, fault suite or benchmark
+was observed. Background services remained active. One-minute load at
+the six transcript headers ranged from 6.04 to 10.68.
+
+Fresh startup and two retained restarts used new processes without
+evicting OS caches. Each of five fresh statement installations shared
+the node cache after bootstrap and completed 15 cycles, 795 timed
+statements and 795 resource samples. The review matched the clean source
+and binary revisions, empty source diff, ReleaseSafe executable, driver,
+nine helpers and all six transcript digests. The executable matched the
+[rebuilt SQL server](#core-and-installed-sql-on-the-sdk-pin--2026-12-30).
+
+In the same shell,
+`python3 -B tests/runner/launch.py tests/performance/console/gate.py --check-only --from-dir "$capture" --output "$review"`
+produced a byte-identical report in a new directory. The private capture
+retains every sample and comparison. The [older local failures](#pinned-table-recovery-runs--2026-12-21)
+belong to a different pair. These observations establish neither a trend
+nor the matched G.3 latency targets.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Budgets | `d3fcbdc583e6e445d9c840aa7e51b91712597242aa28bc13e0b51d7fe8f3db67` |
+| Console driver | `fb1223c2eca51603cb001bc388828a8c187935b952f925f9b29d23f0cc9890ac` |
+| Startup | `e0d32506a56c7961c6198fbb3582f7aeb25a97fcb85511a76c50c32925e5e0b4` |
+| Statements 0 | `3b2e47174354b3f7a1000b2d9fc9df97c9d007440d1b4fda5408945a3964230a` |
+| Statements 1 | `58764ae532a1378a49b65d1cff28053bc818c15d00f927e9d5eb95d4bd49734c` |
+| Statements 2 | `b8436a33b004389d31e4e17a6c2a9f40c475d800cda88e634203930ba4a559eb` |
+| Statements 3 | `570276b85d3426be11bca8ac52fd503f3bbec2166e77a63e77520ec2fd42d9c1` |
+| Statements 4 | `4b9e6932a0fa4d8526fd201842ca6de63f58ee58e35c2990a8f1d8f7bd7ce535` |
+| Both reports | `66d6fb59e746a5d6b4948fa9fcd6d78ef9b3e10a674e639bf2a29bf61bf1fb52` |
+
+## Core and installed SQL on the SDK pin — 2026-12-30
+
+All 30 `core` tasks and all 30 installed SQL cases passed on
+[Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
+Only the third clean attempt completed the core lane.
+
+**First attempt.** `nix develop --command just ci clean --lane core --work-root "$work"`
+passed 29/30 tasks. The last task, `bindings::native`, failed
+in the [growing authority fixture](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/native/client_abi_growing.py)
+during initialization. The node reported `ObjectProviderFailure` without
+the provider status. The [run verifier](../../../tests/runner/capture.py)
+rejected the incomplete lane.
+
+**Capacity diagnostic.** On fresh local installations, the [pinned MinIO fixture](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/storage/providers/cold_storage.py)
+returned HTTP 507 `XMinioStorageFull` on a small PUT with 2.57, 5.57,
+9.95 and 12.90 GiB free. In each case the retained authority and client
+binaries reproduced the initialization failure with 64 resident pages.
+These probes establish a capacity failure on the same volume. The original
+request's HTTP status remains unknown.
+
+With 62.36 GiB available, the same PUT returned HTTP 200 and the original
+authority initialized. A separate retry of `tests/interfaces/native/bindings.py`
+through the pinned launcher with the five original binaries passed the
+growing Station checks. It then failed with `AuthorityTimeout` during
+`deliver()` in [the query schedule](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/native/station_query_abi.py).
+Another benchmark was active during the timeout. The cause and the
+outcome of that delivery remain unknown.
+
+**Partial coverage.** The review matched all six preparation and 30 task
+logs to their recorded digests and checked the four complete nested reports.
+The 74 fast checks included task coverage and a catalog of 105 invariants
+and 75 classified bounds. All 18 contract checks and 49 package builds
+passed. The native checks included 37 process kills each for native and
+direct collection. These results cannot substitute for a complete lane.
+
+**SQL interfaces.** `sql-wire-contracts` passed as task 15. In the
+[saved SQL lane](#table-recovery-and-complete-storage-schedules--2026-12-25),
+`sql-wire-gateway` ran the [types schedule](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/sql_wire/gateway.py)
+used by `sql-wire-types`. PostgreSQL and MySQL passed the text and binary
+checks for values, aliases, typed empty results and NULLs, along with
+the C clients and schema checks.
+
+Separately, `nix develop --command just test server-sql-types` passed
+30/30 cases. The [installed driver](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/installation/server_sql_types.py)
+checked the console, psql and MySQL against one copied ReleaseSafe
+executable and reopened the local data after restart. The report matched
+the clean source, lock and executable digest. This covers one task from
+`installation-ui`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| First core task results | `dcfc5dd8ebd48aa83d76aa30219c721b942eb677ce9a44e94afb16c67baca203` |
+| Failed native task log | `3a4d45a7ab81d5cc39a3b522ec47e346332f88478538d4b77d8840d3b3328557` |
+| MinIO | `46ae57b4d5a4530b2ef7e1a8f7d5d7a2aadbf90dec0e268224562bdcb0f51aef` |
+| Installed SQL executable | `8837672a9f083cc0d3982d5e8552819a11137dfa29ff3640eed4ec84dd073ec3` |
+| First installed SQL report | `ad125b2b16c8ae2364b53f30df6ddf09bf37114f77cf18ea1e573675db6a4813` |
+
+**Repeat after loss of local artifacts.** The temporary work directory
+disappeared during the second clean `core` attempt. That run is incomplete.
+The earlier preparation, lane and SQL reports in that directory are no
+longer available. Their digests above and in the
+[first complete formal review](#table-routing-and-replay-on-the-sdk-pin--2026-12-29)
+identify the original attempts. The retained binaries and the
+[42-task storage and SQL pair](#table-recovery-and-complete-storage-schedules--2026-12-25)
+survived separately.
+
+The signed check passed again. The saved-run verifier reproduced the
+[review report](#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+byte for byte. Repeating the [account observations](#sql-account-charges-on-the-sdk-pin--2026-12-30)
+with the archived binaries reproduced their digest. A fresh installation
+of the original executable passed all 30 SQL cases again.
+
+Another clean `formal` run passed 15/15. The review of its retained copy
+verified all 74 configurations and matched both replay files to their
+original digests. The clean lanes used fresh clones and disk-backed test
+data. The first series placed the Zig build cache in memory. The retained
+repeats used the default disk cache.
+
+**Complete core run.** The third attempt ran the full command in a fresh
+checkout. The review matched all 30 tasks in order, including the SQL wire
+contracts. The final `bindings::native` passed in 471.51 s, including growing
+Station, query recovery and materialization. The run verifier checked
+the retained lane and each nested report. All 74 fast checks, 18 contract
+validators, native checks and 49 package builds passed in that attempt.
+The review also checked the preparation phases, clean revision, lock,
+profile digests and complete logs. Neither earlier attempt supplied a task.
+
+A second `just test server-sql-types` build passed 30/30 again. Its
+executable digest matched the prepared console build. Separately,
+`nix develop --command just test local-data-collection` passed the Table
+collection tests and the ReleaseSafe driver with 37 process kills.
+
+| Retained repeat | SHA-256 |
+| --- | --- |
+| Installed SQL report on the original executable | `84cdfb6b7844ad01ad1be530f1fa44dd2b95be72b12df20a4b6ea775d7b7e91f` |
+| Formal preparation | `bdfc548434f4aff045143de846da6fb5dcc5caa58b2718a23078adbc9659af98` |
+| Formal task results | `c75963f58dbe588fbb5577aa18e03221d27df7629c899f820d5d7f49ac9cb8b1` |
+| Write lifecycle evidence | `cb23fff6b2750329a40a87ec252b180ea096647b6666dc9feb4f07ccc796595d` |
+| Zig adapter | `67355999f41414c676d31177adec1684401c2b52547859672f44bf3454433444` |
+| Lifecycle and token replay results | `1738c4b92486a3642c5fb385a905255467c2cbe6b79eaec5b848fac60e95cbab` |
+| Core preparation | `85a41d26928fad0acbc8d92744a02c5200cb0c6caeee83e8d77cdd4bbba1fcb0` |
+| Core task results | `f1a8ea0723a1f64bbf13ffbcaf8806815af63eb8df14e5db3617bf34213c28ac` |
+| Contract report | `63f95c00d285b9ff736475cbff096df2e3df77ef3af0f29fc8feb6eca2f048bf` |
+| Rebuilt executable | `7f9f314ceede8ea1a5e2de41f0868562f3dccb0e685fbb43ed1d0ac76a521f8e` |
+| Rebuilt server SQL report | `4cb130c56923d2d0e532d80a5318576bb7b5645f0a5c4c6e0891a674ff30df8f` |
+| Local data collection log | `148192ff1b94d78240ff5819d06e5af246cb8575a2300602b18d2a1fa5ff0fc3` |
+
+**Recovery coverage.** The [installed SDKs](#installed-sdks-on-the-storage-recovery-build--2026-12-29)
+used this Transit source. The five [G.1b groups](../../roadmap/06-streams-queues-and-durable-runtime.md#g1b-acceptance)
+below rely on the [verified storage and SQL tasks](#table-recovery-and-complete-storage-schedules--2026-12-25).
+The SDK suites cover their own client operations. The console regression
+gate remains a separate requirement for closure.
+
+| Group | Evidence on `5b30b916a` |
+| --- | --- |
+| Competing owners | The [four admission orders](#table-routing-and-replay-on-the-sdk-pin--2026-12-29) each produced a single winner and preserved both accounts' histories. |
+| Process loss | Each of INSERT and reset ran through eight interruption points. Only `before` and `partial` lacked a recovered decision before retry. The three [lost-reply histories](#signed-table-recovery-on-the-sdk-pin--2026-12-29) preserved the later insert. |
+| Coverage and retention | Checkpoints 4, 11 and 18 covered the decision at 7 and reset at 14. The 65-entry inventory survived collection and name reuse. Three damaged histories refused to open. |
+| Authorization and capacity | Both grant revocations blocked all four buffered responses. Three account limits and both last-slot orders ran. Resident peaks for one and 67 partitions were 555,449 and 566,089 bytes against a 268,435,456-byte limit. |
+| Decision count | All 33 submissions matched their own expected actions and counts. Each caller recorded 11 Table appends, zero foreground Catalog appends and zero retry appends. The [SQL charge checks](#sql-account-charges-on-the-sdk-pin--2026-12-30) accounted for the unrelated CREATE separately. |
+
+## SQL account charges on the SDK pin — 2026-12-30
+
+Each ordinary and parameterized SQL history charged 11 Table writes
+exactly once, including the recorded duplicate-key rejection. The
+[original summaries](#signed-table-recovery-on-the-sdk-pin--2026-12-29)
+preserve decisions and WAL counts but omit the numeric usage samples.
+Two fresh runs on [the same source](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+checked the totals separately.
+
+1. `nix develop .#sql-wire --command zig build test-sql-table-decisions -Doptimize=ReleaseSafe --verbose`
+   passed both schedules.
+2. The same shell repeated the logged `gateway.py` invocation with its
+   seven executable arguments and `sessions-decisions`. An external
+   Python profile callback read the [driver's](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/sql_sessions/decisions.py)
+   completed trace at function return, after owner shutdown. It matched
+   the [inspection events](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/storage/local/token_contention_node.zig)
+   by account and token to receipt budgets. All 38 ordinary and 39
+   parameterized observations matched the expected cumulative usage.
+
+| Observation | Operations | Charged bytes | Pending |
+| --- | ---: | ---: | ---: |
+| Initial CREATE complete | 1 | 4,608 | 0 |
+| After the 11 lost replies, before the control CREATE | 12 | 55,296 | 0 |
+| Control settled after restart, throughout retries and conflicts | 13 | 59,904 | 0 |
+
+Each Table binding reserved 4,608 bytes. Retrying the rejected INSERT
+after deleting the conflicting key left the usage unchanged. Both runs
+matched the original actions, counts, positions, live rows, reply losses
+and phase counters. Each fresh installation had its own data-operation
+IDs. The focused binaries differed from the original SQL build and
+were identical across the two focused runs.
+
+| Focused artifact | SHA-256 |
+| --- | --- |
+| Node | `b5cb2c2a333bfc4ee844cc87ada3e6449a0c88efe4cc3827572e7e6316d381c4` |
+| Gateway | `05619746f1a73e97df1abac233266ab854ca6cf74fcd76766687bf5ee3bb4bba` |
+| Numeric observations | `8d03dbadf23f57d00dcad2481fe2a9e1a677e4298b46a964a9573061d54042b1` |
+
+## Table routing and replay on the SDK pin — 2026-12-29
+
+The clean `formal` lane passed 15/15 tasks on
+[Transit `5b30b916a`](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212).
+The first `nix develop --command just ci clean --lane formal --work-root "$work"`
+ended with status 143 after 12 tasks, during the write lifecycle model.
+Its record is incomplete. A fresh clone ran the entire lane. The review
+matched the revision, clean tree, [lock](#installed-sdks-on-the-storage-recovery-build--2026-12-29),
+preparation logs and task order to the pinned inventory.
+`nix develop --command python3 -B tests/runner/capture.py "$run"`
+verified the complete run and its artifacts.
+
+The [write lifecycle driver](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/verification/models/write_lifecycle_model.py)
+exhausted 41 finite safety profiles and three conditional progress checks.
+All 30 removed-guard controls produced the expected violations. The review
+matched the 74 configurations by name and digest, checked the state counts
+and read each counterexample from `Init`. See the [repeat](#core-and-installed-sql-on-the-sdk-pin--2026-12-30)
+for the retained configurations, traces and replay results.
+
+The Zig adapter replayed nine split routing traces, six other in-memory
+histories and six disk histories. The process kills covered the intervals
+before append, after durable append and during index rebuild. Separate
+replays covered 14 lifecycle, five token and four Table reset cases.
+The three [combined routing controls](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/verification/models/WriteRouting.tla)
+below ran only in the model. [Storage run I](#table-recovery-and-complete-storage-schedules--2026-12-25)
+tested the corresponding behavior on installed owners. Neither check
+establishes correspondence for every model transition.
+
+| Control | Installed observation |
+| --- | --- |
+| `CheckOrder` | All four races returned account 61's IDs 1–17 across three pages and ten pending IDs across two. Account 62 had only ID 1 and no pending work. The two Tables could share a local log position. |
+| `CheckReady` | Recovery refused to open with a missing index object, a digest mismatch or missing WAL history. Restoring the evidence recovered the winner. |
+| `CheckSerialization` | Both Table/Queue orders and both Table/Table orders yielded one decision each. Only Queue first used the Catalog log. Each retry added zero decisions. |
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Clean preparation | `4265b6c8948f6e6d9a455ccdc8d1ff2ed6d7b2a7a6c19d332ce2fc68548217ce` |
+| Formal task results | `7fd711db0945ed76185bf11a0eefa0ad5a435c0503f556df64babd394dd409b2` |
+| Write lifecycle evidence | `2da4596060f01df7d3a53e68d80e5a2d03e900d94f8ed02fa0c93dd87061c4ca` |
+| Zig adapter | `60ed35ac4a92a027071ad4552e7dbad915822ea4fb4ca4e84eebddfe6f78a040` |
+| Routing replay results | `3287d575bb09931688203a52c9bf29e7642dbd5573c6eda2050d9220c7f6284e` |
+
+## Signed Table recovery on the SDK pin — 2026-12-29
+
+Did the three [Table callers](../../handbook/reference/callers.md#recovering-a-table-write)
+recover the original decisions on the source used by the [installed SDKs](#installed-sdks-on-the-storage-recovery-build--2026-12-29)?
+All three recovered their 11 outcomes without another Table decision.
+The [Transit source](https://github.com/spoke-sh/transit/commit/5b30b916a6a0466658e66dd11ecc94e404c2a212)
+and [SDK lock](https://github.com/spoke-sh/transit-sdks/blob/0f509bf29f1a9c1d0b4dd7d54720ad347515caaa/flake.lock)
+matched the version, definition and lock digests recorded below.
+
+In a clean, detached Transit checkout,
+`nix develop --command just contract::direct-table-check` reproduced
+the schema and signed fixtures byte for byte. The [Catalog task](../../../tasks/test.just)
+in [storage run I](#table-recovery-and-complete-storage-schedules--2026-12-25)
+passed 19/19 tests matching `client token`. The [combined INSERT test](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/packages/zig/transit-catalog/src/DirectClientToken.zig)
+verified the signature, key digest, fingerprint and restored intent.
+Account operation 31 and data operation 12 used partition 9 at
+`next_lsn` 11. The client accepted committed and `duplicate_key` results
+and rejected changed content, missing receipt fields, inconsistent
+positions and incompatible saved definitions. The split binding remained
+a separate control.
+
+The [review checkout](https://github.com/spoke-sh/transit/commit/e2b839ef3473ffc3157bd67b814842e70c7521df)
+ran the [saved-run verifier](../../../tests/storage/README.md#verify-saved-table-recovery-runs)
+with the full Transit revision on I and its matching SQL run. Only the
+verifier identity differed from the original report. The 34 storage
+and eight SQL tasks included the same 31 Table records, 22 Station cases
+and 22 Exchange phases. This review reused the original installations'
+captured results. It added no storage or SQL lane execution.
+
+In the [signed schedule](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/storage/tables/token_decisions.py),
+the second reply was lost. The driver checked 11 charges, the exact
+binding byte total and zero pending work before and after reopen.
+The [ordinary and parameterized SQL schedules](https://github.com/spoke-sh/transit/blob/5b30b916a6a0466658e66dd11ecc94e404c2a212/tests/interfaces/sql_sessions/decisions.py)
+each lost 11 replies. All three histories matched the expected actions,
+counts, duplicate-key rejection and live row totals. Retrying the DELETE
+returned the original counts and left the reinserted value 99 intact.
+Each installation ended with three live rows.
+
+| Caller | Account operation IDs | Table `next_lsn` | Submission appends | Recovery appends | Retry appends |
+| --- | --- | --- | ---: | ---: | ---: |
+| Signed direct | 1–11 | 3–13 | 11 | 0 | 0 |
+| Ordinary SQL | 2–12 | 2–12 | 11 | 8 | 0 |
+| Parameterized SQL | 2–12 | 2–12 | 11 | 8 | 0 |
+
+Each submission interval had zero foreground Catalog appends. Each SQL
+recovery window included control and internal metadata, one unrelated
+CREATE settlement and zero background Table settlements. Append counts
+do not measure physical syncs or immutable publications.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Direct Table schema | `76f461b215b82eefeb51d3a8e307584881e4825bf2143aef79f99af02f1f1a3f` |
+| Split binding | `a42c6cc62c3d086a94376f776e57127619a8b1c99c1c4958ad37227d3d139be4` |
+| Combined INSERT | `1a03601de602d21addd07e29ceda0c5f68c66f6800c3f037dc005bf72a08df1f` |
+| Rechecked I and SQL report | `bfc416a8cd60be65fb318b88704763edf9631daa677e8cdcf2c778d19da8f60d` |
+
 ## Installed SDKs on the storage recovery build — 2026-12-29
 
 Both native client builds reopened the original signed operations on
