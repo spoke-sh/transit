@@ -357,8 +357,10 @@ def unavailable_bootstrap(cli, node, host, *, commands=False):
         wait_file(fixture.root / 'dropped-bootstrap-spawn.json', timeout=60)
         original = json.loads((fixture.root / 'dropped-bootstrap-spawn.json').read_text())
         wait_file(fixture.root / 'retried-bootstrap-spawn', timeout=15)
-        retry = json.loads((fixture.root / 'retried-bootstrap-spawn').read_text())
-        assert retry == dict(peer=original['peer'], node=original['node']), (original, retry)
+        retry_path = fixture.root / 'retried-bootstrap-spawn'
+        retry = json.loads(retry_path.read_text())
+        assert retry.pop('count') >= 1
+        assert retry == dict(peer=original['peer'], node=original['node'])
         (fixture.root / 'release-bootstrap-spawn').touch()
         fixture.ready()
         signed = json.loads(bytes.fromhex(original['body']))
@@ -373,18 +375,24 @@ def unavailable_bootstrap(cli, node, host, *, commands=False):
             report, = startup_review.attribute(dict(sample, index=0), True, commands=True)
             phase, = [p for p in report['phases'] if p['operation'] == 'provisioning']
             calls = phase['commands']['native_submit']
-            assert calls['client_uncertain'] == calls['engine_duplicate'] == 1
-            assert calls['engine_commit'] == calls['append_calls'] == calls['calls'] - 1
-            # The proxy checked identical request and receipt bytes independently.
-            # Verify that the first two client calls reached the same node in order.
+            # Several deadlines can expire while the proxy holds the first
+            # reply. It independently counts byte-identical request/receipt pairs.
+            replay = json.loads(retry_path.read_text())
+            retries = replay.pop('count')
+            assert replay == retry and retries >= 1
+            assert calls['client_uncertain'] == calls['engine_duplicate'] == retries
+            assert calls['engine_commit'] == calls['append_calls'] == calls['calls'] - retries
             detail = sample['commands']
-            requests = {n['client']: n for n in detail['nodes']}
-            first, second = [requests[c['client']] for c in detail['clients'][:2]]
-            assert first['instance'] == second['instance']
-            accepted, = first['attempts']
-            recovered, = second['attempts']
-            assert accepted['result'] == 'commit' and recovered['result'] == 'duplicate'
-            assert recovered['stages'][-2:] == [None, None]
+            requests = {(n['trace'], n['client']): n for n in detail['nodes']}
+            for index, client in enumerate(detail['clients'][:retries + 1]):
+                node = requests[client['trace'], client['client']]
+                attempt, = node['attempts']
+                assert client['outcome'] == ('uncertain' if index < retries else 'receipt')
+                assert node['outcome'] == 'receipt'
+                if index == 0:
+                    assert attempt['result'] == 'commit'
+                else:
+                    assert attempt['result'] == 'duplicate' and attempt['stages'][-2:] == [None, None]
         else:
             worker_rotation(fixture)
         success = True
