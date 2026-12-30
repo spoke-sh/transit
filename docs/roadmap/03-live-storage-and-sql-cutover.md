@@ -2698,8 +2698,10 @@ pinned retained installations.
 The [installed recovery run](../history/qualification/storage.md#direct-key-reuse-during-pending-deletion--2026-12-29)
 preserved the same Table reads and five original outcomes. At direct FIFO
 position 325 the collector consumed the old entry once. The replacement
-at 11,481 survived both refusals, physical cleanup and restart. Only the
-clock failure used a private fault node. P0.5 keeps the shared definition.
+at 11,481 survived both refusals, physical cleanup and restart. A
+[repeat with the shared test server](../history/qualification/storage.md#reusing-the-installed-fault-server)
+verified the replacement at 11,478. Only the clock failure used the test
+server. P0.5 keeps the shared definition.
 [Metadata, sync and quota failures](#remaining-maintenance-faults) remain open.
 
 ### Publication fence results

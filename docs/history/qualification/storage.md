@@ -89,6 +89,32 @@ history intervals, denial and release passed. Separately,
 `local-data-collection` and `local-native-collection` passed 37 SIGKILL
 schedules each.
 
+### Reusing the installed fault server
+
+The [first branch run](https://github.com/spoke-sh/transit/actions/runs/52757795559)
+passed the collection case but the hosted installation lane reached its
+two-hour limit on all three attempts. In [the third attempt](https://github.com/spoke-sh/transit/actions/runs/52757795559/job/163496959927),
+collection took 1,100.80 seconds including a dedicated node build. The
+lane stopped during the last browser task. The [shared fixture revision](https://github.com/spoke-sh/transit/tree/d8835bbd849262d66c44fd32cb3257b00d0ce129)
+used the existing installed fault server for the clock restart. Only
+that child received the selected cursor. Both cursor and key had to match.
+
+The two local ReleaseSafe tasks ran in sequence without reported disk
+admission waits. See `proof2.inputs` and `proof2.log` in the same private
+directory. `server-direct-collection` took 1,234.51 seconds including
+compilation. Both refusals occurred once at 325. The new epoch 5 entry
+at 11,478 and all four files survived cleanup through 335. The same
+five accepted and changed positions, cuts 4/22/44 and reader checks
+passed. `server-direct-faults` reused the built server and passed in
+61.23 seconds. These task times include different build work.
+
+| Shared fixture run | SHA-256 |
+| --- | --- |
+| Ordinary executable | `232cccb6ee2178dfd6180c06f740e63819cecb7ab38c9f0530b4556fb902a739` |
+| Helper | `8f745673c87326fe1478823ae19140b1e9b42e68c5bfc6864e6e57cb87dfbd04` |
+| Test server | `3b5343e718533d1811ae53c48fe133f699e7c148440e81811702511b7392eaab` |
+| Installed driver | `4b8979d0fedd840812786cd1f312ad0c0d99f092706ca5ab9a08efc8ef34e9cb` |
+
 ### Earlier attempts and limits
 
 Two original runs reached reader grace but recorded scan timeouts
