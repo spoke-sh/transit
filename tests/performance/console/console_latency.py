@@ -241,7 +241,11 @@ def main():
                         help='use embedded roles with Board and the application manager enabled')
     parser.add_argument('--startup-debug', action='store_true',
                         help='attribute startup operations in a separate debug diagnostic run')
+    parser.add_argument('--startup-commands', action='store_true',
+                        help='capture provisioning command stages in the installed fault fixture')
     args = parser.parse_args()
+    if args.startup_commands and not (args.startup_default and args.startup_debug):
+        parser.error('--startup-commands requires --startup-default and --startup-debug')
     if (args.startup_ui or args.startup_default or args.startup_debug) and args.startup_restarts is None:
         parser.error('--startup-ui, --startup-default and --startup-debug require --startup-restarts')
     if args.startup_default and (args.resident_pages is not None or args.worker_interval_ms is not None):
@@ -330,6 +334,8 @@ def main():
               'startup_ui': args.startup_ui,
               'startup_default': args.startup_default,
               'startup_debug': args.startup_debug,
+              **({'command_helper': digest(ROOT / 'tests/performance/console/command_timing.py')}
+                 if args.startup_commands else {}),
               'cache_condition': 'new process for each start; OS caches are not evicted' if args.startup_restarts is not None else 'post-bootstrap; later queries share the node cache',
               'probe_scope': ('SQL gateway HTTP upstream only' if args.remote_sql else 'co-hosted SQL typed attempts; no per-operation HTTP trace') if args.instrument else None,
               'owner_metrics': args.instrument and args.remote_sql and args.owner_metrics,
@@ -337,7 +343,7 @@ def main():
                             'worker_interval_ms': args.worker_interval_ms}}), flush=True)
         if args.startup_restarts is not None:
             from performance.console.startup import run
-            run(fixture, args.startup_restarts)
+            run(fixture, args.startup_restarts, commands=args.startup_commands)
             success = True
             return
         fixture.start()

@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import pyarrow as pa
 from performance.console.console_latency import override, representation_sample, local_trace
-from performance.console import gate, resources, startup_capture, startup_review, statements, table_baseline
+from performance.console import command_timing, gate, resources, startup_capture, startup_review, statements, table_baseline
 from performance.mutations.mutation_latency import distribution
 from performance.console.startup import timings as startup_timings, run as startup_run
 
@@ -143,6 +143,7 @@ class StartupReview(unittest.TestCase):
             self.assertEqual(args[2:4], ['tests/runner/launch.py', 'tests/performance/console/console_latency.py'])
             self.assertEqual(args[4:7], [str(binary)] * 3)
             debug = '--startup-debug' in args
+            self.assertEqual('--startup-commands' in args, debug)
             stdout.write(b'prefix' if debug else b'complete')
             stderr.write(b'private')
             return subprocess.CompletedProcess(args, int(debug))
@@ -159,7 +160,7 @@ class StartupReview(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'digest'):
                 startup_capture.collect(capture, source, binary, 'pin', 'foreign')
             with self.assertRaisesRegex(ValueError, '2-debug exited 1'):
-                startup_capture.collect(capture, source, binary, 'pin', sha)
+                startup_capture.collect(capture, source, binary, 'pin', sha, commands=True)
             lock.assert_called_once_with('exclusive')
             self.assertEqual(run.call_count, 2)
             failed = capture / '2-debug'
@@ -209,6 +210,13 @@ class StartupReview(unittest.TestCase):
 
     def command_sample(self):
         row = self.sample(retry=True)
+        for i, attempt in enumerate(row['attempts']):
+            attempt['trace_id'] = ('a' if i == 0 else 'b') * 32
+            for phase in row['phases']:
+                if phase['parent_span_id'] == attempt['span_id']:
+                    phase['trace_id'] = attempt['trace_id']
+        for work in row['work']:
+            work['trace_id'] = 'b' * 32
         clients, nodes = [], []
         for i, (work, result) in enumerate(zip(row['work'], ('commit', 'duplicate', 'commit')), 1):
             trace = work['trace_id'] = ('a' if i == 1 else 'b') * 32
@@ -247,8 +255,45 @@ class StartupReview(unittest.TestCase):
         with self.assertRaises(ValueError):
             startup_review.attribute(row, True)
 
+    def test_command_refusal_and_exhaustion_have_no_receipt(self):
+        for count in (0, 8):
+            row = self.command_sample()
+            node = row['commands']['nodes'][-1]
+            node.update(outcome='rejected', duration_ns=4 + count * 9,
+                        attempts=[dict(node['attempts'][0], index=i, result='conflict') for i in range(count)])
+            row['commands']['clients'][0]['outcome'] = 'rejected'
+            row['work'][0]['outcome'] = 'rejected'
+            failed, _ = startup_review.attribute(row, True, commands=True)
+            calls = failed['phases'][-1]['commands']['native_submit']
+            self.assertEqual(calls['node_rejected'], 1)
+            self.assertEqual(calls['engine_conflict'], count)
+            self.assertEqual(calls['engine_commit'], 0)
+            self.assertEqual(calls['append_calls'], count)
+
+    def test_command_buffer_excludes_unrelated_traces_and_rejects_loss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = command_timing.prepare(Path(tmp))
+            row = self.command_sample()
+            detail = row['commands']
+            related = detail['nodes']
+            unrelated = dict(related[0], trace='d' * 32)
+            with path.open('r+b') as output:
+                output.write(command_timing.HEADER.pack(4, 2, 0, 0))
+                for node in [related[0], unrelated, *related[1:]]:
+                    output.write((json.dumps(node) + '\n').encode().ljust(4096, b'\0'))
+            self.assertEqual(command_timing.collect(path, detail['clients'], row['attempts']), detail)
+            for used, instances, lost in [(5, 2, 0), (4, 0, 0), (257, 2, 0), (4, 2, 1)]:
+                with path.open('r+b') as output:
+                    output.write(command_timing.HEADER.pack(used, instances, lost, 0))
+                with self.assertRaises(ValueError):
+                    command_timing.collect(path, [], row['attempts'])
+            path.write_bytes(b'')
+            with self.assertRaises(ValueError):
+                command_timing.collect(path, [], row['attempts'])
+
     def test_reject_incomplete_or_ambiguous_command_capture(self):
         for fault in ('missing', 'duplicate', 'wrong_trace', 'malformed', 'instance', 'order', 'outcome',
+                      'mixed', 'wrong_phase', 'different_attempt',
                       'stages', 'duration', 'engine', 'gap', 'overflow', 'wrong_work', 'extra'):
             row = self.command_sample()
             nodes, clients = row['commands']['nodes'], row['commands']['clients']
@@ -264,6 +309,12 @@ class StartupReview(unittest.TestCase):
                 nodes[0]['client'] = clients[2]['client'] = '0' * 16
             elif fault == 'instance':
                 nodes[0]['instance'] = 3
+            elif fault == 'mixed':
+                nodes[0]['instance'] = 2
+            elif fault == 'wrong_phase':
+                row['phases'][0]['trace_id'] = 'b' * 32
+            elif fault == 'different_attempt':
+                nodes[0]['trace'] = clients[2]['trace'] = row['work'][2]['trace_id'] = 'a' * 32
             elif fault == 'order':
                 attempt['index'] = 1
             elif fault == 'outcome':
@@ -375,6 +426,20 @@ class StartupReview(unittest.TestCase):
             result = startup_review.review(root, expected)
             self.assertEqual([len(run['launches']) for run in result['runs']], [3] * 6)
             self.assertNotIn('load_average', json.dumps(result))
+            diagnostic = dict(expected, command_helper='digest')
+            with self.assertRaisesRegex(ValueError, 'inputs'):
+                startup_review.review(root, diagnostic, commands=True)
+            retained = copy.deepcopy(rows[2:])
+            for row in retained:
+                for span in row['attempts'] + row['phases'] + row['work']:
+                    span['trace_id'] = 'a' * 32
+                row['commands'] = dict(instances=1, clients=[], nodes=[])
+            save(path, [dict(first, command_helper='digest'), self.command_sample(), *retained])
+            debug_run = startup_review.read_run(path, diagnostic, True, commands=True)
+            for launch in debug_run['launches'][1:]:
+                self.assertEqual([p['commands'] for p in launch['attempts'][0]['phases'] if 'commands' in p], [{}])
+            with self.assertRaisesRegex(ValueError, 'profile'):
+                startup_review.read_run(path, expected, True)
             for field in (*expected, 'startup_default', 'startup_debug', 'overrides'):
                 save(path, [dict(first, **{field: False}), *rows[1:]])
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'inputs'):

@@ -6,8 +6,11 @@ import time
 from interfaces.cli.table_console import records
 
 
-def timings(path):
+def timings(path, command_path=None):
     """Export only bounded timing labels; reject incomplete diagnostic evidence."""
+    if command_path:
+        from performance.console import command_timing
+    clients = []
     phases, attempts, work = [], [], []
     losses = dict(dropped=0, suppressed=0, sink_errors=0)
     with Path(path).open('rb') as source:
@@ -20,6 +23,13 @@ def timings(path):
                     losses[key] = max(losses[key], record.get('measurement', {}).get(key, 0))
             event = record.get('event', {})
             name = event.get('name')
+            if (command_path and name == 'transit.client.request' and event.get('route') == '/v1/command'
+                    and record.get('parent_span_id')):
+                if len(clients) == command_timing.CAPACITY:
+                    raise ValueError('Excessive client timings')
+                clients.append(dict(work=record['parent_span_id'], trace=record['trace_id'],
+                                    client=record['span_id'], duration_ns=record['duration_ns'],
+                                    outcome=event['protocol_outcome']))
             if name not in ('server.startup.phase', 'server.startup.complete', 'server.startup.work'):
                 continue
             if len(phases) + len(attempts) + len(work) == 2048:
@@ -28,6 +38,8 @@ def timings(path):
             if type(duration) is not int or duration < 0:
                 raise ValueError('missing or invalid startup duration')
             item = dict(duration_ns=duration, outcome=event['outcome'])
+            if command_path:
+                item['trace_id'] = record['trace_id']
             if name == 'server.startup.complete':
                 item['span_id'] = record['span_id']
                 attempts.append(item)
@@ -78,17 +90,23 @@ def timings(path):
         total['failed'] += row['outcome'] != 'ok'
         total['duration_ns'] += row['duration_ns']
         total['exclusive_ns'] += row['exclusive_ns']
-    return dict(attempts=attempts, phases=phases, work=work, work_totals=totals, losses=losses)
+    result = dict(attempts=attempts, phases=phases, work=work, work_totals=totals, losses=losses)
+    if command_path:
+        result['commands'] = command_timing.collect(command_path, clients, attempts)
+    return result
 
 
-def run(fixture, restarts):
+def run(fixture, restarts, *, commands=False):
+    if commands:
+        from performance.console import command_timing
     retained = None
     for index in range(restarts + 1):
+        command_path = command_timing.prepare(fixture.root) if commands else None
         started = time.perf_counter_ns()
         sample = dict(phase='startup', profile='fresh' if index == 0 else 'restart',
                       index=index, ui=not fixture.no_ui, outcome='failed')
         try:
-            retained = start(fixture, index, started, retained, sample)
+            retained = start(fixture, index, started, retained, sample, command_path)
         except BaseException as error:
             # Failed launches belong in the denominator. Export only the error
             # class; exception messages can contain private fixture diagnostics.
@@ -99,7 +117,7 @@ def run(fixture, restarts):
         print(json.dumps(sample), flush=True)
 
 
-def start(fixture, index, started, retained, sample):
+def start(fixture, index, started, retained, sample, command_path):
     fixture.start()
     fixture.ready()
     ready_ns = time.perf_counter_ns() - started
@@ -126,6 +144,6 @@ def start(fixture, index, started, retained, sample):
     if retained is not None:
         assert identity == retained, 'restart replaced retained installation identity'
     fixture.stop()  # Join and flush the bounded diagnostic sink before reading.
-    trace = timings(fixture.logs[-1].name)
+    trace = timings(fixture.logs[-1].name, command_path)
     sample.update(outcome='ok', **trace)
     return identity

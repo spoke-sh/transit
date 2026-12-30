@@ -19,7 +19,7 @@ def check_inputs(source, binary, revision, sha256):
     require(digest(binary) == sha256, 'Unexpected CLI digest')
 
 
-def collect(directory, source, binary, revision, sha256):
+def collect(directory, source, binary, revision, sha256, *, commands=False):
     require(len(os.sched_getaffinity(0)) == 4, 'Run the comparison on four CPUs')
     require(not directory.is_relative_to(source), 'Store captures outside the measured checkout')
     check_inputs(source, binary, revision, sha256)
@@ -35,6 +35,8 @@ def collect(directory, source, binary, revision, sha256):
             transcript = run / 'startup.jsonl'
             print(f'Collecting {run.name}', file=sys.stderr, flush=True)
             args = command + (['--startup-debug'] if mode == 'debug' else [])
+            if commands and mode == 'debug':
+                args.append('--startup-commands')
             with transcript.open('xb') as out, (run / 'stderr').open('xb') as err:
                 result = subprocess.run(args, cwd=source, stdout=out, stderr=err)
             record = dict(exit_code=result.returncode, sha256=digest(transcript))
@@ -50,9 +52,10 @@ if __name__ == '__main__':
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--revision', required=True)
     parser.add_argument('--cli-sha256', required=True)
+    parser.add_argument('--commands', action='store_true', help='use the diagnostic server for command timings')
     args = parser.parse_args()
     try:
         collect(args.directory.resolve(), args.source.resolve(), args.binary.resolve(),
-                args.revision, args.cli_sha256)
+                args.revision, args.cli_sha256, commands=args.commands)
     except ValueError as error:
         parser.error(str(error))

@@ -130,7 +130,7 @@ def attribute(sample, debug, *, commands=False):
     return result
 
 
-def inputs(revision, cli_sha256):
+def inputs(revision, cli_sha256, *, commands=False):
     """Use the measured commit, independent of the checkout running the review."""
     require(re.fullmatch('[0-9a-f]{40}', revision) and re.fullmatch('[0-9a-f]{64}', cli_sha256),
             'Expected full commit and executable SHA-256')
@@ -139,10 +139,13 @@ def inputs(revision, cli_sha256):
         data = subprocess.check_output(['git', 'show', f'{revision}:tests/{path}'], cwd=ROOT)
         return hashlib.sha256(data).hexdigest()
 
-    return dict(source_revision=revision, binary_revision=revision,
+    expected = dict(source_revision=revision, binary_revision=revision,
                 source_diff_sha256=hashlib.sha256(b'').hexdigest(), executables={'cli': cli_sha256},
                 driver_sha256=source_digest('performance/console/console_latency.py'),
                 driver_helpers={name: source_digest(name) for name in HELPERS})
+    if commands:
+        expected['command_helper'] = source_digest('performance/console/command_timing.py')
+    return expected
 
 
 def unique_fields(fields):
@@ -172,6 +175,9 @@ def read_run(directory, expected, debug, *, commands=False):
                        source_rows=0, age_queries=0, repeat=1, cycles=1, warm_reads=1, statement_run_index=0,
                        execution='server_session', probe_scope=None,
                        overrides=dict(resident_pages=None, worker_interval_ms=None))
+        if not (commands and debug):
+            profile.pop('command_helper', None)
+            require('command_helper' not in header, 'Unexpected diagnostic profile')
         require(all(k in header and type(header[k]) is type(v) and header[k] == v for k, v in profile.items()),
                 'Startup inputs or profile differ')
         for index in range(3):
@@ -211,7 +217,8 @@ if __name__ == '__main__':
     parser.add_argument('--commands', action='store_true', help='require diagnostic command stages in debug runs')
     args = parser.parse_args()
     try:
-        report = review(args.directory, inputs(args.revision, args.cli_sha256), commands=args.commands)
+        report = review(args.directory, inputs(args.revision, args.cli_sha256, commands=args.commands),
+                        commands=args.commands)
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(report, sort_keys=True))

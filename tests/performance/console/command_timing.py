@@ -1,12 +1,16 @@
 """Private provisioning diagnostics. Never infer a durable result from a timing."""
 from collections import Counter
+import json
+import os
 import re
+import struct
 
 from performance.console.gate import require
 
 SUBMISSIONS = {'native_submit', 'authorization_begin', 'authorization_advance',
                'authorization_publish', 'authorization_abandon'}
 STAGES = ('lock', 'refresh', 'authenticate', 'lookup', 'prepare', 'append')
+HEADER = struct.Struct('=4I')
 CAPACITY = 256
 SLOT_BYTES = 4096
 
@@ -81,17 +85,23 @@ def attribute(sample, reports):
                 'Invalid or ambiguous node request')
         pending[key] = node
 
-    phases = {}
+    phases, traces, instances = {}, set(), {}
     for attempt, report in zip(sample['attempts'], reports, strict=True):
+        trace = attempt['trace_id']
+        require(identifier(trace, 32) and trace not in traces, 'Ambiguous startup trace')
+        traces.add(trace)
         rows = [p for p in sample['phases'] if p['parent_span_id'] == attempt['span_id']]
         for row, phase in zip(rows, report['phases'], strict=True):
+            require(row['trace_id'] == trace, 'Wrong startup phase trace')
             if row['operation'] == 'provisioning':
                 phase['commands'] = {}
                 phases[row['span_id']] = phase
 
+    parents = {p['span_id']: p for p in sample['phases'] + sample['work']}
     work = {w['span_id']: w for w in sample['work']}
     expected = {}
     for row in work.values():
+        require(row['trace_id'] == parents[row['parent_span_id']]['trace_id'], 'Wrong work trace')
         if row['operation'] not in SUBMISSIONS:
             continue
         parent = row['parent_span_id']
@@ -105,6 +115,9 @@ def attribute(sample, reports):
         key = client['trace'], client['client']
         require(key in pending and client['work'] in expected, 'Missing or repeated command link')
         phase, row = expected.pop(client['work'])
+        node = pending.pop(key)
+        require(instances.setdefault(client['trace'], node['instance']) == node['instance'],
+                'Mixed node instances within provisioning')
         require(row['trace_id'] == client['trace'] and
                 (row['outcome'] == 'ok') == (client['outcome'] == 'receipt') and
                 number(client['duration_ns']) and client['duration_ns'] <= row['duration_ns'],
@@ -112,5 +125,34 @@ def attribute(sample, reports):
         total = phase['commands'].setdefault(row['operation'], Counter())
         total['calls'] += 1
         total['submission_other_ns'] += row['duration_ns'] - client['duration_ns']
-        account(pending.pop(key), client, total)
+        account(node, client, total)
     require(not expected and not pending, 'Unmatched provisioning submission')
+
+
+def prepare(root):
+    """One fixed shared buffer per launch, including any replacement nodes."""
+    path = root / 'command-timing.bin'
+    with path.open('wb') as sink:
+        # Allocate backing before timing so a full volume fails setup, not a node store.
+        os.posix_fallocate(sink.fileno(), 0, HEADER.size + SLOT_BYTES * CAPACITY)
+    return path
+
+
+def collect(path, clients, attempts):
+    """Read only after all processes have joined. Other phases never contribute."""
+    traces = {a['trace_id'] for a in attempts}
+    require(len(traces) == len(attempts) and all(identifier(t, 32) for t in traces), 'Invalid startup trace')
+    nodes = []
+    with path.open('rb') as stream:
+        require(os.fstat(stream.fileno()).st_size == HEADER.size + SLOT_BYTES * CAPACITY,
+                'Invalid command timing buffer')
+        used, instances, lost, reserved = HEADER.unpack(stream.read(HEADER.size))
+        require(0 < instances <= CAPACITY and used <= CAPACITY and not lost and not reserved,
+                'Missing or lost node timings')
+        for _ in range(used):
+            slot = stream.read(SLOT_BYTES).rstrip(b'\0')
+            require(slot.endswith(b'\n'), 'Incomplete command timing slot')
+            row = json.loads(slot)
+            if row['trace'] in traces:
+                nodes.append(row)
+    return dict(instances=instances, nodes=nodes, clients=clients)

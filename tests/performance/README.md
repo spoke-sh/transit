@@ -132,6 +132,48 @@ as can happen when a retained installation skips completed provisioning.
 Keep raw captures private. Compare external readiness and first verified
 result separately from the internal spans.
 
+#### Time native provisioning commands
+
+Build the ordinary CLI and the installed fault fixture from the same clean
+commit in the measured checkout. Set `prefix` to a new private directory
+outside it and record both SHA-256 digests before measuring.
+
+```sh
+nix develop .#ci-experience --command zig build transit test-server-fault-fixture \
+  -Doptimize=ReleaseSafe --prefix "$prefix"
+sha256sum "$prefix/bin/transit" "$prefix/tests/transit-server-fault-fixture"
+```
+
+Run the six-launch comparison above once per executable with its own
+`binary`, `sha` and `capture`. For the fault fixture, append `--commands`
+to both the collector and the offline review. Only debug launches collect
+command stages. Compare like logging levels across builds. Run the ordinary
+console latency gate separately.
+
+The [collector](console/command_timing.py) preallocates a private file per
+launch with a 16-byte header and 256 slots of 4,096 bytes. The
+[test node](../interfaces/installation/CommandTiming.zig) reserves one
+slot per traced command, including unrelated traffic. Read it after
+shutdown. Loss, a torn slot, missing links or ambiguous attempts invalidate
+the comparison. Trace context links observations within a launch and
+confers no authority. Keep identifiers and raw files private.
+
+Each debug provisioning phase reports `commands` by submission label.
+An empty map is valid on a retained start. Reconcile each label separately.
+
+- On the supervisor, `client_ns` plus `submission_other_ns` covers the
+  submission spans. A timeout can overlap later node work.
+- On the node, `duration_ns` covers lane admission, validation, each
+  engine attempt, reply handling and `handler_other_ns`. Engine attempts
+  include the submission lock, refresh, authentication, duplicate lookup,
+  preparation (including page flush), append and `engine_other_ns`.
+  The last stage includes releasing the submission lock. A duplicate
+  stops at lookup. Divide stage totals by their own call counts.
+
+Keep these two clocks separate. A measured append can fail, and elapsed
+time cannot establish the number of physical syncs. Use the independent
+lost-reply proof in `just test server-faults` for acceptance and recovery.
+
 ## SQL result consumption
 
 The [allocation coverage inventory](allocations.json) records owner boundaries,
