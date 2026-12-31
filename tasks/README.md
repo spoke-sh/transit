@@ -192,6 +192,7 @@ continues to use the selected Zig optimization profile for all artifacts.
 | `just test::diagnostic-mappings` | Require reviewed stable compiler codes and explicit boundary exceptions independently of inventory recording; owning executable cases run through `check::native` |
 | `just test::diagnostic-outcomes` | Execute retained outcome mappings, fact provenance and exact recovery actions against reviewed expectations. |
 | `just test::console-history` | Check real PTY reverse search, SQL/dot-command persistence, concurrent consoles, malformed records and file-failure fallback; included in `just check all` |
+| `just test::installed-sql-latency OUTPUT [--profile warm\|mixed]` | [Compare complete native and PostgreSQL calls](../tests/performance/console/installed_sql.md) with restart and independent readback |
 | `just test::console-latency [--single --resident-pages N --worker-interval-ms N]` | Measure idle CPU and empty-Table SQL with frozen ReleaseSafe executables and isolated disk providers; optional cache/polling controls, no latency threshold |
 | `just test::console-latency-tls [REPEAT]` | Run persistent console SELECT/INSERT/UPDATE/DELETE through the matching TLS component fixture, with exact values/counts and timer phases |
 | `just test::server-single-executable` | Copy only `transit`; exercise bare server/console, Table lifecycle, automatic flush, restart persistence, default Board and owned role recovery without runtime PATH tools |

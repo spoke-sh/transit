@@ -222,6 +222,16 @@
         ]
       },
       {
+        "id": "installed_sql_test",
+        "phase": "static",
+        "command": [
+          "python3",
+          "-B",
+          "tests/runner/launch.py",
+          "tests/performance/console/installed_sql_test.py"
+        ]
+      },
+      {
         "id": "console_latency_test",
         "phase": "static",
         "command": [
