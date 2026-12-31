@@ -184,11 +184,17 @@ claimed under indefinitely repeated faults. Deadlock checking is disabled at
 intentional finite terminal states; there is no liveness theorem or fairness
 assumption. Fail-closed rejected recovery is not evidence of availability.
 
-[wal_model.py](wal_model.py) removes six obligations independently: append
-file sync, epoch admission, trim-floor publication, equal-floor cleanup retry,
-recovered-frame sync and recovered-directory sync. Each must violate its named
-invariant and yield a complete explicit action trace. These are model mutations,
-not production Zig mutations. Source hashes, configurations, logs, counterexamples
+The last frame and private metadata can finish syncing in either order.
+The model also explores a serial write. In the overlapping schedules, both
+file syncs must succeed before the segment name barrier and metadata rename.
+An early metadata sync alone grants no authority to advance the frontier.
+
+[wal_model.py](wal_model.py) removes seven obligations independently. They
+cover append file sync, joining the two file syncs before publication, epoch
+admission, trim-floor publication, equal-floor cleanup retry, recovered-frame
+sync and recovered-directory sync. Each must violate its named invariant
+and yield a complete explicit action trace. These mutations apply to the
+model. Source hashes, configurations, logs, counterexamples
 and completion evidence live under `.cache/verification/wal-model/`.
 
 The correspondence is reviewed at operation boundaries in

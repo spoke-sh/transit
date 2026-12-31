@@ -1975,7 +1975,7 @@
       "scenarios": [
         "Exhaustive TLC safety exploration with independent visible and durable file contents, directory names and metadata",
         "Process death retaining visible state; power loss retaining only modeled durable state; I/O failure requires reopening",
-        "Six independent removed guards must produce named invariant counterexamples",
+        "Seven independent removed guards including the final file sync join must produce named invariant counterexamples",
         "Disk sync failures reject recovery before adopting complete uncertain frames or allowing a repeated observed trim floor"
       ],
       "limits": "Finite model under atomic metadata replacement and truthful successful fsync. Epoch identities and complete/torn frames abstract payloads, codecs, filesystem internals and multi-frame segments. No Zig refinement, arbitrary cardinality, actual power-loss experiment, distributed ownership or retention-policy proof. Counterexamples are not automatically replayed against Zig; independent disk regressions check selected ordering obligations.",

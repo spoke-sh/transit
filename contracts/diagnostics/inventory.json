@@ -47316,6 +47316,7 @@
         "read()": "<inferred>",
         "recover()": "<inferred>",
         "save()": "<inferred>",
+        "saveFrontier()": "<inferred>",
         "segmentAt()": "<inferred>",
         "segmentInfo()": "<inferred>",
         "syncDir()": "<inferred>",
@@ -47327,10 +47328,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 92,
+        "try": 95,
         "catch": 20
       },
       "imports": [
+        "SyncBatch.zig",
         "TransitLog.zig",
         "root",
         "std",
@@ -50066,11 +50068,12 @@
       "error_sets": {},
       "error_returns": {
         "run()": "<inferred>",
-        "sync()": "<inferred>"
+        "sync()": "<inferred>",
+        "syncPair()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 0,
+        "try": 2,
         "catch": 3
       },
       "imports": [

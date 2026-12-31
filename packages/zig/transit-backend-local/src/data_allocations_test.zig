@@ -15,8 +15,11 @@ test "allocation journal cancellation waits for bounded durable publication with
         var entered: std.Io.Event = .unset;
         var hold: std.Io.Event = .unset;
         var protected: bool = false;
+        threadlocal var owner_task: bool = false;
         fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
-            if (armed.swap(false, .acq_rel)) {
+            // Cancellation targets the append owner. A worker syncing its
+            // private frontier cannot receive that owner's cancellation.
+            if (owner_task and armed.swap(false, .acq_rel)) {
                 // Let the real cancel request reach this deterministic gate,
                 // then restore the caller's protection before the actual sync.
                 const previous = real.swapCancelProtection(context, .unblocked);
@@ -39,6 +42,8 @@ test "allocation journal cancellation waits for bounded durable publication with
     inline for (.{ Allocations, @import("NativeAllocations.zig") }) |Queue| {
         const Attempt = struct {
             fn run(queue: *Queue, values: []const Queue.Allocation, batch: bool) !void {
+                Gate.owner_task = true;
+                defer Gate.owner_task = false;
                 if (batch) try queue.recordBatchTracked(values, false) else _ = try queue.recordTracked(values[0], false);
             }
         };

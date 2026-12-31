@@ -1,4 +1,4 @@
-"""Exhaust the finite local WAL model and detect six independent ordering mutants."""
+"""Exhaust the finite local WAL model and detect independent ordering mutants."""
 import argparse
 import hashlib
 import json
@@ -14,6 +14,7 @@ from runner.paths import ROOT
 MODELS = Path(__file__).resolve().parent
 MUTANTS = {
     "CheckSync": "PublishedHistory",
+    "JoinFiles": "PublishedHistory",
     "CheckFence": "AppendFenced",
     "CheckTrimOrder": "DeletionAuthorized",
     "ResumeTrim": "TrimComplete",
@@ -92,7 +93,7 @@ def main():
                     "violation": violation[1] if violation else None,
                     "seconds": round(time.monotonic() - started, 3)})
         evidence["status"] = "passed"
-        print(f"WAL TLC: {evidence['distinct_states']} states exhausted; six ordering mutants detected. No code refinement or power-loss experiment claimed.")
+        print(f"WAL TLC: {evidence['distinct_states']} states exhausted; {len(MUTANTS)} ordering mutants detected. No code refinement or power-loss experiment claimed.")
     finally:
         (destination / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n")
 

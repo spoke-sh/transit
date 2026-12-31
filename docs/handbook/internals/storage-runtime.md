@@ -117,9 +117,13 @@ throughput. It answers a memory-growth question, not every scaling question.
 
 Why does the local owner sync each accepted record instead of collecting a queue
 of independent appends? Its caller serializes validation, immutable preparation,
-log publication and receipt observation. `DiskWal.append` syncs the written frame
-and any new segment directory entry, then publishes a synced frontier before
-returning. A post-write failure poisons the owner until recovery establishes the
+log publication and receipt observation. `DiskWal.append` syncs the final
+segment on the owning task and can sync the private replacement frontier
+concurrently. The replacement stays private until both file syncs and any
+required new segment directory sync succeed. The owner then replaces the
+frontier and syncs its directory before returning. Earlier segments in the
+same append must be durable before writing the next one. A post-write
+failure poisons the owner until recovery establishes the
 original outcome. Multi-row Table operations share that one accepted record;
 separate operations do not share a deferred acknowledgement.
 
