@@ -8,12 +8,13 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Separate admission, preparation and commit time for provisioning commands](#time-the-provisioning-command-path).
+**Next delivery:** [Test one catalog mutation batch per authorization begin](#prepare-one-authorization-begin).
 All three callers [recovered the original Table decisions](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
 without a second Table decision. G.1b remains open because the installed
 console missed 46 of 70 limits on the [SDK pin](#acceptance-on-the-sdk-pin).
-In [three debug starts](../history/qualification/verification.md#fresh-provisioning-on-the-sdk-pin--2026-12-30),
-53 command submissions took about five seconds per installation.
+The [command timings](../history/qualification/verification.md#native-provisioning-command-timing--2026-12-31)
+place over 82% of node time in preparation across three fresh debug
+starts. The diagnostic build leaves the SDK pin and budgets unchanged.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -25,8 +26,8 @@ including the synchronous-durability latency targets and deployment proofs.
 
 **Planning review target:** 2027-01-04 (proposed).
 
-At the next review use the [matched command timings](#provisioning-command-acceptance)
-to select one change to test or identify the unresolved interval.
+At the next review compare intermediate page counts and preparation
+time for authorization begins. Keep all [command timing controls](#provisioning-command-acceptance).
 A forecast for the [seven remaining reviews](#delivered-units-and-remaining-effort)
 depends on the console results, a matching build for any fix and M7's
 Document handoff.
@@ -1948,66 +1949,52 @@ submission span includes the wait for the node to respond.
 
 ##### Time the provisioning command path
 
-**G.1b question.** How much of the five seconds goes to waiting for
-admission, preparing catalog changes and conditionally appending the
-native record? The [supervisor](../../apps/transit-cli/server/Server.zig)
-starts an owned node and submits over loopback HTTP, even with one
-executable. In [`NativeServer`](../../apps/transit-node/NativeServer.zig),
-`Context.handle` acquires a lane before starting the request span.
-The existing work timer covers several steps. Neither observation alone
-can answer the question.
+**G.1b evidence.** The [matched comparison](../history/qualification/verification.md#native-provisioning-command-timing--2026-12-31)
+used one clean implementation commit after [#529](https://github.com/spoke-sh/transit/pull/529).
+For the 53 provisioning submissions in each fresh diagnostic debug
+launch, the node spent 4.11–5.02 seconds in preparation and 0.84–1.02
+seconds in commit. Total time in lane admission and submission lock
+acquisition stayed below 0.4 ms per launch.
 
-Implement in commit order on the [merge of #529](https://github.com/spoke-sh/transit/tree/dfcafdd16b1ed53b6237377ae791c5181aa86096).
-Limit this slice to the default local installation and commands issued
-inside `provisioning`. Keep the SQL setup, Board provisioning and
-maintenance observations separate. Leave batching, journal order,
-durability, deadlines, grants, budgets and the SDK pin unchanged.
+- [x] **Account for attempts.** The [offline review](../../tests/performance/console/startup_review.py)
+  joins the launch, supervisor attempt, phase, work span, HTTP request
+  and ordered engine attempts. [Controls](../../tests/performance/console/console_latency_test.py)
+  cover nested work, retries, missing evidence, refusal and loss.
+- [x] **Connect the supervisor and handler.** Only the
+  [installed fault fixture](../../tests/interfaces/installation/CommandTiming.zig)
+  collects command timings. It links a scoped client parent to a
+  bounded node record before lane admission. Signed bytes, public
+  trace policy and readiness checks remain unchanged.
+- [x] **Observe each submission.** The [engine](../../packages/zig/transit-core/src/growing.zig)
+  exposes infallible stage boundaries on the ordinary authority path.
+  The caller owns the clock. The [lost-reply proof](../../tests/interfaces/installation/server_faults.py)
+  reconciles every byte-identical retry with a lookup and no second
+  append. Eight-conflict and overflow controls use a synthetic engine.
+- [x] **Repeat and replay.** Both [ReleaseSafe builds](../../tests/performance/README.md#time-native-provisioning-commands)
+  completed six fresh installations and twelve retained restarts each.
+  Two offline passes per build agreed with an independent reconstruction.
+  The three timed debug runs matched 159 commands to 159 receipts.
+  The ordinary latency gate remains separate.
 
-- [ ] **1. Define the accounting and tests.** Extend the
-  [offline review](../../tests/performance/console/startup_review.py)
-  and [controls](../../tests/performance/console/console_latency_test.py)
-  with a private diagnostic record. Join launch, supervisor attempt,
-  phase, submission span, HTTP attempt and ordered node attempts.
-  Preserve the existing 2,048 startup records and 16-level nesting
-  limits. Give the additional records explicit count and byte bounds.
-  Report calls, outcomes, elapsed nanoseconds and unexplained time for
-  `native_submit`, `authorization_begin`, `authorization_advance` and
-  `authorization_publish`. Include `authorization_abandon` if it occurs.
-  Reconcile with the actual submission spans in each capture. Explain
-  any change from the earlier 53 calls before comparing costs.
-- [ ] **2. Connect the supervisor to the HTTP handler.** In a diagnostic
-  build only, scope the [client's parent context](../../packages/zig/transit-client/src/root.zig)
-  to the [startup work span](../../apps/transit-cli/server/Startup.zig)
-  for the submission inside [`Installation.flush`](../../apps/transit-cli/server/Installation.zig).
-  Restore it on every exit. Use the existing `traceparent`
-  on the isolated fixture's [trusted internal boundary](../../apps/transit-node/docs/operations.md#service-diagnostics).
-  Keep `accept_trace_parent` off by default. Scope trace and span IDs
-  to the run and node instance. They convey no authority or proof of
-  acceptance. Keep signed bytes and the public protocol unchanged.
-  Measure lane acquisition, decode and validation, `submitCommand`
-  and response handling separately. Preserve errors before admission
-  and client timeouts without inventing a corresponding node result.
-- [ ] **3. Split each engine attempt.** Follow
-  [`submitVerified`](../../packages/zig/transit-core/src/growing.zig)
-  through the [local submission lock](../../packages/zig/transit-backend-local/src/Store.zig),
-  refresh, authentication and duplicate lookup, `prepareCurrent`
-  (including page staging and flush), and `commit` (including
-  `appendControlled`). Use a diagnostic observer owned by the request
-  lane. Keep clocks and emission outside deterministic transitions.
-  Record each conflict and reprepare within the existing eight-attempt
-  limit. A recovered receipt skips preparation and append. Keep a lost
-  acknowledgement uncertain until the original request is resolved.
-  Separate provider attempts from their enclosing operations.
-- [ ] **4. Measure and decide.** Collect the diagnostic records after
-  [shutdown and log flush](../../tests/performance/console/startup.py)
-  before fixture cleanup. Bind their digests to the corresponding
-  launch and executable. Run the [matched comparison](#provisioning-command-acceptance).
-  In [qualification history](../history/qualification/verification.md)
-  report each run's exclusive totals, costs per call and residuals.
-  Select one change at the largest repeatable cost, predict which
-  measurement should fall and state what would disprove it. If costs
-  move between stages or the residual dominates, name the narrowest
-  remaining probe. Elapsed append time alone cannot establish sync counts.
+##### Prepare one authorization begin
+
+- [ ] **Test a single candidate.** The 16 authorization begins took
+  1.32–1.97 seconds in preparation per installation. Today
+  [begin](../../packages/zig/transit-core/src/growing_authorization.zig)
+  writes the change and optional registration before
+  [`prepareCurrent`](../../packages/zig/transit-core/src/growing.zig)
+  writes the principal sequence and receipt. Test the existing
+  [bounded catalog candidate](../../packages/zig/transit-core/src/catalog.zig)
+  for these writes within one begin. Leave separate signed commands,
+  policy state, authorization publication and journal ordering intact.
+- [ ] **Test the prediction.** Measure staged pages, immutable batches
+  and [page flush](../../packages/zig/transit-backend-local/src/PageStore.zig)
+  separately. Expect fewer intermediate pages and lower preparation
+  time per begin. Reject a cost shift into commit or a result that
+  fails to improve fresh readiness. Check ordinary and registration
+  paths, conflicts, lost replies, revocation and replay. Compare the
+  exact recovered roots and stored identities. Any incompatible
+  change requires the coordinated current-v1 cutover.
 
 Any later fix must preserve the signed pending request before dispatch,
 the original [lost-reply recovery](../../tests/interfaces/installation/server_faults.py),
@@ -2877,7 +2864,7 @@ separate, including four-caller reset coverage and matched latency targets.
 
 ##### Provisioning command acceptance
 
-- [ ] **Accounting and isolation.** Use independent fixtures with known
+- [x] **Accounting and isolation.** Use independent fixtures with known
   durations, repeated labels, interleaved unrelated requests and a
   supervisor retry. Reconcile each node attempt with its stages plus
   remainder. Subtract only immediate children. Keep client and server
@@ -2888,14 +2875,14 @@ separate, including four-caller reset coverage and matched latency targets.
   Test the record, byte and nesting limits and a full sink. Overflow
   invalidates the measurement without blocking a command. Export only
   bounded aggregates. Keep raw identifiers, requests and keys private.
-- [ ] **Recovery and refusal.** Exercise the [lost provisioning reply](../../tests/interfaces/installation/server_faults.py).
+- [x] **Recovery and refusal.** Exercise the [lost provisioning reply](../../tests/interfaces/installation/server_faults.py).
   Independently verify byte-identical replay, one accepted record and
   the original receipt. Require separate attempts and no second append
   on a duplicate. Force a conditional conflict and recheck current
   authorization on retry. Verify rejection before acceptance, exhausted
   retries and an interrupted observation without manufacturing success.
   Compare outcomes with diagnostics disabled.
-- [ ] **Installed comparison.** Freeze ordinary and diagnostic ReleaseSafe
+- [x] **Installed comparison.** Freeze ordinary and diagnostic ReleaseSafe
   binaries from one clean implementation commit. Run the
   [three alternating pairs](../../tests/performance/README.md#compare-fresh-provisioning-with-retained-starts)
   separately for each binary with CPUs 0–3, exclusive disk admission
