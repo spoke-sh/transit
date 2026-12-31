@@ -8,12 +8,13 @@
 
 Run declarative Streams, Queues and transactional Station behaviors over database primitives independent of actor turns.
 
-**Next delivery:** [Locate the cost of provisioning commands inside the node](#console-failures-on-the-sdk-pin).
+**Next delivery:** [Test one catalog mutation batch per authorization begin](#prepare-one-authorization-begin).
 All three callers [recovered the original Table decisions](../history/qualification/verification.md#signed-table-recovery-on-the-sdk-pin--2026-12-29)
 without a second Table decision. G.1b remains open because the installed
 console missed 46 of 70 limits on the [SDK pin](#acceptance-on-the-sdk-pin).
-In [three debug starts](../history/qualification/verification.md#fresh-provisioning-on-the-sdk-pin--2026-12-30),
-53 command submissions took about five seconds per installation.
+The [command timings](../history/qualification/verification.md#native-provisioning-command-timing--2026-12-31)
+place over 82% of node time in preparation across three fresh debug
+starts. The diagnostic build leaves the SDK pin and budgets unchanged.
 
 The [installed E6 checkpoint](#e6-server-activation-and-unit-f-removal-handoff)
 leaves three outcomes open. [G](#g-finish-single-wal-table-commit-composition-truncate-and-latency)
@@ -25,8 +26,8 @@ including the synchronous-durability latency targets and deployment proofs.
 
 **Planning review target:** 2027-01-04 (proposed).
 
-At the next review identify which part of command submission to change
-or which boundary still lacks timing evidence.
+At the next review compare intermediate page counts and preparation
+time for authorization begins. Keep all [command timing controls](#provisioning-command-acceptance).
 A forecast for the [seven remaining reviews](#delivered-units-and-remaining-effort)
 depends on the console results, a matching build for any fix and M7's
 Document handoff.
@@ -1945,18 +1946,55 @@ submission span includes the wait for the node to respond.
   checkpoints together took 1,483–1,524 ms. The first of two consecutive
   checkpoints after each authorization publication accounted for only
   168–175 ms in total per launch. Defer changes to that recovery boundary.
-- [ ] **Separate command preparation from commit.** On a diagnostic build
-  from current `main`, follow one [pending installation request](../../apps/transit-cli/server/Installation.zig)
-  through [node admission](../../apps/transit-node/NativeServer.zig)
-  and [preparation and append](../../packages/zig/transit-core/src/growing.zig).
-  Use bounded timing records with a run-local correlation ID. Account
-  for every submission, including duplicate receipts, conflict retries
-  and failed attempts. Keep the unmeasured remainder visible. Exclude
-  request contents, keys and durable identities. Compare against the
-  uninstrumented build on the same source, preserving the
-  [startup checks](#fresh-provisioning-acceptance). Identify one change
-  to test at the largest repeatable cost. Revisit checkpoint consolidation
-  only with the [recovery controls](../history/qualification/verification.md#fresh-provisioning-on-the-sdk-pin--2026-12-30).
+
+##### Time the provisioning command path
+
+**G.1b evidence.** The [matched comparison](../history/qualification/verification.md#native-provisioning-command-timing--2026-12-31)
+used one clean implementation commit after [#529](https://github.com/spoke-sh/transit/pull/529).
+For the 53 provisioning submissions in each fresh diagnostic debug
+launch, the node spent 4.11–5.02 seconds in preparation and 0.84–1.02
+seconds in commit. Total time in lane admission and submission lock
+acquisition stayed below 0.4 ms per launch.
+
+- [x] **Account for attempts.** The [offline review](../../tests/performance/console/startup_review.py)
+  joins the launch, supervisor attempt, phase, work span, HTTP request
+  and ordered engine attempts. [Controls](../../tests/performance/console/console_latency_test.py)
+  cover nested work, retries, missing evidence, refusal and loss.
+- [x] **Connect the supervisor and handler.** Only the
+  [installed fault fixture](../../tests/interfaces/installation/CommandTiming.zig)
+  collects command timings. It links a scoped client parent to a
+  bounded node record before lane admission. Signed bytes, public
+  trace policy and readiness checks remain unchanged.
+- [x] **Observe each submission.** The [engine](../../packages/zig/transit-core/src/growing.zig)
+  exposes infallible stage boundaries on the ordinary authority path.
+  The caller owns the clock. The [lost-reply proof](../../tests/interfaces/installation/server_faults.py)
+  reconciles every byte-identical retry with a lookup and no second
+  append. Eight-conflict and overflow controls use a synthetic engine.
+- [x] **Repeat and replay.** Both [ReleaseSafe builds](../../tests/performance/README.md#time-native-provisioning-commands)
+  completed six fresh installations and twelve retained restarts each.
+  Two offline passes per build agreed with an independent reconstruction.
+  The three timed debug runs matched 159 commands to 159 receipts.
+  The ordinary latency gate remains separate.
+
+##### Prepare one authorization begin
+
+- [ ] **Test a single candidate.** The 16 authorization begins took
+  1.32–1.97 seconds in preparation per installation. Today
+  [begin](../../packages/zig/transit-core/src/growing_authorization.zig)
+  writes the change and optional registration before
+  [`prepareCurrent`](../../packages/zig/transit-core/src/growing.zig)
+  writes the principal sequence and receipt. Test the existing
+  [bounded catalog candidate](../../packages/zig/transit-core/src/catalog.zig)
+  for these writes within one begin. Leave separate signed commands,
+  policy state, authorization publication and journal ordering intact.
+- [ ] **Test the prediction.** Measure staged pages, immutable batches
+  and [page flush](../../packages/zig/transit-backend-local/src/PageStore.zig)
+  separately. Expect fewer intermediate pages and lower preparation
+  time per begin. Reject a cost shift into commit or a result that
+  fails to improve fresh readiness. Check ordinary and registration
+  paths, conflicts, lost replies, revocation and replay. Compare the
+  exact recovered roots and stored identities. Any incompatible
+  change requires the coordinated current-v1 cutover.
 
 Any later fix must preserve the signed pending request before dispatch,
 the original [lost-reply recovery](../../tests/interfaces/installation/server_faults.py),
@@ -2823,12 +2861,42 @@ separate, including four-caller reset coverage and matched latency targets.
   provisioning receipts and authorization steps. Independent calculations
   matched the operation counts and times. Replaying both collections
   reproduced both reports byte for byte.
-- [ ] **Command timing.** Require complete attribution on the diagnostic
-  build, reconcile parent and child durations and reject missing,
-  duplicate or dropped observations. Keep readiness, first verified result
-  and instrumentation overhead separate. Preserve synchronous durability,
-  the [original 70 comparisons](#acceptance-on-the-sdk-pin) and the
-  [implementation gates](#validation-required-for-review-and-implementation).
+
+##### Provisioning command acceptance
+
+- [x] **Accounting and isolation.** Use independent fixtures with known
+  durations, repeated labels, interleaved unrelated requests and a
+  supervisor retry. Reconcile each node attempt with its stages plus
+  remainder. Subtract only immediate children. Keep client and server
+  durations separate when their lifetimes overlap, especially after
+  timeout. Never subtract timestamps from different processes.
+  Reject ambiguous or missing links, duplicate records, malformed
+  context, negative remainders, missing terminal outcomes and loss.
+  Test the record, byte and nesting limits and a full sink. Overflow
+  invalidates the measurement without blocking a command. Export only
+  bounded aggregates. Keep raw identifiers, requests and keys private.
+- [x] **Recovery and refusal.** Exercise the [lost provisioning reply](../../tests/interfaces/installation/server_faults.py).
+  Independently verify byte-identical replay, one accepted record and
+  the original receipt. Require separate attempts and no second append
+  on a duplicate. Force a conditional conflict and recheck current
+  authorization on retry. Verify rejection before acceptance, exhausted
+  retries and an interrupted observation without manufacturing success.
+  Compare outcomes with diagnostics disabled.
+- [x] **Installed comparison.** Freeze ordinary and diagnostic ReleaseSafe
+  binaries from one clean implementation commit. Run the
+  [three alternating pairs](../../tests/performance/README.md#compare-fresh-provisioning-with-retained-starts)
+  separately for each binary with CPUs 0–3, exclusive disk admission
+  and no competing builds or proofs. Preserve both executable digests,
+  driver and helper hashes, logging modes, host conditions, exits and
+  transcript digests. Keep all failures. Require six fresh starts and
+  twelve verified restarts per build. Compare like logging levels for
+  overhead. The [startup checks](#fresh-provisioning-acceptance) and
+  independent offline replay must agree. Retained starts can have zero
+  provisioning commands.
+- [ ] **Validation.** Run the [implementation gates](#validation-required-for-review-and-implementation)
+  on committed HEAD. Keep the [70 original comparisons](#acceptance-on-the-sdk-pin)
+  on the ordinary build. Diagnostic results cannot close G.1b, settle
+  the 44 statement misses or establish a speedup.
 
 ##### Settings completion acceptance
 
@@ -3027,6 +3095,7 @@ Implementation PRs add the owning checks below inside `nix develop` (using
 | Token routing model and replay (`G.1a`) | `just test::write-lifecycle-model`, `python3 -B tests/runner/launch.py tests/verification/check.py`, `python3 -B tests/runner/test_task_coverage.py`, `just test catalog`, `storage` and `direct-workload-token`. Preserve configuration hashes, state and edge counts, complete failing traces and replay results. Run the affected `formal`, `core` and `storage-query` lanes |
 | Table decision and recovery (`G.1b`) | Repeat G.1a against the combined implementation. Run `just test wal-model`, `resident-owner-cache-model`, `object-publication-model`, `local-catalog`, `local-data-collection`, `direct-table-service`, `direct-mixed-transaction` and `node-concurrency`. Extend [SQL-WRITE-02](../../tests/verification/invariants.json) with the [installed schedules](#g1b-acceptance) and retain proof that each fault fired |
 | Offline startup attribution (`G.1b`) | Run `python3 -B tests/runner/launch.py tests/performance/console/console_latency_test.py`, the [paired installed workload and replay](../../tests/performance/README.md#compare-fresh-provisioning-with-retained-starts) and `just ci clean --lane core` on committed HEAD |
+| Provisioning commands (`G.1b`) | Include the offline controls and [installed comparison](#provisioning-command-acceptance). Run `just test NAME` for `telemetry`, `node-concurrency`, `growing-service`, `server-logging`, `server-single-executable`, `server-faults` and `server-sql-types`. Run `nix develop .#ci-experience --command just test console-latency-gate` on the ordinary build and the `core`, `storage-query` and `installation-ui` clean lanes |
 | Table commands and SQL (`G.1b`–`G.3`) | Include the Table decision and recovery checks above. Run `just test sql-sessions`, `sql-history`, `sql-transactions`, `transaction-decision-model`, `transaction-workspace-model`, `server-sql-types`, [SQL interface validation loop](../../tasks/README.md#sql-interface-validation) (`sql-wire-contracts`, `sql-wire-types`), `nix develop .#ci-experience --command just test console-latency-gate` and matched `console-latency` runs |
 | Board read-only inspection (`F`) | `just transit-board::check` and affected browser inspection proofs |
 | Pre-push & final closure (`A`–`H`) | Run affected `just ci clean --lane NAME` gates against committed `HEAD` per PR. [H](#h-qualify-one-final-revision-and-close-milestone-6) requires the complete matrix across both repositories and external deployments |

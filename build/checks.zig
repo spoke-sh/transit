@@ -1451,7 +1451,16 @@ pub fn register(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     // The lifecycle proof also withholds accepted direct execution to exercise
     // native-session reply loss; co-hosted calls bypass its HTTP proxy.
     for ([_]*std.Build.Step.Compile{ fault_server, fault_server, fault_server, fault_server, fault_server }) |artifact| server_test.addArtifactArg(artifact);
-    if (b.option(bool, "server-faults", "Qualify interrupted bootstrap, gateway pressure and provider rollback") orelse false) server_test.addArg("--faults");
+    if (b.option(bool, "server-faults", "Qualify interrupted bootstrap, gateway pressure and provider rollback") orelse false) {
+        const timing_test = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/interfaces/installation/CommandTiming.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }) });
+        server_test.step.dependOn(&b.addRunArtifact(timing_test).step);
+        server_test.addArg("--faults");
+    }
     const direct_fault_test = b.addSystemCommand(&.{ "python3", "-B" });
     direct_fault_test.addFileArg(b.path("tests/runner/launch.py"));
     direct_fault_test.addFileArg(b.path("tests/interfaces/installation/server_direct_faults.py"));

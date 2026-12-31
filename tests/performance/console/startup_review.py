@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from performance.console import command_timing
 from performance.console.gate import require
 from runner.paths import ROOT
 
@@ -61,7 +62,7 @@ def account(row, exclusive, totals):
     total['exclusive_ns'] += exclusive
 
 
-def attribute(sample, debug):
+def attribute(sample, debug, *, commands=False):
     """Rebuild the forest from inclusive times. Retain phase instances, even for equal labels."""
     attempts, phases, work = sample['attempts'], sample['phases'], sample['work']
     require(all(isinstance(rows, list) for rows in (attempts, phases, work)) and
@@ -123,10 +124,13 @@ def attribute(sample, debug):
     if debug and sample['index'] == 0:
         require(any(p['work'] for a in result for p in a['phases'] if p['operation'] == 'provisioning'),
                 'No fresh provisioning work')
+    require(('commands' in sample) == (commands and debug), 'Wrong command timing profile')
+    if commands and debug:
+        command_timing.attribute(sample, result)
     return result
 
 
-def inputs(revision, cli_sha256):
+def inputs(revision, cli_sha256, *, commands=False):
     """Use the measured commit, independent of the checkout running the review."""
     require(re.fullmatch('[0-9a-f]{40}', revision) and re.fullmatch('[0-9a-f]{64}', cli_sha256),
             'Expected full commit and executable SHA-256')
@@ -135,10 +139,13 @@ def inputs(revision, cli_sha256):
         data = subprocess.check_output(['git', 'show', f'{revision}:tests/{path}'], cwd=ROOT)
         return hashlib.sha256(data).hexdigest()
 
-    return dict(source_revision=revision, binary_revision=revision,
+    expected = dict(source_revision=revision, binary_revision=revision,
                 source_diff_sha256=hashlib.sha256(b'').hexdigest(), executables={'cli': cli_sha256},
                 driver_sha256=source_digest('performance/console/console_latency.py'),
                 driver_helpers={name: source_digest(name) for name in HELPERS})
+    if commands:
+        expected['command_helper'] = source_digest('performance/console/command_timing.py')
+    return expected
 
 
 def unique_fields(fields):
@@ -147,7 +154,7 @@ def unique_fields(fields):
     return row
 
 
-def read_run(directory, expected, debug):
+def read_run(directory, expected, debug, *, commands=False):
     with (directory / 'result.json').open('rb') as f:
         result = json.loads(f.read(1024), object_pairs_hook=unique_fields)
         require(not f.read(1) and natural(result['exit_code']) and result['exit_code'] == 0,
@@ -168,6 +175,9 @@ def read_run(directory, expected, debug):
                        source_rows=0, age_queries=0, repeat=1, cycles=1, warm_reads=1, statement_run_index=0,
                        execution='server_session', probe_scope=None,
                        overrides=dict(resident_pages=None, worker_interval_ms=None))
+        if not (commands and debug):
+            profile.pop('command_helper', None)
+            require('command_helper' not in header, 'Unexpected diagnostic profile')
         require(all(k in header and type(header[k]) is type(v) and header[k] == v for k, v in profile.items()),
                 'Startup inputs or profile differ')
         for index in range(3):
@@ -181,16 +191,16 @@ def read_run(directory, expected, debug):
             require(all(natural(v) and v for v in times.values()) and
                     times['first_verified_result_ns'] >= times['ready_ns'] + times['verification_ns'],
                     'Inconsistent launch timings')
-            launches.append(dict(index=index, profile=row['profile'], **times, attempts=attribute(row, debug)))
+            launches.append(dict(index=index, profile=row['profile'], **times, attempts=attribute(row, debug, commands=commands)))
         require(not f.read(1) and sha.hexdigest() == result['sha256'], 'Unexpected or altered transcript')
     return dict(sha256=sha.hexdigest(), debug=debug, launches=launches)
 
 
-def review(root, expected):
+def review(root, expected, *, commands=False):
     runs = []
     for i, mode in enumerate(ORDER, 1):
         try:
-            runs.append(read_run(root / f'{i}-{mode}', expected, mode == 'debug'))
+            runs.append(read_run(root / f'{i}-{mode}', expected, mode == 'debug', commands=commands))
         except (KeyError, TypeError, AttributeError, RecursionError, OSError):
             raise ValueError(f'{i}-{mode}: missing or malformed capture') from None
         except ValueError as error:
@@ -204,9 +214,11 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('--revision', required=True)
     parser.add_argument('--cli-sha256', required=True)
+    parser.add_argument('--commands', action='store_true', help='require diagnostic command stages in debug runs')
     args = parser.parse_args()
     try:
-        report = review(args.directory, inputs(args.revision, args.cli_sha256))
+        report = review(args.directory, inputs(args.revision, args.cli_sha256, commands=args.commands),
+                        commands=args.commands)
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(report, sort_keys=True))

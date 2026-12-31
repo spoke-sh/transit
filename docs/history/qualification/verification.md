@@ -9,6 +9,135 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Native provisioning command timing — 2026-12-31
+
+**Preparation consumed 82.3% to 82.6% of node time.** Across three fresh debug
+launches the node spent 4.11–5.02 seconds preparing 53 mutations and
+0.84–1.02 seconds committing them. Waiting for admission and taking
+the submission lock together took less than 0.4 ms per installation.
+The [native submission path](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/packages/zig/transit-core/src/growing.zig#L514-L550)
+still validates the original request and conditionally appends each
+accepted change. The measurements give no reason to expand concurrency
+at admission.
+
+**Installed comparison.** The [ordinary and diagnostic builds](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/tests/performance/README.md#time-native-provisioning-commands)
+came from clean commit [`e3bb421c0`](https://github.com/spoke-sh/transit/tree/e3bb421c0b6580b7c812f3a68f6803678cc69d78).
+Both reported that revision. Each ran six fresh installs and twelve
+retained restarts on Linux x86-64, local ext4 on NVMe, CPUs 0–3,
+Zig `0.17.0-dev.2267+48abf1a34`, ReleaseSafe and the pinned
+`ci-experience` shell. The default profile kept synchronous durability
+and Board enabled. OS caches were left warm between processes.
+The ordinary collection ran first. Exclusive disk admission covered
+each collection, with the other installed proof waiting for the lock.
+All 38 ordinary and 37 diagnostic host samples showed one disk owner
+and no competing compiler. All twelve drivers exited zero. Every restart
+verified its retained identity and row. Each debug restart had zero
+provisioning work spans.
+
+The table gives mean milliseconds for each logging level. The last three
+columns cover fresh launches. Readiness and the first verified
+result were measured outside the server.
+
+| Build / logging | Restart ready | Restart verified | Fresh ready | Fresh verified | Fresh provisioning |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary / info | 1,556.04 | 1,860.14 | 13,388.06 | 13,739.40 | 7,207.91 |
+| Ordinary / debug | 1,505.32 | 1,823.67 | 11,922.29 | 12,322.42 | 6,722.33 |
+| Diagnostic / info | 1,514.82 | 1,820.15 | 12,387.71 | 12,691.85 | 6,760.91 |
+| Diagnostic / debug | 1,463.95 | 1,777.99 | 12,291.29 | 12,595.66 | 7,192.25 |
+
+At debug level the diagnostic build averaged 369 ms longer to fresh
+readiness. At info level it averaged 1,000 ms shorter. Three starts per
+level and the fixed order of builds do not isolate instrumentation cost
+or establish a speedup.
+
+**Command accounting.** All six fresh debug launches matched the
+[earlier inventory](#fresh-provisioning-on-the-sdk-pin--2026-12-30)
+of 53 submissions, 102 queries and 141 journal checkpoints. In the
+three diagnostic debug launches each submission matched one client
+request, one node handler, one engine attempt and one receipt. No
+abandon, conflict, duplicate, timeout or lost record occurred in the
+comparison. The supervisor and node clocks overlap. Read each group
+separately. Entries are total milliseconds / mean milliseconds per
+call, rounded only for display.
+
+| Observation | Calls | 2-debug | 3-debug | 6-debug |
+| --- | ---: | ---: | ---: | ---: |
+| `native_submit` | 20 | 2,216.31 / 110.82 | 2,289.05 / 114.45 | 2,233.98 / 111.70 |
+| `authorization_begin` | 16 | 1,582.52 / 98.91 | 1,643.22 / 102.70 | 2,359.00 / 147.44 |
+| `authorization_advance` | 1 | 70.13 / 70.13 | 71.90 / 71.90 | 68.27 / 68.27 |
+| `authorization_publish` | 16 | 1,132.39 / 70.77 | 1,135.37 / 70.96 | 1,442.91 / 90.18 |
+| All submissions | 53 | 5,001.35 / 94.37 | 5,139.55 / 96.97 | 6,104.16 / 115.17 |
+| Client request | 53 | 5,000.61 / 94.35 | 5,138.66 / 96.96 | 6,103.15 / 115.15 |
+| Other submission time | 53 | 0.73907 / 0.01394 | 0.88959 / 0.01678 | 1.01500 / 0.01915 |
+| Node handler | 53 | 4,989.51 / 94.14 | 5,125.83 / 96.71 | 6,092.04 / 114.94 |
+| Lane admission | 53 | 0.26993 / 0.00509 | 0.32486 / 0.00613 | 0.27305 / 0.00515 |
+| Decode and validation | 53 | 12.86 / 0.24 | 16.72 / 0.32 | 14.01 / 0.26 |
+| Submission lock | 53 | 0.07003 / 0.00132 | 0.06530 / 0.00123 | 0.06714 / 0.00127 |
+| Refresh | 53 | 0.34242 / 0.00646 | 0.47088 / 0.00888 | 0.38631 / 0.00729 |
+| Authentication | 53 | 22.59 / 0.43 | 26.30 / 0.50 | 24.85 / 0.47 |
+| Duplicate lookup | 53 | 0.00879 / 0.00017 | 0.01141 / 0.00022 | 0.01292 / 0.00024 |
+| Preparation | 53 | 4,108.02 / 77.51 | 4,234.21 / 79.89 | 5,021.88 / 94.75 |
+| Commit including append | 53 | 837.65 / 15.80 | 839.13 / 15.83 | 1,020.51 / 19.25 |
+| Reply handling | 53 | 7.69695 / 0.14523 | 8.58824 / 0.16204 | 10.03 / 0.19 |
+| Engine remainder | 53 | 0.00000 / 0.00000 | 0.00000 / 0.00000 | 0.00000 / 0.00000 |
+| Handler remainder | 53 | 0.01128 / 0.00021 | 0.01043 / 0.00020 | 0.01035 / 0.00020 |
+
+All three provisioning phases reconciled to the nanosecond. In run
+order, their total times were 6,669.04, 6,795.35, 8,112.35 ms.
+Time outside their immediate children was 11.46, 10.67, 12.87 ms.
+Preparation includes [catalog mutation and page staging](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/packages/zig/transit-core/src/growing.zig#L433-L502)
+and [flushing pages and blocks](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/packages/zig/transit-backend-local/src/PageStore.zig#L67-L74).
+The last engine stage includes releasing the lock. Elapsed time cannot
+identify individual file syncs, physical writes or provider attempts.
+
+**Recovery control.** An initial installed fault test expected exactly
+one timeout. The proxy held a reply across four client deadlines. The
+first attempt committed and all four retries stopped at duplicate lookup.
+The [corrected proof](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/tests/interfaces/installation/server_faults.py#L340-L399)
+matched every retry to an independently observed byte-identical request
+and receipt on the original node. The original case and the diagnostic
+case both reached SQL readiness. A separate core test verified one
+journal entry after an acknowledgement was lost. Synthetic controls for
+eight conflicts, refusal, incomplete records and a full buffer establish
+diagnostic behavior only.
+
+**Next experiment.** Across the 16 authorization begins, preparation
+took 1,317.49, 1,344.70, 1,965.60 ms.
+Try staging the [change and optional registration](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/packages/zig/transit-core/src/growing_authorization.zig#L349-L369)
+together with the caller sequence and receipt in the existing
+[bounded catalog candidate](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/packages/zig/transit-core/src/catalog.zig#L379-L399)
+for each begin. Keep one signed command, one journal transition and
+one conditional append. Count pages staged, immutable batches and
+time in `PageStore.finish` separately. Predict fewer intermediate pages
+and lower preparation time per begin. Drop the change if staging does
+not fall, cost moves into commit or fresh readiness does not improve.
+Require the same grants, receipt identities, restart behavior and
+recovered state. Check persisted identity and replay compatibility before
+changing any root construction.
+
+**Replay.** The [offline reader](https://github.com/spoke-sh/transit/blob/e3bb421c0b6580b7c812f3a68f6803678cc69d78/tests/performance/console/startup_review.py)
+checked the source, empty diff, executable and helper hashes, logging
+level, startup sequence, exits and transcript digests. Two passes per
+collection produced byte-identical reports. A separate calculation
+reconstructed each phase and all 159 timed command paths from the
+private captures. The driver SHA-256 was
+`e792765d5089aec482e3ab69ce28874bb90f9e0570494e144a53dfbc59f7b9c7` and the
+additional diagnostic helper SHA-256 was
+`a2358b15fd580dfbcb8acb1bd86fc1f1d72678e7af6601676fd41f7258b5b7a8`.
+The reports retain individual helper hashes. Raw logs, trace identifiers
+and installation state stay private.
+
+| Artifact | Ordinary SHA-256 | Diagnostic SHA-256 |
+| --- | ---: | ---: |
+| ReleaseSafe binary | `3e1cd062bca964b5ca1e57651e4c29960f6be6b9374f6557490fcb1476e7d26a` | `edaf666e0ba1c982d9d08c959ff1f538ab0791d5daabdb9e15ce40067f45986b` |
+| 1-info | `bc229d9d2157db5de0d6548274ce90cf075a9838fea7a8a504415d804eb315dd` | `b69033d59aeceeba81adb7c58ee81f4498e40713b92fc32914c2f51085889eaa` |
+| 2-debug | `637742e868ab89538c31499274bd7b1d044a2b74f1f8cb440bd393a8ddc59e81` | `8906e646779ea69a6d57f44a7af3fce9243fff20b828f1221ab0a3631c268e03` |
+| 3-debug | `ee59829dbf63625354b85c571c82ed1f8986f1115768ef507e426e947c086a84` | `835a424dc2aa19508f4ae571178d17b36e52c0f6da14e476717223e24363586f` |
+| 4-info | `2deacb23a661457f64f1e707a2be6b2dbfe9c5dc32ea19027796d04de23a5a64` | `53d3b1c40b9e47e97afa03dfc15164e8c1fdd41735d410926084bc86a7fae6f7` |
+| 5-info | `337c2a8738a9e0b261a8afa8c3795afa02bd120731edc745a0b56566d49fa8d3` | `9b6e5d1c2f95b2aa5db4f74afa4d88e4b3f3c281e591fba6851a8538836e6cdf` |
+| 6-debug | `2154f1a7e15d8c6951d55b87dcec77d9cdc3c13d71ccfa4969443b1f1ceb1dfc` | `c32ebba324ab32fdf443b2f5a1e21de582b681d8298c14d7f0bcfde67dda601f` |
+| Offline report | `5d58636be983310a19bcab0dc31be1e8dde5c7850ac11451a1d0c921d5dc1eb3` | `1be2a6430f6426de9ed162d7d5cd7488968321b21ca7623995613c44b402bca7` |
+
 ## Fresh provisioning on the SDK pin — 2026-12-30
 
 **Command submissions accounted for about three quarters of provisioning.**

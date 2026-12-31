@@ -337,20 +337,30 @@ def worker_rotation(fixture):
     print('Built-in workers: original rotation receipt recovered after manager death; revoked principal was not re-granted.', flush=True)
 
 
-def unavailable_bootstrap(cli, node, host):
+def unavailable_bootstrap(cli, node, host, *, commands=False):
     """Lost provisioning receipts preserve the live node and exact request."""
     from interfaces.installation.server_application_faults import arm, install_peer, wait_file
     fixture = Fixture(cli, node, host)
+    if commands:
+        from performance.console import command_timing, startup, startup_review
+        fixture.config['logging'] = dict(level='debug', format='json')
+        fixture.no_ui = False
+        fixture.config['board'] = dict(port=fixture.reserve_port())
+        fixture.config['applications'] = dict(port=fixture.reserve_port())
     install_peer(fixture)
     arm(fixture, 'spawn', 'bootstrap-spawn', principal=0)
     success = False
     try:
+        if commands:
+            path = command_timing.prepare(fixture.root)
         fixture.start()
         wait_file(fixture.root / 'dropped-bootstrap-spawn.json', timeout=60)
         original = json.loads((fixture.root / 'dropped-bootstrap-spawn.json').read_text())
         wait_file(fixture.root / 'retried-bootstrap-spawn', timeout=15)
-        retry = json.loads((fixture.root / 'retried-bootstrap-spawn').read_text())
-        assert retry == dict(peer=original['peer'], node=original['node']), (original, retry)
+        retry_path = fixture.root / 'retried-bootstrap-spawn'
+        retry = json.loads(retry_path.read_text())
+        assert retry.pop('count') >= 1
+        assert retry == dict(peer=original['peer'], node=original['node'])
         (fixture.root / 'release-bootstrap-spawn').touch()
         fixture.ready()
         signed = json.loads(bytes.fromhex(original['body']))
@@ -359,7 +369,32 @@ def unavailable_bootstrap(cli, node, host):
         assert json.loads(bytes.fromhex(original['receipt']))['position'] == fixture.record()['provision'][0]
         assert 'server.retry' not in Path(fixture.logs[-1].name).read_text()
         fixture.console('SELECT COUNT(*) FROM items;\n')
-        worker_rotation(fixture)
+        if commands:
+            fixture.stop()
+            sample = startup.timings(fixture.logs[-1].name, path)
+            report, = startup_review.attribute(dict(sample, index=0), True, commands=True)
+            phase, = [p for p in report['phases'] if p['operation'] == 'provisioning']
+            calls = phase['commands']['native_submit']
+            # Several deadlines can expire while the proxy holds the first
+            # reply. It independently counts byte-identical request/receipt pairs.
+            replay = json.loads(retry_path.read_text())
+            retries = replay.pop('count')
+            assert replay == retry and retries >= 1
+            assert calls['client_uncertain'] == calls['engine_duplicate'] == retries
+            assert calls['engine_commit'] == calls['append_calls'] == calls['calls'] - retries
+            detail = sample['commands']
+            requests = {(n['trace'], n['client']): n for n in detail['nodes']}
+            for index, client in enumerate(detail['clients'][:retries + 1]):
+                node = requests[client['trace'], client['client']]
+                attempt, = node['attempts']
+                assert client['outcome'] == ('uncertain' if index < retries else 'receipt')
+                assert node['outcome'] == 'receipt'
+                if index == 0:
+                    assert attempt['result'] == 'commit'
+                else:
+                    assert attempt['result'] == 'duplicate' and attempt['stages'][-2:] == [None, None]
+        else:
+            worker_rotation(fixture)
         success = True
         print('Transit provisioning: a lost accepted provisioning receipt retries byte-for-byte on the same live node and reaches SQL readiness.', flush=True)
     finally:
@@ -461,6 +496,7 @@ def run(cli, node, host):
     empty_installation(cli, node, host)
     configured_hosts(cli, node, host)
     unavailable_bootstrap(cli, node, host)
+    unavailable_bootstrap(cli, node, host, commands=True)
     partial_bootstrap(cli, node, host)
     rollback(cli, node, host)
     print(f"Transit server bootstrap/gateway/rollback faults: passed in {time.monotonic() - started:.2f}s", flush=True)

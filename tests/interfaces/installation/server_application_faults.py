@@ -138,12 +138,14 @@ def node(real, directory, args):
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     mutex = threading.Lock()
+    bootstrap_retries = 0
 
     class Peer(BaseHTTPRequestHandler):
         def log_message(self, *_): pass
         def do_GET(self): self.forward()
         def do_POST(self): self.forward()
         def forward(self):
+            nonlocal bootstrap_retries
             body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
             if self.path == '/v1/command' and body and (directory / 'block-delivery').exists():
                 request = json.loads(body)['request']
@@ -198,7 +200,7 @@ def node(real, directory, args):
                 # These hints classify scheduling; native authorization still
                 # validates every request at the real authority.
                 headers = {'Content-Type': 'application/json'}
-                for name in ('x-transit-control', 'x-transit-wait'):
+                for name in ('x-transit-control', 'x-transit-wait', 'traceparent'):
                     if (value := self.headers.get(name)) is not None:
                         headers[name] = value
                 upstream.request(self.command, self.path, body, headers)
@@ -228,7 +230,11 @@ def node(real, directory, args):
                                     self.end_headers()
                                     self.wfile.write(data)
                                     return
-                                publish_evidence(directory / ('retried-' + saved.stem[8:]), dict(peer=os.getpid(), node=process.pid))
+                                replay = dict(peer=os.getpid(), node=process.pid)
+                                if saved.stem == 'dropped-bootstrap-spawn':
+                                    bootstrap_retries += 1
+                                    replay['count'] = bootstrap_retries
+                                publish_evidence(directory / ('retried-' + saved.stem[8:]), replay)
                         if envelope['request']['principal'] >= 2**52 and ('turn' in envelope['request']['command'] or 'turn_with_versions' in envelope['request']['command']):
                             frozen_worker = directory / 'accepted-worker.json'
                             if not frozen_worker.exists():

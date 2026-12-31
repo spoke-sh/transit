@@ -311,21 +311,65 @@ test "growing maintenance authenticates current realm control without publishing
     try t.expectError(error.Forbidden, f.engine.authorizeMaintenance(try f.worker(1, .{ .terminate = pid })));
 }
 
-test "growing submit fences revocation at the publication boundary" {
+const SubmissionStages = struct {
+    const Stage = enum { refresh, authenticate, lookup, prepare, append };
+    stages: [5]Stage = undefined,
+    count: usize = 0,
+
+    pub fn step(self: *SubmissionStages, stage: Stage) void {
+        self.stages[self.count] = stage;
+        self.count += 1;
+    }
+
+    fn expect(self: *SubmissionStages, expected: []const Stage) !void {
+        try t.expectEqualSlices(Stage, expected, self.stages[0..self.count]);
+        self.count = 0;
+    }
+};
+
+test "observed uncertain acceptance recovers the original receipt without preparing or appending again" {
     var f: Fixture = .{};
     defer f.deinit();
     try f.init();
-    _ = try f.root(.{ .grant = .{ .subject = 65536, .public_key = f.worker_key.public_key.toBytes(), .permissions = core.protocol.all_permissions } });
-    const pid = try f.root(.{ .spawn = .{} });
-    const signed = try f.worker(1, .{ .send = .{ .pid = pid, .value = .{} } });
-    const revoke = try f.engine.prepare(try g.sign(.{ .realm = 42, .principal = 0, .sequence = f.root_sequence, .command = .{ .revoke = 65536 } }, f.root_key));
-    f.journal.competing_append = .{ .operation = revoke.record };
-    try t.expectError(error.Conflict, f.engine.submit(signed));
-    try t.expectError(error.Forbidden, f.engine.submit(signed));
-    try t.expectEqual(@as(u64, 0), (try f.engine.process(pid)).admitted);
-    try t.expectEqual(@as(u64, 0), (try f.engine.principal(65536)).sequence);
-    const recovered = try Engine.open(&f.journal, &f.pages, f.genesis);
-    try t.expect(std.meta.eql(f.engine.head, recovered.head));
+    var stages: SubmissionStages = .{};
+    const signed = try g.sign(.{ .realm = 42, .principal = 0, .sequence = f.root_sequence, .command = .{ .spawn = .{} } }, f.root_key);
+    const before = f.journal.entries.items.len;
+    f.journal.fail = .after;
+    try t.expectError(error.LostAcknowledgement, f.engine.submitObserved(signed, null, &stages));
+    try stages.expect(&.{ .refresh, .authenticate, .lookup, .prepare, .append });
+    f.journal.fail = .none;
+    f.engine = try Engine.open(&f.journal, &f.pages, f.genesis);
+    try t.expectEqual(before, try f.engine.submitObserved(signed, null, &stages));
+    try stages.expect(&.{ .refresh, .authenticate, .lookup });
+    try t.expectEqual(before, try f.engine.submit(signed));
+    try t.expectEqual(before + 1, f.journal.entries.items.len);
+}
+
+test "growing submit fences revocation at the publication boundary" {
+    inline for (.{ false, true }) |observed| {
+        var f: Fixture = .{};
+        defer f.deinit();
+        try f.init();
+        _ = try f.root(.{ .grant = .{ .subject = 65536, .public_key = f.worker_key.public_key.toBytes(), .permissions = core.protocol.all_permissions } });
+        const pid = try f.root(.{ .spawn = .{} });
+        const signed = try f.worker(1, .{ .send = .{ .pid = pid, .value = .{} } });
+        const revoke = try f.engine.prepare(try g.sign(.{ .realm = 42, .principal = 0, .sequence = f.root_sequence, .command = .{ .revoke = 65536 } }, f.root_key));
+        f.journal.competing_append = .{ .operation = revoke.record };
+        if (observed) {
+            var stages: SubmissionStages = .{};
+            try t.expectError(error.Conflict, f.engine.submitObserved(signed, null, &stages));
+            try stages.expect(&.{ .refresh, .authenticate, .lookup, .prepare, .append });
+            try t.expectError(error.Forbidden, f.engine.submitObserved(signed, null, &stages));
+            try stages.expect(&.{ .refresh, .authenticate });
+        } else {
+            try t.expectError(error.Conflict, f.engine.submit(signed));
+            try t.expectError(error.Forbidden, f.engine.submit(signed));
+        }
+        try t.expectEqual(@as(u64, 0), (try f.engine.process(pid)).admitted);
+        try t.expectEqual(@as(u64, 0), (try f.engine.principal(65536)).sequence);
+        const recovered = try Engine.open(&f.journal, &f.pages, f.genesis);
+        try t.expect(std.meta.eql(f.engine.head, recovered.head));
+    }
 }
 const Fixture = struct {
     journal: Journal = .{},
