@@ -50,6 +50,8 @@ def admission(mode, *, parent=Path('/var/tmp')):
 def driver_mode(driver, args):
     # Hold one admission across every child, restart and statement run. The
     # gate's children run directly. Reassessing saved records needs no disk.
+    if driver == 'performance/console/installed_sql.py':
+        return 'exclusive'
     if driver == 'performance/console/console_latency.py' and '--read-work' in args:
         return 'exclusive'
     if driver == 'performance/console/gate.py':

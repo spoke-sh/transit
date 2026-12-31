@@ -847,6 +847,15 @@ console-latency *args:
     fi
     python3 -B tests/runner/launch.py tests/performance/console/console_latency.py "$binary" "$binary" "$binary" "$@"
 
+# Compare complete native and PostgreSQL commands on installed local SQL.
+[positional-arguments]
+installed-sql-latency output *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    prefix=.cache/transit-latency/release
+    zig build transit test-installed-sql-client -Doptimize=ReleaseSafe --prefix "$prefix"
+    nix develop .#sql-wire --command python3 -B tests/runner/launch.py tests/performance/console/installed_sql.py "$prefix/bin/transit" "$prefix/bin/installed-sql-client" "$@"
+
 # Enforce startup, statement and resource regression budgets for the local console.
 [positional-arguments]
 console-latency-gate *args:
