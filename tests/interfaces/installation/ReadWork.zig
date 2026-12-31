@@ -144,6 +144,7 @@ const Transaction = struct {
     examined: u64 = 0,
     selected: u64 = 0,
     acquired: u64 = 0,
+    members: u64 = 0,
     retained: u64 = 0,
     advances: u64 = 0,
     allowance: u64 = 0,
@@ -173,6 +174,20 @@ pub fn observe(comptime field: []const u8, amount: u64) void {
     if (foreground()) add(&@field(transaction, field), amount);
 }
 
+// Only the fixture ordinal leaves the process. A substituted or unexpected
+// name cannot satisfy a check for the same cardinality of selected Tables.
+pub fn member(name: []const u8) void {
+    if (!trace_transactions or current.ordinal == 0) return;
+    const ordinal: u6 = for (0..16) |i| {
+        var buffer: [8]u8 = undefined;
+        const expected = if (i == 0) "items" else std.fmt.bufPrint(&buffer, "extra{d}", .{i}) catch unreachable;
+        if (std.mem.eql(u8, expected, name)) break @intCast(i);
+    } else 16;
+    mutex.lockUncancelable(original);
+    defer mutex.unlock(original);
+    if (foreground()) transaction.members |= @as(u64, 1) << ordinal;
+}
+
 pub fn wire() Context {
     const previous = current;
     if (!trace_transactions or directory == null) return previous;
@@ -197,7 +212,7 @@ pub const Span = struct {
         const end = Io.Clock.awake.now(original);
         mutex.lockUncancelable(original);
         defer mutex.unlock(original);
-        if (!foreground()) return;
+        if (!foreground() or current.stage == .other) return;
         add(&cost().spans, 1);
         add(&cost().elapsed_ns, Timer.elapsed(start, end));
     }

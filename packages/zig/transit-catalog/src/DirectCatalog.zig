@@ -3457,6 +3457,7 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
             var access = try self.transactionSnapshotAccess(scratch.allocator(), expected.interpretation.object, begin.identity.begin, policy);
             defer access.view.deinit();
             if (!std.meta.eql(entry_value.target(), s.TableTransaction.target(access.view.table.root))) return error.TransactionIdentityConflict;
+            if (ReadWork != void) ReadWork.member(access.view.properties.name.slice());
             var checked: CutFence = .{ .underlying = access.current, .epoch = &epoch };
             const guard_value = checked.guard();
             const pin_state = try access.view.table.pinState(begin.identity.begin, guard_value);
@@ -5623,7 +5624,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
         if (complete and page.next == null) control.cleanup_complete = true;
         try self.publishTransactionControl(&progress, &control, guard_value);
     }
-    if (ReadWork != void) ReadWork.observe("drained", 1);
+    if (ReadWork != void and control.cleanup_complete) ReadWork.observe("drained", 1);
 }
 
 fn authorizeTransactionStatements(self: *Self, control: TransactionControl.State, scope_value: c.DirectRecord.Scope, policy: Policy, epoch: *?P.Guard.Fence, scratch: *std.heap.ArenaAllocator, index: *s.TreeStore) !void {

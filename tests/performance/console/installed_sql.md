@@ -67,7 +67,10 @@ just test installed-sql-latency .cache/sql/five.jsonl --observe-tables 5 --round
 The [observer](sql_work.py) accepts 1 through 16 visible Tables, the mixed
 profile and up to four sweeps. It verifies the visible names with the
 console. In this Table-only fixture every fresh BEGIN must enumerate
-those objects and acquire exactly the granted count. An idle window
+those objects and acquire exactly the granted set. The fixture checks
+an ordinal mask for `items` and `extra1` through `extra15`. If selection
+repeats before admission, retain the total work across passes and check
+the single acquired set independently. An idle window
 precedes each session's commands.
 Each statement gets its own bounded window, joined to a single sidecar
 record by a private ticket. The driver checks the total Table dispatches

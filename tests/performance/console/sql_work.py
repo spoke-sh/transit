@@ -12,7 +12,7 @@ from performance.console.sql_cases import require
 SCOPES = ('foreground', 'background', 'unassigned')
 ACTIONS = ('token_lookup', 'bind', 'inspect', 'operation', 'advance', 'settle', 'outcome',
            'inspect_transaction', 'lookup', 'scan', 'other')
-FIELDS = ('wire', 'examined', 'selected', 'acquired', 'retained', 'advances', 'allowance',
+FIELDS = ('wire', 'examined', 'selected', 'acquired', 'members', 'retained', 'advances', 'allowance',
           'prepared', 'released', 'decided', 'drained')
 STAGES = ('claim', 'lookup', 'bind', 'reread', 'adopt', 'selection', 'admission', 'acquire',
           'pin', 'sources', 'history', 'publish', 'freeze', 'prepare', 'decision', 'cleanup',
@@ -85,8 +85,15 @@ def check(verifier, ticket, window, placement, native, idle, *, inner):
 
 
 def grant(fixture, count):
-    from interfaces.installation.server_sql import enroll, policy
+    from interfaces.installation.server_sql import apply, enroll, policy, wait_status
     enroll(fixture, 'reader')
+    # Enrollment can restart the embedded service. Wait for all accounts
+    # before compiling grants or opening the first measured session.
+    wait_status(fixture, lambda s: s['service']['state'] == 'accepting'
+                and all(a['initialized'] for a in s['accounts']))
+    # The authorization compiler has its own discovery grant. Keep the
+    # reader's Table privileges independent of that administrative identity.
+    apply(fixture, fixture.installation / 'sql/catalog-access.json', 'catalog-discovery', 'prepare-set')
     for i in range(count):
         name = f'extra{i}' if i else 'items'
         policy(fixture, f'GRANT SELECT ON TABLE public.{name} TO reader;', f'select-{name}')
@@ -144,12 +151,18 @@ def observe(fixture, path, client, execute, args, record, emit, verifier):
             if statement and statement['kind'] == 'begin':
                 participants = args.grant_tables if client == 'reader' else args.observe_tables
                 acquired(window['transaction'], args.observe_tables, participants)
+            if pending:
+                require(not window['transaction']['drained'], 'Pending cleanup counted as complete')
 
 
 def acquired(tx, catalog, participants):
-    require(tx['examined'] == catalog and tx['selected'] == tx['acquired'] == participants,
+    # Selection can repeat before admission under contention. Check both
+    # complete passes and actual pin membership, preserving the work totals.
+    scans = tx['stages']['selection']['spans']
+    require(scans > 0 and tx['examined'] == catalog * scans and tx['selected'] == participants * scans
+            and tx['acquired'] == participants and tx['members'] == (1 << participants) - 1,
             f"Wrong catalog selection: expected {catalog}/{participants}, "
-            f"got {tx['examined']}/{tx['selected']}/{tx['acquired']}")
+            f"got {tx['examined']}/{tx['selected']}/{tx['acquired']} over {scans} scans")
 
 
 def complete(rows, repeats, rounds, grants=None):

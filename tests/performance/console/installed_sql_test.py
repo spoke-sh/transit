@@ -73,9 +73,12 @@ class Inventory(unittest.TestCase):
 
     def test_restricted_selection_on_one_catalog(self):
         from performance.console import sql_work
-        tx = dict(examined=9, selected=4, acquired=4)
+        tx = dict(examined=9, selected=4, acquired=4, members=15, stages=dict(selection=dict(spans=1)))
         sql_work.acquired(tx, 9, 4)
-        for key in tx:
+        sql_work.acquired(dict(tx, examined=18, selected=8, stages=dict(selection=dict(spans=2))), 9, 4)
+        with self.assertRaises(ValueError):
+            sql_work.acquired(dict(tx, members=23), 9, 4)
+        for key in ('examined', 'selected', 'acquired'):
             with self.assertRaises(ValueError):
                 sql_work.acquired(dict(tx, **{key: 5}), 9, 4)
         rows = []
