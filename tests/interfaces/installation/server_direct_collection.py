@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -13,6 +14,7 @@ from interfaces.installation.server_direct_history import ORIGINAL, prepare_hist
 from interfaces.installation.server_direct_projection import segment_rows
 from interfaces.installation.server_direct_tables import caller_identity, installed_case
 from storage.local.collection import Allocation, checkpoint, inventory
+from storage.local.collection_reuse import Reuse
 from storage.local.wal import metadata, native_record
 
 
@@ -30,7 +32,7 @@ def settings(fixture, threshold):
     return node
 
 
-def check_scheduler(fixture, threshold, interval):
+def scheduler(fixture, threshold, interval):
     key = ExistingKey(fixture.root, fixture.installation / 'root.seed')
     request = native(key, fixture.record()['realm'], 0, dict(storage={}))
     observed = post(fixture.config['ports']['node'], '/v1/query', request, retry_unavailable=True)['body']['storage']
@@ -38,31 +40,104 @@ def check_scheduler(fixture, threshold, interval):
     assert observed['settings']['collection_every_records'] == threshold
     activity = observed['maintenance']
     assert activity['enabled'] and activity['interval_ms'] == interval and activity['operation_timeout_ms'] == 2000
+    return activity
+
+
+def check_scheduler(fixture, threshold, interval):
+    activity = scheduler(fixture, threshold, interval)
     assert activity['failed_steps'] == 0, activity
     print(f"Scheduler at {interval}ms completed {activity['completed_steps']} steps since reopen", flush=True)
 
 
 @contextmanager
-def resume_node(fixture, *, threshold, interval):
-    """Use the installed node's normal scheduler on the same exclusively held disk."""
+def node_process(fixture, node, *, clock_fault=None):
+    """Run one exclusive owner. Only the clock refusal uses a decorated node."""
     assert fixture.process is None
-    node = settings(fixture, threshold)
-    node['storage']['maintenance']['collection_every_records'] = HIGH
-    node['maintenance']['interval_ms'] = interval
     path = fixture.root / 'resume.json'
     path.write_text(json.dumps(node))
-    with (fixture.root / 'resume.log').open('ab') as log:
-        with subprocess.Popen([fixture.cli, '__transit_role_v1', 'node', str(path)],
-                              cwd=fixture.root, env=fixture.environment, stdin=subprocess.DEVNULL,
+    command = [fixture.cli, '__transit_role_v1', 'node']
+    environment = fixture.environment
+    if clock_fault:
+        executable, cursor = clock_fault
+        command = [executable, '__transit_role_v1', 'node', '__test_native_node']
+        environment = dict(environment, TEST_TRANSIT_COLLECTION_CLOCK_CURSOR=str(cursor))
+    with (fixture.root / ('clock.log' if clock_fault else 'resume.log')).open('ab') as log:
+        with subprocess.Popen([*command, str(path)],
+                              cwd=fixture.root, env=environment, stdin=subprocess.DEVNULL,
                               stdout=log, stderr=log) as child:
             try:
                 yield child
-                check_scheduler(fixture, HIGH, interval)
                 assert child.poll() is None
             finally:
                 if child.poll() is None:
                     child.kill()
-                child.wait(timeout=20)
+                assert child.wait(timeout=20) == -signal.SIGKILL
+
+
+@contextmanager
+def resume_node(fixture, *, threshold, interval, interrupt=False):
+    node = settings(fixture, threshold)
+    node['storage']['maintenance']['collection_every_records'] = HIGH
+    node['maintenance']['interval_ms'] = interval
+    with node_process(fixture, node) as child:
+        # After detecting the intent, even one status query can race the unlink.
+        if interrupt:
+            check_scheduler(fixture, HIGH, interval)
+        yield child
+        if not interrupt:
+            check_scheduler(fixture, HIGH, interval)
+
+
+def change_grant(fixture, command):
+    """Do not let the scheduler consume the pending intent during a grant change."""
+    node = settings(fixture, HIGH)
+    node['maintenance'] = None
+    node['table']['queue_transfers'] = None
+    key = ExistingKey(fixture.root, fixture.installation / 'root.seed')
+    realm = fixture.record()['realm']
+    port = fixture.config['ports']['node']
+    with node_process(fixture, node):
+        current = post(port, '/v1/query', native(key, realm, 0, dict(storage={})), retry_unavailable=True)
+        assert not current['body']['storage']['maintenance']['enabled']
+        request = native(key, realm, 0, command, current['principal_sequence'] + 1)
+        # A lost reply can retry only this exact signed sequence.
+        saved = fixture.root / f"{next(iter(command))}.json"
+        saved.write_text(json.dumps(request))
+        receipt = post(port, '/v1/command', json.loads(saved.read_text()), retry_unavailable=True)
+        assert receipt['position'] == current['position']
+    wal = fixture.installation / 'data/native/wal'
+    accepted = json.loads(native_record(wal, fixture.record()['definition'], receipt['position'], 5))['operation']
+    assert accepted['position'] == receipt['position'] and accepted['next']['position'] == receipt['position'] + 1
+    assert accepted['request'] == request['request']
+
+
+def check_refusals(fixture, reuse, clock_fixture, deadline):
+    node = settings(fixture, HIGH)
+    maintenance = node['maintenance']
+    principal = maintenance['principal']
+    public = ExistingKey(fixture.root, maintenance['seed_file']).public
+    # Installation's realm-wide admin, effect and delivery permissions.
+    grant = dict(subject=principal, public_key=public, permissions=1 | 32 | 128, pid=None)
+    for failure, command, fault in (
+        ('denied', dict(revoke=principal), None),
+        ('clock', dict(grant=grant), (clock_fixture, reuse.cursor)),
+    ):
+        change_grant(fixture, command)
+        reuse.blocked()
+        with node_process(fixture, node, clock_fault=fault) as child:
+            while True:
+                assert child.poll() is None and time.monotonic() < deadline, failure
+                activity = scheduler(fixture, HIGH, 1000)
+                if activity['failed_steps']:
+                    assert activity['last_failure'] == failure, activity
+                    break
+                time.sleep(.1)
+        if fault:
+            expected = f'Direct deletion cursor {reuse.cursor}: adjtimex unavailable'
+            assert expected in (fixture.root / 'clock.log').read_text().splitlines()
+        reuse.blocked()
+        print(f'Maintenance {failure} at pending cursor {reuse.cursor}, '
+              f"{activity['failed_steps']} failed steps, allocation intact", flush=True)
 
 
 class Pass:
@@ -181,7 +256,7 @@ def await_phase(child, passes, label, ready, seconds, poll):
         time.sleep(poll)
 
 
-def collect(fixture, history, helper):
+def collect(fixture, history, helper, clock_fixture):
     native = history.data / 'native'
     settings(fixture, HIGH)
     fixture.stop(kill=True)
@@ -194,17 +269,22 @@ def collect(fixture, history, helper):
     independent = Allocation(history.definition, seed['epoch'], 'table/untouched.data', b'independent owner bytes')
     independent.verify(native)
     passes = [Pass(history, seed, item) for item in (block, segment)]
+    reuse = Reuse(native, history.definition, seed)
     try:
-        run_passes(fixture, history, passes)
+        run_passes(fixture, history, passes, reuse, helper, clock_fixture)
         independent.verify(native)
         fixture.reopen()
+        check_scheduler(fixture, HIGH, 1000)
+        for owner in passes:
+            owner.verify()
+        reuse.intact()
     except Exception as error:
         for owner in passes:
             error.add_note(owner.failure_note())
         raise
 
 
-def run_passes(fixture, history, passes):
+def run_passes(fixture, history, passes, reuse, helper, clock_fixture):
     maintenance = fixture.config['storage']['maintenance']
     maintenance['collection_every_records'] = 1
     fixture.reopen()
@@ -236,16 +316,33 @@ def run_passes(fixture, history, passes):
     fixture.stop(kill=True)
     for owner in passes:
         owner.check_floor()
+    _, direct = passes
+    deadline = time.monotonic() + 600
+    with resume_node(fixture, threshold=HIGH, interval=40, interrupt=True) as node:
+        while True:
+            assert node.poll() is None and time.monotonic() < deadline, 'Pending reuse deadline'
+            for owner in passes:
+                owner.observe()
+            if direct.pending and direct.pending['cursor'] == reuse.cursor:
+                assert direct.pending['allocation'] == reuse.old.allocation
+                break
+            assert direct.phase != 'complete', 'Missed reused segment intent'
+            time.sleep(.01)
+    reuse.stage(fixture.root, helper, direct.target)
+    check_refusals(fixture, reuse, clock_fixture, deadline)
     with resume_node(fixture, threshold=HIGH, interval=40) as node:
-        await_phase(node, passes, 'sweep', Pass.settled, 600, .01)
+        await_phase(node, passes, 'sweep', Pass.settled, deadline - time.monotonic(), .01)
+        assert time.monotonic() < deadline, 'Sweep exceeded its original deadline'
     for owner in passes:
         owner.verify()
+    reuse.settled()
 
 
-def run(cli, helper):
+def run(cli, helper, clock_fixture):
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
     helper = Path(helper).resolve()
-    for name, path in (('executable', cli), ('helper', helper), ('driver', __file__)):
+    clock_fixture = Path(clock_fixture).resolve()
+    for name, path in (('executable', cli), ('helper', helper), ('clock fixture', clock_fixture), ('driver', __file__)):
         with Path(path).open('rb') as stream:
             print(f'{name} SHA-256 {hashlib.file_digest(stream, "sha256").hexdigest()}', flush=True)
 
@@ -255,7 +352,7 @@ def run(cli, helper):
         print(f"Installed definition {record['definition']}", flush=True)
         identity = caller_identity(fixture, record, key)
         history, bounds = prepare_history(fixture)
-        collect(fixture, history, helper)
+        collect(fixture, history, helper, clock_fixture)
         assert caller_identity(fixture, fixture.record(), key) == identity
         assert fixture.record()['default_table'] == record['default_table']
         history.recover()

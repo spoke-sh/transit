@@ -9,6 +9,129 @@ do not define current interfaces or qualify later changes. Commands and then-ope
 work describe their recorded source; use the [task reference](../../../tasks/README.md)
 and [test index](../../../tests/README.md) for current navigation.
 
+## Direct key reuse during pending deletion — 2026-12-29
+
+Can an installed collector finish a pending deletion without unlinking a
+newer allocation of the same bytes? The [direct storage contract](../../../contracts/TRANSIT_STORAGE_V1.md#local-direct-data-collection)
+requires a second marker check. The [test candidate](https://github.com/spoke-sh/transit/tree/d0b60f05ac80e7dce3e9e93f9fe346658df004ae)
+extended the [original case](https://github.com/spoke-sh/transit/tree/9e413c154d51b27c620ec69d5af72dd5bca8255a)
+without changing the runtime, signing inputs, stored formats, generated
+bindings, task registration or installed settings. Both builds used v1
+`c91aa27a48e682603e99e3017f62d3da6f1eaab3197164394cefd581c8a54908`.
+
+The [installed test](../../../tests/interfaces/README.md#installed-collection)
+ran on Linux x86-64 with 48 logical CPUs, 121 GiB RAM, synchronous local
+NVMe ext4, 512 resident pages, a 128 MiB maintenance budget and the 8 GiB
+storage limit. The pinned shell supplied Zig `0.17.0-dev.2267+48abf1a34`,
+Python 3.13.15 and Just 1.51.0. Private records under
+`.cache/milestone3/reuse-zEvF3XDF/` include `base.inputs`, `proof.inputs`,
+`driver.inputs`, `proof.log`, `locals.log` and separate attempt logs.
+
+| Input | SHA-256 |
+| --- | --- |
+| Original ReleaseSafe executable | `e141a2bbda598c0058ce2a38402ef7ae6efec5402254428089859ee6ab5415bc` |
+| Original staging helper | `c16b67a86e0e649b4dd78ad00bf50a3d412a518cf61a9bb155ca37d77ab932b1` |
+| Original driver | `820309fcfd913b16282fbe9e1b0fe2a698aa91621e0ba375a7e505da7580dea0` |
+| Candidate ReleaseSafe executable | `edbac377a801d6af45d115a01b55443294d9c455c8619880e93cce875ce2177f` |
+| [Staging helper](../../../tests/storage/local/installed_collection.zig) | `81c3243c4b4ea03df0fdad5c73e05468bcc0602ba809c0605d8e7837f9f29c8a` |
+| [Clock fault node](../../../tests/interfaces/installation/collection_clock.zig) | `3c5e6312f29b8ad6489938774739896c675c93ac4d6a760de782f0a2668a524a` |
+| [Installed driver](../../../tests/interfaces/installation/server_direct_collection.py) | `d15596f399084b710ee9e74e74a2b319b831c568954cfeef0a858ad5eb96ef9c` |
+| [Reuse checks](../../../tests/storage/local/collection_reuse.py) | `556d1048360c4e3a8fa99209d5cd9ade703a6883ae3d606b72fb924a6563ad6f` |
+
+### Two epochs at one direct key
+
+The original driver passed on a fresh installation (`base8.log`). The
+launcher used sources archived from the original revision and the original
+binaries above. It reported no disk admission wait. In 610.95 seconds
+excluding the build, the two passes cleaned through 784 and 334, removed
+both orphans and recovered the retained Table reads at cuts 4/22/44.
+
+`just test server-direct-collection` passed in 1,335.13 seconds including
+the build and 16.15 seconds waiting for exclusive disk access. The threshold
+fell from 1,000,000 to 1 to start the passes, then returned to 1,000,000.
+The owner stopped during marking and reader grace. It completed 3,308
+marking steps at 5 ms intervals. The one-second scheduler observed the
+real six-minute grace. Both persisted time floors cleared their deadlines.
+Sweep used 40 ms intervals and kept the 600-second budget across restarts.
+Each operation kept its two-second limit.
+
+| Owner | Cut / epoch | Source activity | Fixed end | Wait / sweep / completion in seconds from observation |
+| --- | --- | ---: | ---: | --- |
+| Native | 98 / 2 | 780 | 784 | 234.80 / 363.98 / 545.64 |
+| Direct | 101 / 3 | 335 | 335 | 273.24 / 369.99 / 486.68 |
+
+1. The driver killed and joined the node at direct FIFO position 325.
+   The saved intent, original entry and marker identified epoch 1 of
+   `table-segments/reused.tseg`. All 65,537 bytes and both chunk checksums
+   were intact.
+2. With the owner stopped, the same PUT at epoch 5 appended position
+   11,481 and advanced source activity from 350 to 351. The native head
+   stayed fixed. The exact retry and the conflicting PUT added no entries.
+3. Signed root commands revoked and then restored the maintenance grant.
+   With the grant revoked, signed inspection reported one failed step
+   with `denied`. After restoration, only the private node failed the clock
+   sample at cursor 325. Signed inspection reported one failure with
+   `clock`. The direct checkpoint, consumed prefix, newer marker and files
+   survived each stop.
+4. The ordinary executable consumed entry 325 once without carrying it
+   forward. Both FIFO cursors, floors and physical cleanup frontiers reached
+   their fixed ends. Native block 779 and direct segment 324 disappeared.
+   The newer entry, marker, descriptor, payload and checksums survived
+   cleanup and reopen. The independent object remained readable.
+
+The verifier rejected a substituted cursor or cut, an old marker with
+identical payload, missing checksums and an omitted or duplicate consume.
+The [Table reader](../../../tests/interfaces/installation/server_direct_history.py)
+recovered partition 2 at cuts 4/22/44. The five accepted positions were
+2, 6, 9, 12 and 26 with change positions 2, 6, 9, 9 and 26. Original
+receipts, pinned WAL and segment rows, current row `(1,10)`, both complete
+history intervals, denial and release passed. Separately,
+`local-data-collection` and `local-native-collection` passed 37 SIGKILL
+schedules each.
+
+### Reusing the installed fault server
+
+The [first branch run](https://github.com/spoke-sh/transit/actions/runs/52757795559)
+passed the collection case but the hosted installation lane reached its
+two-hour limit on all three attempts. In [the third attempt](https://github.com/spoke-sh/transit/actions/runs/52757795559/job/163496959927),
+collection took 1,100.80 seconds including a dedicated node build. The
+lane stopped during the last browser task. The [shared fixture revision](https://github.com/spoke-sh/transit/tree/d8835bbd849262d66c44fd32cb3257b00d0ce129)
+used the existing installed fault server for the clock restart. Only
+that child received the selected cursor. Both cursor and key had to match.
+
+The two local ReleaseSafe tasks ran in sequence without reported disk
+admission waits. See `proof2.inputs` and `proof2.log` in the same private
+directory. `server-direct-collection` took 1,234.51 seconds including
+compilation. Both refusals occurred once at 325. The new epoch 5 entry
+at 11,478 and all four files survived cleanup through 335. The same
+five accepted and changed positions, cuts 4/22/44 and reader checks
+passed. `server-direct-faults` reused the built server and passed in
+61.23 seconds. These task times include different build work.
+
+| Shared fixture run | SHA-256 |
+| --- | --- |
+| Ordinary executable | `232cccb6ee2178dfd6180c06f740e63819cecb7ab38c9f0530b4556fb902a739` |
+| Helper | `8f745673c87326fe1478823ae19140b1e9b42e68c5bfc6864e6e57cb87dfbd04` |
+| Test server | `3b5343e718533d1811ae53c48fe133f699e7c148440e81811702511b7392eaab` |
+| Installed driver | `4b8979d0fedd840812786cd1f312ad0c0d99f092706ca5ab9a08efc8ef34e9cb` |
+
+### Earlier attempts and limits
+
+Two original runs reached reader grace but recorded scan timeouts
+at 2,047 and 2,023 ms, then 2,086 and 2,058 ms. Two fresh attempts
+missed the 360-second marking
+deadline with the direct cursor at 966 and 1,105. An incomplete source
+copy failed before launch. SIGTERM interrupted two original runs and an
+early candidate run. A helper build caught a shadowed local. A separate
+grant check caught an incorrect receipt assertion and passed after checking
+the accepted position and the following head separately. These attempts
+remain separate from the passing run.
+
+This covers one local installed pass. The injected clock failure establishes
+the response to an unavailable sample at that intent. It does not qualify a
+host clock outage, remote storage, default-cadence performance, indefinite
+retention of unpublished bytes or the full milestone.
+
 ## Archive and checkpoint publication fences — 2026-12-24
 
 Can a writer lose authority after staging an archive or checkpoint and

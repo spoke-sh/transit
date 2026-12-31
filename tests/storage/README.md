@@ -180,9 +180,16 @@ prerequisites lets the scheduler finish the same pass and return to idle.
 
 The [installed case](../interfaces/README.md#installed-collection) uses the
 same file checks after the [test helper](local/installed_collection.zig)
-stages a block and segment in a stopped fixture. Component cases use controlled
-time and exact I/O stops. The installed case uses real time and normal automatic
-collection, with a shorter scheduler delay during traversal and sweep.
+stages a block and two segments in a stopped fixture. Component cases use
+controlled time and exact I/O stops. The installed case keeps the real
+reader grace, with a shorter scheduler delay during traversal and sweep.
+The [reuse verifier](local/collection_reuse.py) binds the older intent to
+its FIFO position and reconstructs the later marker from the accepted native
+epoch. A same-epoch retry and conflicting PUT must leave the inventory head
+unchanged. Revocation and a separate clock fault must each preserve the old
+intent. The new allocation and the consumption record both lie beyond the
+pass's fixed end, so they remain verifiable after physical prefix cleanup.
+An unpublished allocation can still be eligible in a later pass.
 
 ## Verify saved Table recovery runs
 
