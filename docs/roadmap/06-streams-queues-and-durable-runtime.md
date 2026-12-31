@@ -2004,8 +2004,10 @@ on current `main` and qualify a new matching Transit and SDK pair.
 **Separate statement investigation.** All five installations exceeded
 the same nine class and 35 case limits. Compare Table INSERT and the
 first SELECT after it with warm reads using [M3's read attribution](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read).
-Trace Document, KV, Stream and Queue independently. A startup improvement
-cannot settle those 44 comparisons.
+Use [M8's installed SQL comparison](08-gateway-architecture-and-protocol-ingress.md#installed-sql-latency-plan)
+to separate client costs from shared Table work. Retain the console
+limits here. Trace Document, KV, Stream and Queue independently.
+A startup improvement cannot settle those 44 comparisons.
 
 #### G.2 and G.3 Complete Table commands and measure latency
 
