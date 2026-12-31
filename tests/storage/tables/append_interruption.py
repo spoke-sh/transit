@@ -11,8 +11,10 @@ from runner.paths import ROOT
 from storage.tables.token_contention import check_usage, events, frames, usage, wait_event
 
 
-# Each stop has an exact prefix of successful I/O events. 'returned' is
-# outside the backend, still before the Table owner can publish its index.
+# Each stop has an exact prefix of owner observations. The temporary file
+# can sync before the segment. "meta-sync" records the owner's check of
+# both completed syncs before rename. "returned" is outside the backend,
+# still before the Table owner can publish its index.
 POINTS = ("before", "partial", "written", "synced", "temporary", "replaced", "returned", "fail_sync")
 BARRIERS = ["segment-sync", "meta-sync", "replaced", "publish-sync"]
 
