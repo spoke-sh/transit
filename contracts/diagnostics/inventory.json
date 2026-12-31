@@ -7014,7 +7014,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 119,
+        "try": 120,
         "catch": 0
       },
       "imports": [
@@ -51183,7 +51183,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 68,
+        "try": 69,
         "catch": 1
       },
       "imports": [
