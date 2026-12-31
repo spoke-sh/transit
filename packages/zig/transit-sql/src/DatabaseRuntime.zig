@@ -1,5 +1,6 @@
 //! Bounded recovery over Catalog-owned SQL identities. No actor owns admission.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const g = @import("root.zig");
 const c = g.catalog;
 const p = c.protocol;
@@ -1313,21 +1314,27 @@ fn project(self: *Self, state: c.DirectClientToken.Progress, outcome: ?g.Termina
 /// The exact reference is retained before its native owner admits or executes it.
 pub const TransactionSubmission = struct { token: [16]u8, fingerprint: [32]u8, call: c.DirectTransactionCall };
 pub fn submitTransaction(self: *Self, allocator: std.mem.Allocator, observer: *g.Client, table: *c.DirectTableClient, namespace: u64, request: g.TransactionWork.Request, nonce: [16]u8, fingerprint: [32]u8, deadline: Deadline, operation: *?u64, submission: *?TransactionSubmission) !g.session_protocol.Operation {
+    var timer = if (ReadWork != void) ReadWork.span(.claim);
+    defer if (ReadWork != void) timer.finish();
     const selected = self.claim(nonce);
     try selected.lock(self.io);
+    if (ReadWork != void) timer.next(.other);
     defer selected.unlock(self.io);
     errdefer self.notify();
     try deadline.check(self.io);
     try self.available(observer, deadline, Self.fence, .{ self, observer });
     table.lease = self.lease();
     var source = try observer.source();
+    if (ReadWork != void) timer.next(.lookup);
     if (try self.available(observer, deadline, g.Client.Source.lookup, .{ &source, nonce, @as(?[32]u8, fingerprint) })) |state| {
+        if (ReadWork != void) timer.next(.other);
         operation.* = state.id();
         try requireRoute(state, table, namespace);
         const result = try self.available(observer, deadline, g.TransactionWork.advance, .{ table.*, state, false });
         if (transactionPending(result)) self.notify();
         return g.TransactionWork.project(table.*, state, result);
     }
+    if (ReadWork != void) timer.next(.other);
     var caller = table.*;
     caller.transaction = null;
     const call = try g.TransactionWork.build(allocator, self.io, self.execution.configuration, caller, namespace, nonce, fingerprint, request);
@@ -1336,8 +1343,11 @@ pub fn submitTransaction(self: *Self, allocator: std.mem.Allocator, observer: *g
     return self.bindTransactionClaimed(observer, caller, submission.*.?, deadline, operation);
 }
 pub fn resumeTransactionSubmission(self: *Self, observer: *g.Client, caller: c.DirectTableClient, submission: TransactionSubmission, deadline: Deadline, operation: *?u64) !g.session_protocol.Operation {
+    var timer = if (ReadWork != void) ReadWork.span(.claim);
+    defer if (ReadWork != void) timer.finish();
     const selected = self.claim(submission.token);
     try selected.lock(self.io);
+    if (ReadWork != void) timer.next(.other);
     defer selected.unlock(self.io);
     errdefer self.notify();
     try self.available(observer, deadline, Self.fence, .{ self, observer });
@@ -1346,7 +1356,9 @@ pub fn resumeTransactionSubmission(self: *Self, observer: *g.Client, caller: c.D
     control.transaction = null;
     const binding = self.transactionBinding(control.connection, submission);
     var source = try observer.source();
+    if (ReadWork != void) timer.next(.lookup);
     if (try self.available(observer, deadline, g.Client.Source.lookup, .{ &source, submission.token, @as(?[32]u8, submission.fingerprint) })) |original| {
+        if (ReadWork != void) timer.next(.other);
         try original.receipt.binding.retry(binding);
         operation.* = original.id();
         try requireRoute(original, &control, submission.call.namespace);
@@ -1354,6 +1366,7 @@ pub fn resumeTransactionSubmission(self: *Self, observer: *g.Client, caller: c.D
         if (transactionPending(result)) self.notify();
         return g.TransactionWork.project(control, original, result);
     }
+    if (ReadWork != void) timer.next(.other);
     return self.bindTransactionFenced(observer, control, submission, binding, deadline, operation);
 }
 fn transactionBinding(self: *const Self, connection: c.DirectTableProtocol.Connection, submission: TransactionSubmission) c.DirectClientToken.Binding {
@@ -1381,7 +1394,10 @@ fn bindTransactionFenced(
     deadline: Deadline,
     operation: *?u64,
 ) !g.session_protocol.Operation {
+    var timer = if (ReadWork != void) ReadWork.span(.bind);
+    defer if (ReadWork != void) timer.finish();
     const receipt = self.available(observer, deadline, c.DirectClientToken.bind, .{ control, binding }) catch |err| {
+        if (ReadWork != void) timer.next(.other);
         if (observer.transport.contended(err)) {
             var source = try observer.source();
             if (try self.available(observer, deadline, g.Client.Source.lookup, .{ &source, submission.token, @as(?[32]u8, submission.fingerprint) })) |original| {
@@ -1396,9 +1412,11 @@ fn bindTransactionFenced(
         }
         return err;
     };
+    if (ReadWork != void) timer.next(.reread);
     operation.* = receipt.operation_id;
     var source = try observer.source();
     const state = try self.available(observer, deadline, g.Client.Source.operation, .{ &source, operation.*.? });
+    if (ReadWork != void) timer.next(.other);
     const result = try self.available(observer, deadline, g.TransactionWork.advance, .{ control, state, false });
     if (transactionPending(result)) self.notify();
     return g.TransactionWork.project(control, state, result);

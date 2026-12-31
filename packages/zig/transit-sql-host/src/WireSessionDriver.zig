@@ -1,6 +1,7 @@
 //! Executes a pure session's requests against its authenticated owner. One
 //! borrower is active at a time. The outer host joins cancellation before deinit.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const s = @import("transit_postgres").wire.Session;
 pub fn Driver(comptime Session: type, comptime Host: type, comptime Transport: type) type {
     return struct {
@@ -166,6 +167,8 @@ pub fn Driver(comptime Session: type, comptime Host: type, comptime Transport: t
             };
         }
         pub fn run(self: *Self, args: Arguments) !bool {
+            const previous_work = if (ReadWork != void) ReadWork.wire();
+            defer if (ReadWork != void) previous_work.restore();
             errdefer self.session.abort(error.WireSessionClosed);
             // Receiving another command may have parked indefinitely, including
             // consecutive Describe messages within one extended cycle.

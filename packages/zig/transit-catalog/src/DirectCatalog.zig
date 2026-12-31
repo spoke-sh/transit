@@ -3,6 +3,7 @@
 //! Callers serialize this owner's directory and DDL methods. Data scans and row
 //! writes use separately acquired Table owners and never publish a catalog root.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const c = @import("root.zig");
 const p = c.protocol;
 const d = p.DataLifecycle;
@@ -3418,6 +3419,8 @@ pub fn acquireTransaction(self: *Self, key: c.DirectClientToken.Key, policy: Pol
 }
 
 fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress, policy: Policy) !c.DirectTransaction.Acquired {
+    var timer = if (ReadWork != void) ReadWork.span(.acquire);
+    defer if (ReadWork != void) timer.finish();
     var scratch = std.heap.ArenaAllocator.init(self.allocator);
     defer scratch.deinit();
     var epoch: ?P.Guard.Fence = null;
@@ -3439,6 +3442,8 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
         const page = try selected.page(after);
         for (page.entries) |slot| if (slot) |entry_value| {
             _ = scratch.reset(.retain_capacity);
+            var item_timer = if (ReadWork != void) ReadWork.span(.pin);
+            defer if (ReadWork != void) item_timer.finish();
             const participant = entry_value.participant;
             if (participant == .log) {
                 try self.acquireTransactionLog(&sources, begin, participant, previous != null, policy, &epoch, scratch.allocator());
@@ -3456,6 +3461,7 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
             const guard_value = checked.guard();
             const pin_state = try access.view.table.pinState(begin.identity.begin, guard_value);
             const pin = if (pin_state.handle) |retained| blk: {
+                if (ReadWork != void) ReadWork.observe("retained", 1);
                 if (pin_state.released) return error.TableSnapshotReleased;
                 break :blk retained;
             } else blk: {
@@ -3473,9 +3479,11 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
                 // forward. All old logical/definition bases must still agree.
                 if (access.view.table.root.retired) return error.TransactionConflict;
                 try basis.requireUnchanged(transactionTableGuard(access.view.table.root));
+                if (ReadWork != void) item_timer.next(.sources);
                 try sources.put(.{ .source = .{ .guard = .{ .state = .{ .kind = participant.state.kind, .basis = basis } }, .pin = pin } });
                 if (frozen.root.kind == .table) {
                     const namespace = try self.schema(access.view.properties.namespace);
+                    if (ReadWork != void) item_timer.next(.history);
                     try catalog_basis.put(.{ .namespace = namespace, .properties = access.view.properties, .declaration = frozen.root.declared(), .source = .{ .interpretation = basis.source.interpretation, .manifest = null, .checkpoint_lsn = 0, .accepted = basis.source.accepted }, .catalog = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn }, .pin = pin });
                 }
             } else {
@@ -3487,6 +3495,7 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
         };
         after = page.next orelse break;
     }
+    if (ReadWork != void) ReadWork.observe("acquired", count);
     if (count != begin.objects.count or sources.root.count != count) return error.IncompleteTransactionCut;
     _ = scratch.reset(.retain_capacity);
     var publication: CutFence = .{ .underlying = try self.guard(scratch.allocator(), policy, null, null, .database), .epoch = &epoch };
@@ -3495,6 +3504,7 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
         return acquired;
     }
     if (!state.pending or state.cancel) return error.InvalidTransactionCut;
+    if (ReadWork != void) timer.next(.publish);
     var index_batch: s.TreeStore.Batch = .{};
     try self.store.index.beginBatch(self.options.index_work_bytes, &index_batch);
     defer self.store.index.end();
@@ -3631,6 +3641,8 @@ pub fn beginTransaction(self: *Self, request: c.DirectTransactionRequest.Begin, 
 }
 
 fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begin, original_policy: Policy) !c.DirectClientToken.Receipt {
+    var timer = if (ReadWork != void) ReadWork.span(.selection);
+    defer if (ReadWork != void) timer.finish();
     var checked: TransactionPolicy = .{ .original = original_policy, .condition = request.execution };
     const policy = checked.policy();
     var scratch = std.heap.ArenaAllocator.init(self.allocator);
@@ -3667,6 +3679,7 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
                 const page = try self.store.tree().scan(self.store.root.objects, cursor);
                 for (page.entries) |slot| if (slot) |item| {
                     _ = scratch.reset(.retain_capacity);
+                    if (ReadWork != void) ReadWork.observe("examined", 1);
                     const target = try r.fromValue(r.Entry, self.allocator, item.value);
                     try target.validate(self.config());
                     if (!std.meta.eql(item.key, try r.idKey(target.object))) return error.InvalidDirectCatalogEntry;
@@ -3681,7 +3694,9 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
             }
         },
     }
+    if (ReadWork != void) ReadWork.observe("selected", selected.root.count);
     const begin: p.Transaction.Begin = .{ .definition = p.Growth.current_definition, .identity = identity, .mode = request.mode, .selection = if (request.selection == .explicit_objects) .explicit_objects else .authorized_catalog_objects, .objects = try selected.seal(), .catalog = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn }, .limits = request.limits, .deadline = request.deadline, .execution = request.execution };
+    if (ReadWork != void) timer.next(.admission);
     const binding: c.DirectClientToken.Binding = .{ .key = request.key, .fingerprint = request.fingerprint, .budget = request.budget, .intent = .{ .transaction = .{ .connection = request.key.connection, .namespace = request.namespace, .begin = begin, .purpose = if (self.queue_transfer_owner) |value| .{ .queue_transfer = value.plan } else if (self.capture_owner) |value| .{ .source_capture = value.plan } else .interactive } } };
     return (try self.clientTokenSelected(.{ .bind = binding }, policy, true, .none)).?;
 }
@@ -5441,6 +5456,8 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
 }
 
 fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress, operation: d.Operation, command: TransactionControl.Command, steps: u16, policy: Policy) !void {
+    var timer = if (ReadWork != void) ReadWork.span(.freeze);
+    defer if (ReadWork != void) timer.finish();
     var scratch = std.heap.ArenaAllocator.init(self.allocator);
     defer scratch.deinit();
     var epoch: ?P.Guard.Fence = null;
@@ -5461,6 +5478,11 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
     var participants = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer participants.deinit();
     try participants.restore(control.binding.attempt.participants);
+    if (ReadWork != void) {
+        ReadWork.observe("advances", 1);
+        ReadWork.observe("allowance", steps);
+        timer.next(.decision);
+    }
     var remaining = steps;
     if (journal.decision == null and (command == .abort or control.abort_requested)) {
         if (!control.abort_requested) {
@@ -5471,6 +5493,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
         try self.publishTransactionControl(&progress, &control, guard_value);
     }
     if (journal.decision == null) {
+        if (ReadWork != void) timer.next(.prepare);
         if (control.workspace == null) return error.TransactionCutNotAcquired;
         if (control.workspace.?.pending != null) return error.TransactionStatementPending;
         var preparations = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .preparations, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
@@ -5508,6 +5531,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
                         try preparations.put(.{ .prepared = prepared });
                     } else if (begin.mode != .read_only) try participant.guard.requireUnchanged(try view.basis());
                     control.prepared_after = entry_value.cursor();
+                    if (ReadWork != void) ReadWork.observe("prepared", 1);
                     remaining -= 1;
                     continue;
                 }
@@ -5527,6 +5551,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
                     try participant.guard.requireUnchanged(transactionTableGuard(view.table.root));
                 }
                 control.prepared_after = entry_value.cursor();
+                if (ReadWork != void) ReadWork.observe("prepared", 1);
                 remaining -= 1;
             };
             if (complete and page.next == null) control.preparation_complete = true;
@@ -5534,6 +5559,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
             try self.publishTransactionControl(&progress, &control, guard_value);
         }
         if (!control.preparation_complete) return;
+        if (ReadWork != void) timer.next(.decision);
         // Recheck every original statement's current operation privilege. The
         // aggregate receipt must not introduce an unrelated UPDATE requirement.
         try self.authorizeTransactionStatements(control, progress.receipt.binding.key.scope(), policy, &epoch, &scratch, &index);
@@ -5545,6 +5571,8 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
         control.decision = journal.decision orelse return error.InvalidTransactionControl;
         try self.publishTransactionControl(&progress, &control, guard_value);
     }
+    if (ReadWork != void) ReadWork.observe("decided", 1);
+    if (ReadWork != void) timer.next(.cleanup);
     while (!control.cleanup_complete and remaining != 0) {
         if (try self.store.historyTransferPending(begin.identity.begin)) return;
         const page = try participants.page(control.cleanup_after);
@@ -5571,6 +5599,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
                 const pinned = try view.pinState(begin.identity.begin, guard_value);
                 if (pinned.handle) |handle| if (!pinned.released) try view.release(handle, guard_value);
                 control.cleanup_after = entry_value.cursor();
+                if (ReadWork != void) ReadWork.observe("released", 1);
                 remaining -= 1;
                 continue;
             }
@@ -5588,11 +5617,13 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
             const pinned = try view.table.pinState(begin.identity.begin, guard_value);
             if (pinned.handle) |handle| if (!pinned.released) try view.table.releaseSnapshot(handle, guard_value);
             control.cleanup_after = entry_value.cursor();
+            if (ReadWork != void) ReadWork.observe("released", 1);
             remaining -= 1;
         };
         if (complete and page.next == null) control.cleanup_complete = true;
         try self.publishTransactionControl(&progress, &control, guard_value);
     }
+    if (ReadWork != void) ReadWork.observe("drained", 1);
 }
 
 fn authorizeTransactionStatements(self: *Self, control: TransactionControl.State, scope_value: c.DirectRecord.Scope, policy: Policy, epoch: *?P.Guard.Fence, scratch: *std.heap.ArenaAllocator, index: *s.TreeStore) !void {

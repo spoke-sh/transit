@@ -1,6 +1,7 @@
 //! Temporary SQL attachment. Catalog owns admission, sequencing and decisions;
 //! this state only prevents a connection from starting unrelated uncertain work.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const g = @import("root.zig");
 const c = g.catalog;
 const x = c.protocol.Transaction;
@@ -139,6 +140,8 @@ pub fn adopt(host: *g.Session, operation: g.session_protocol.Operation) !void {
     const completion = try operation.completion();
     const attribution = completion.transaction orelse return;
     if (completion.kind == .begin and completion.outcome == .applied and host.transaction.handle == null) {
+        const timer = if (ReadWork != void) ReadWork.span(.adopt);
+        defer if (ReadWork != void) timer.finish();
         const current = try native(host).inspect(try Work.key(attribution.handle));
         if (!std.meta.eql(current.begin.identity, attribution.handle.identity)) return error.TransactionIdentityConflict;
         // Replaying an old BEGIN token returns its old result, but cannot open

@@ -71,6 +71,23 @@ class Inventory(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sql_work.complete(invalid, 4, 1)
 
+    def test_restricted_selection_on_one_catalog(self):
+        from performance.console import sql_work
+        tx = dict(examined=9, selected=4, acquired=4)
+        sql_work.acquired(tx, 9, 4)
+        for key in tx:
+            with self.assertRaises(ValueError):
+                sql_work.acquired(dict(tx, **{key: 5}), 9, 4)
+        rows = []
+        for index, clients in enumerate([('postgres', 'reader'), ('reader', 'postgres')]):
+            for client in clients:
+                for case, steps in [('idle', 1), ('point', 1), ('read_0', 2), ('read_1', 3)]:
+                    rows.extend((index, client, case, i+1) for i in range(steps))
+            rows.extend((index, client, 'restart', None) for client in clients)
+        sql_work.complete(rows, 1, 2, 4)
+        with self.assertRaises(ValueError):
+            sql_work.complete(rows[:-1], 1, 2, 4)
+
     def test_rollback_oracle(self):
         plan = dict(sql_cases.schedule('mixed', 1))
         self.assertEqual(plan['rollback'][2]['row'], [1, 11])
@@ -80,7 +97,8 @@ class Inventory(unittest.TestCase):
         self.assertEqual(plan['after_insert'], plan['restored'])
 
     def test_incomplete_installation_never_summarized(self):
-        args = SimpleNamespace(observe_tables=None, profile='mixed', repeats=1, rounds=1, server='server', client='client', parent='.')
+        args = SimpleNamespace(observe_tables=None, grant_tables=None, profile='mixed', repeats=1, rounds=1,
+                               server='server', client='client', parent='.')
         output = StringIO()
         with patch.dict('sys.modules', psycopg=SimpleNamespace(pq=SimpleNamespace(version=lambda: 1))), \
              patch.object(installed_sql, 'digest', return_value='digest'), \
