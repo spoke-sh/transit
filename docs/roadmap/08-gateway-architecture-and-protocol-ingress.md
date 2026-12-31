@@ -8,11 +8,17 @@
 
 Provide shared protocol ingress with bounded connection work, inherited deadlines and measured local and remote execution.
 
-**Next delivery:** Carry one command deadline through the shared service/client/local path and joined cancellation before worker sizing; refresh the measured startup and SQL baselines.
+**Next delivery:** Carry one command deadline through the shared service,
+client and local path with joined cancellation before changing worker
+sizing. Refresh startup controls and [measure installed SQL operations](#installed-sql-latency-plan)
+on the same definition before selecting a read or publication change.
 
-**Planning review target:** 2026-12-11. Set or revise the completion forecast
-after reviewing the next delivery unit, its blockers and the remaining acceptance
-work. No implementation completion date is asserted by this documentation review.
+**Planning review target:** 2027-01-04, alongside [M6's review](06-streams-queues-and-durable-runtime.md#outcome-and-scope).
+Reassess the [nine reviews](#delivery-order-and-independently-reviewable-changes)
+using the deadline matrix, the first matched SQL control and the measured
+cost of synchronous publication. A completion estimate depends on the
+remaining cancellation and recovery proofs and the number of publication
+changes the control justifies.
 
 ## Design
 
@@ -280,6 +286,10 @@ For example, 260 → 19 ms would be about 14× against that installed sample, no
 ambitions of 1–5 ms reads and 2–10 ms writes as stretch goals requiring measured
 synchronization floors and further publication work. Co-hosting alone cannot
 promise them.
+
+The [installed SQL latency plan](#installed-sql-latency-plan) turns those
+stretch goals into separate experiments for the native Zig SQL client
+and PostgreSQL wire. Keep the console scorecard and its existing limits.
 
 Use [`console_latency.py`](../../tests/performance/console/console_latency.py)
 and the persistent statement workload, with exact values, typed completion,
@@ -792,14 +802,14 @@ credential/role revocation, pin-reply loss and transaction workspace invalidatio
 Do not remove local signing or widen lock scope without an equivalent explicit
 authority contract.
 
-For writes, inventory remaining serial durable artifacts from frozen intent to
-account token, partition outcome and pending settlement. Coordinate #211 W5b/W6
-with M6 R9: choose the authoritative account-wide token/commit decision and
-reconstruction procedure before changing persisted meaning. Preserve token
-uniqueness across Tables, content conflicts, quotas, cancellation, current
-policy/activation, exact counts and M5 decisions. One partition append is not
-one append for the whole statement today. Any combined envelope needs its own
-current-v1 cutover and migration/rejection fixtures.
+For writes, start from [M6's combined decision](06-streams-queues-and-durable-runtime.md#g1b-acceptance)
+for eligible single-partition DML. Inventory the remaining serial work
+from frozen intent through publication. Trace separate Catalog binding
+and pending settlement on the split path. Preserve token uniqueness
+across Tables, content conflicts, quotas, cancellation, current policy
+and activation, exact counts and M5 decisions. Coordinate any further
+change of persisted meaning with M6 and supply current-v1 cutover and
+migration or rejection fixtures.
 
 Each barrier removal needs a publication-model negative control and actual disk
 fault/reopen proof at that boundary. A lone writer must progress without waiting
@@ -807,6 +817,150 @@ for another writer to fill a batch. Measure publication bytes, file/directory
 syncs and maintenance debt separately. Keep the ≤190 ms then ≤19 ms INSERT
 objectives and warm/fresh read objectives open until paired complete-outcome
 measurements pass; do not reinterpret the loaded October 30 run as a speedup.
+
+#### Installed SQL latency plan
+
+M8 coordinates these experiments under reviews 1 and 9. Start the
+measurement work now. Keep the [deadline and worker sequence](#delivery-order-and-independently-reviewable-changes)
+intact. Report these stretch goals separately from release criteria.
+
+Use the existing [`items` workload](../../tests/performance/console/statements.py)
+with one initial row `(1, 10)` for reads and updates.
+Keep the persistent console as a control. Add a runner using the public
+Zig SQL client and an independent PostgreSQL simple-query client against
+the same installed Transit server. Pin the SDK package, Transit definition
+and binaries. Use the same account authority, namespace, data, SQL, isolation
+and synchronous durability. Record transport and authentication differences.
+Time open separately, then measure from the first client call through
+checked terminal delivery and result release. Include client pauses
+between calls in the whole transaction timer.
+
+| Proposed local target | p95 | Required observation |
+| --- | ---: | --- |
+| Warm `SELECT id, value FROM items WHERE id = 1` | ≤1 ms | One expected typed row, complete coverage and release. Check an absent key separately. |
+| `BEGIN READ ONLY`, one such read, `COMMIT` | ≤5 ms | One authorized cut, correct row, terminal decision and reusable session. |
+| One changed row in autocommit | ≤10 ms | Report INSERT and UPDATE separately. Require the original durable decision and exact counts. Time the first independent readback separately. |
+
+Aim for the supported native SDK call to beat PostgreSQL wire at both
+p50 and p95 in each matched case. Compare both against the absolute
+target. Preserve all stronger native evidence. A client can win the
+comparison while both miss the target.
+
+**First review — attribute before changing the path**
+
+- [ ] Extend the [installed read counters](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read)
+  to complete commands on both adapters. Correlate by run-local ordinal.
+  Measure client CPU and elapsed time, request and response bytes, service
+  admission, token lookup, preparation, snapshot or workspace open,
+  batch production, disclosure, encoding, release and transaction settlement.
+  Count owner calls, page reads, allocations, records, WAL appends and
+  file and directory barriers. Track background and unassigned work.
+  Reject lost, overlapping or unmatched samples. Report unmeasured time
+  separately. Keep credentials, SQL, values and handles out of traces.
+- [ ] Separate empty transactions from one and several reads on a single
+  attachment. Vary the authorized catalog size while holding accessed
+  rows fixed, then vary rows with a fixed catalog. Include first reads,
+  unchanged borrows, first reads after each mutation, private updates,
+  rollback and changed versus unchanged writes. Restart and verify the
+  committed result independently. Use an idle window to detect background
+  work and split foreground critical paths from aggregate counters.
+- [ ] Run the ordinary builds first and repeat with probes. Use elapsed
+  samples from ordinary builds for ranking. If a stage alone exceeds
+  the whole budget, split it at the next owner boundary. Prioritize
+  the largest reproducible cost. For each candidate, subtract only its
+  non-overlapping critical path time per sample and recompute p95. If
+  even removing that cost would miss the target, identify the next
+  required change before starting the first. Verify gains with the
+  complete path. Reject work shifted to cleanup, the next call or
+  recovery without a lower total.
+
+**Read experiments — one change per review**
+
+- [ ] **Admission.** [`Executor.execute`](../../packages/zig/transit-sql-client/src/Executor.zig)
+  sends a token. [`Registry.execute`](../../packages/zig/transit-sql-service/src/Registry.zig)
+  searches for an earlier decision before preparation. `Executor.read`
+  checks the prepared description but also prepares and releases a
+  handle for each call. Compare those paths with a retained handle and
+  identical fixed SELECTs sent with and without a token using the same
+  decoder. Count prepares, executes, fetches and releases separately.
+  Require evidence of a saved exchange or lookup before adding an API.
+- [ ] **One read submission.** Start with a local, single-Table SELECT.
+  Require the service to classify the bound operation before execution.
+  Reuse the [native session contract](../../contracts/SQL_SESSION_V1.md)
+  only if it can enforce read intent. Otherwise review the contract,
+  rejection fixtures and SDK binding together with [M9](09-client-foundation-and-language-apis.md).
+  Reject mutations, transaction control and effectful workloads before
+  dispatch, including misleading text and changed bindings. Never remove
+  tokens from general execution or infer authority from SQL spelling.
+  Preserve [ordinal retry and completion](../../contracts/SQL_SESSION_V1.md#logical-results-and-fetch-acknowledgement).
+  A lost interactive read cannot silently select another cut.
+- [ ] **Client and wire cost.** If the native gap persists with equivalent
+  owner work, count round trips, frame copies and allocations per result.
+  Execute already carries batch zero. For a known final data batch verify
+  zero successor fetches and time `close_result` separately. Test reusing
+  bounded decode buffers, then reducing frame writes per exchange.
+  Check short writes, lost batches, repeated fetches, terminal release,
+  cancellation and a slow reader. Bound retained bytes per session and
+  verify that a second command cannot consume the first command's result.
+- [ ] **Local reads.** Count the calls made by [`Session.current`](../../packages/zig/transit-sql-service/src/Session.zig),
+  binding and [`ReadCache`](../../packages/zig/transit-sql/src/ReadCache.zig).
+  If repeated local calls dominate, test one bounded owner observation
+  for compatible checks at the same authority point. Preserve signing,
+  credential and policy checks, activation fencing and revalidation
+  before disclosure. Race revocation and a changed frontier with buffered
+  output. A prepared handle must see a later write on a new execution.
+  A retained cursor must keep its original cut.
+- [ ] **Private reads.** [Preparation](../../packages/zig/transit-query-direct/src/DirectTablePrepared.zig)
+  obtains metadata. `Session.acquireTransactionPin` looks up the binding
+  again. Count repeated [workspace recovery](../../packages/zig/transit-catalog/src/DirectTransactionRead.zig)
+  through [catalog resolution and overlay](../../packages/zig/transit-catalog/src/DirectCatalog.zig).
+  First test reusing freshly checked private metadata within one command.
+  Then test one bounded reconstruction per owner dispatch if it still
+  dominates. Require the exact transaction, revision, definition, source
+  pin, private root and current rights. Reject pending work and stale
+  revisions. Exercise savepoint rollback, conflicting updates, cancellation,
+  schema replacement and memory exhaustion against the original path.
+
+**Transaction and storage experiments**
+
+- [ ] **Control cost.** [BEGIN](../../contracts/SQL_SESSION_V1.md#table-transactions-and-recovery)
+  acquires the authorized catalog set even when no rows are read.
+  Separate selection and pinning from [binding, advancing and observing](../../packages/zig/transit-sql/src/DatabaseRuntime.zig)
+  the frozen call and [attaching its result](../../packages/zig/transit-sql-service/src/SessionTransaction.zig).
+  If repeat inspection dominates, test returning verified current state
+  from the same owner operation for a fresh completion. Keep the original
+  inspection on replay or uncertainty. A replayed BEGIN must never
+  reattach a closed transaction. If catalog size dominates, test bounded
+  acquisition batches over the identical selected set. Never defer
+  selection to first use or substitute an autocommit read.
+- [ ] **Settlement steps.** [`TransactionWork.advance`](../../packages/zig/transit-sql/src/TransactionWork.zig)
+  requests eight steps. [`settleTransactionBounded`](../../packages/zig/transit-catalog/src/DirectCatalog.zig)
+  spends that allowance across preparation and cleanup, including
+  read participants. Check 1, 4, 5, 8, 9 and 16 participants to cross
+  both the two-pass and preparation limits. Record steps consumed,
+  repeated opens, page publications and follow-up calls. Time the
+  original decision, client completion and end of cleanup separately.
+  If page reads dominate, test sharing immutable participant pages
+  within one advance. If resuming dominates, test a bounded continuation
+  from the durable cursor without reopening unrelated participants.
+  Preserve the work limit. Compete with another session and interrupt before
+  and after the decision with cleanup still due.
+- [ ] **Transaction floor.** If binding and settling an empty transaction
+  already exceed the read-only budget, count serial decisions and barriers
+  separately at BEGIN and COMMIT. With [M5](05-transactions-and-atomic-composition.md),
+  test combining adjacent records under one durable owner where the
+  same original outcomes remain independently recoverable. Prove recovery
+  after each lost reply and crash before extending the change to reads.
+- [ ] **Durable changes.** Trace eligible single-partition DML separately
+  from split commands and explicit transactions.
+  Measure the synchronous floor with one writer on the target device.
+  For post-write reads, [prior storage attribution](../history/qualification/performance.md#storage-work-per-verified-table-read--2026-12-23)
+  found 48–57 syncs on replacement and none on unchanged borrows.
+  Repeat that distinction before testing [M3's publication batching](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read).
+  Prove original pin and decision recovery at every changed barrier.
+  If the floor exceeds the target, keep the miss visible and review
+  the publication protocol or device profile with its owner. Async
+  acknowledgement and waiting for another writer cannot qualify.
 
 ### 3. Complete connection continuations and preserve pure command engines
 
@@ -1025,6 +1179,32 @@ milestone and index Completed only when their required gates actually pass.
   through their owning checks before declaring the profile complete.
 - [ ] Link executed results, update the public owners, and review every delivery
   and acceptance item before changing the milestone and index to Completed.
+
+### Installed SQL latency decisions
+
+- [ ] Freeze the [workload and targets](#installed-sql-latency-plan) before
+  timing. On an otherwise idle host use at least three alternating
+  control/candidate pairs with 100 measured operations per arm and case
+  per pair. Rotate client order within both arms. Share an unchanged
+  installation for warm reads. Give mutations equivalent fresh stores
+  and verify identical starting state. Separate the first read after
+  restart or change, warm-up, and steady samples. Record every attempt.
+- [ ] Report paired and pooled p50 and p95 using nearest rank, maxima,
+  failures and [resource costs](#performance-objectives-and-experiment-design).
+  Compare complete transactions directly. Require the absolute limit in
+  every candidate arm. For each percentile first measure the largest
+  absolute gap between identical control runs with reversed client order.
+  Require the native lead over wire to exceed that gap in every pair
+  before claiming a win. Mixed results leave the relevant goal open.
+  Keep memory-backed diagnostics separate from the physical disk gate.
+- [ ] Reject any improvement with incomplete coverage, a wrong count,
+  stale disclosure, an unresolved outcome or a regression in durability,
+  deadline enforcement, control progress or bounded cleanup. Inject lost
+  replies before and after admission, restart, then resolve by original
+  identity. Check that a rival token binding cannot publish a second
+  result. Rerun the [validation gates](#validation-and-completion) and
+  [M6 console checks](06-streams-queues-and-durable-runtime.md#acceptance-on-the-sdk-pin)
+  on the qualifying pair. Record remaining misses by owner.
 
 ### Validation and completion
 
