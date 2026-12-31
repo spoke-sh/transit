@@ -190,3 +190,47 @@ test "transaction preparation requires exact complete membership and original at
     try prepared.put(preparation(3, frozen));
     try t.expectError(error.IncompleteTransactionPreparation, participants.requireComplete(&prepared, begin(selected), frozen));
 }
+
+test "transaction directory retries an entry after partial batch publication on disk" {
+    const Objects = s.TransitObjectStore;
+    const Partial = struct {
+        fn put(ctx: *anyopaque, batch: []const Objects.ImmutablePut, output: []Objects.ObjectMeta) !void {
+            const backend: *s.LocalSegmentStore.LocalSegmentStore = @ptrCast(@alignCast(ctx));
+            try t.expectEqual(2, batch.len);
+            try t.expect(std.mem.startsWith(u8, batch[0].key, "transaction-directory/"));
+            try t.expect(std.mem.startsWith(u8, batch[1].key, "data-index/"));
+            try backend.putImmutableBatch(batch[0..1], output[0..1]);
+            return error.InputOutput;
+        }
+    };
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var before: x.Directory = undefined;
+    {
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var store = objects.objectStore();
+        var calls = store.vtable.*;
+        store.vtable = &calls;
+        var directory = try D.init(t.allocator, store, identity, .participants, 2, 1, 1024 * 1024);
+        defer directory.deinit();
+        try directory.put(participant(1));
+        before = try directory.seal();
+        calls.putImmutableBatch = Partial.put;
+        try t.expectError(error.InputOutput, directory.put(participant(2)));
+        try t.expectEqualDeep(before, try directory.commitment());
+        try t.expect(try directory.getTable(2) == null);
+    }
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var recovered = try D.init(t.allocator, objects.objectStore(), identity, .participants, 2, 0, 1024 * 1024);
+    defer recovered.deinit();
+    try recovered.restore(before);
+    try t.expectEqualDeep(participant(1), (try recovered.getTable(1)).?);
+    try t.expect(try recovered.getTable(2) == null);
+    try recovered.put(participant(2));
+    const after = try recovered.seal();
+    try recovered.put(participant(2));
+    try t.expectEqualDeep(after, try recovered.commitment());
+    try t.expectEqualDeep(participant(2), (try recovered.getTable(2)).?);
+}

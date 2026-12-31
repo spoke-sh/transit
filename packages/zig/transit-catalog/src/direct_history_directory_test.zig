@@ -224,3 +224,43 @@ test "historical directory verifies actual declaration and unflushed pinned inte
     };
     return error.MissingHistoricalTestArtifact;
 }
+
+test "historical directory refuses a partial batch without advancing any index" {
+    const Objects = s.TransitObjectStore;
+    const Partial = struct {
+        fn put(ctx: *anyopaque, batch: []const Objects.ImmutablePut, output: []Objects.ObjectMeta) !void {
+            const backend: *s.LocalSegmentStore.LocalSegmentStore = @ptrCast(@alignCast(ctx));
+            try t.expect(batch.len >= 3);
+            try t.expect(std.mem.startsWith(u8, batch[0].key, "catalog-history/"));
+            for (batch[1..]) |item| try t.expect(std.mem.startsWith(u8, item.key, "data-index/"));
+            try backend.putImmutableBatch(batch[0..2], output[0..2]);
+            return error.InputOutput;
+        }
+    };
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+    defer objects.deinit();
+    var store = objects.objectStore();
+    var calls = store.vtable.*;
+    store.vtable = &calls;
+    var history = try H.init(t.allocator, store, owner, 1, .selection, 2, 1, 1024 * 1024);
+    defer history.deinit();
+    const first = try entry(1, .selection);
+    const empty = try history.commitment();
+    calls.putImmutableBatch = Partial.put;
+    try t.expectError(error.InputOutput, history.put(first));
+    try t.expectEqualDeep(empty, try history.commitment());
+    try t.expect(try history.get(1) == null);
+    try t.expect(try history.lookup(1, first.properties.name) == null);
+    try t.expect(try history.namespace(1) == null);
+    try t.expect(try history.namespaceByName(first.namespace.name) == null);
+    calls.putImmutableBatch = objects.objectStore().vtable.putImmutableBatch;
+    try history.put(first);
+    const reference = try history.seal();
+    var recovered = try H.init(t.allocator, objects.objectStore(), owner, 1, .selection, 2, 0, 1024 * 1024);
+    defer recovered.deinit();
+    try recovered.restore(reference);
+    try t.expectEqualDeep(first, (try recovered.get(1)).?);
+    try t.expectEqualDeep(first, (try recovered.lookup(1, first.properties.name)).?);
+    try t.expectEqualDeep(first.namespace, (try recovered.namespace(1)).?);
+    try t.expectEqualDeep(first.namespace, (try recovered.namespaceByName(first.namespace.name)).?);
+}
