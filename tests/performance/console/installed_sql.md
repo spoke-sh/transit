@@ -66,12 +66,16 @@ just test installed-sql-latency .cache/sql/five.jsonl --observe-tables 5 --round
 
 The [observer](sql_work.py) accepts 1 through 16 visible Tables, the mixed
 profile and up to four sweeps. It verifies the visible names with the
-console. This count is independent of how many participants actually
-prepare or publish. An idle window precedes each session's commands.
+console. In this Table-only fixture every fresh BEGIN must enumerate
+those objects and acquire exactly the granted set. The fixture checks
+an ordinal mask for `items` and `extra1` through `extra15`. If selection
+repeats before admission, retain the total work across passes and check
+the single acquired set independently. An idle window
+precedes each session's commands.
 Each statement gets its own bounded window, joined to a single sidecar
 record by a private ticket. The driver checks the total Table dispatches
 against installation placement counters and checks storage totals by
-native operation and owner. Deployment status switches the observer
+operation, owner and transaction stage. Deployment status switches the observer
 before sampling placement. The two samples around the statement (`inner`)
 bound dispatches from below, while `placement` also covers opening and
 closing the window. Differences between these bounds can include
@@ -82,10 +86,37 @@ between calls, so this mode produces no latency percentiles.
 `calls` separates client recovery work, transaction inspection, advancing
 the transaction, control calls (`settle`), outcome checks and Table reads.
 These are dispatch attempts. They cannot establish the number of durable
-decisions or the number of steps inside one advance. Only native requests
-and their joined children carry a foreground identifier. A marked
-maintenance task goes in `background`. PostgreSQL and all other unmarked
-activity share `unassigned`. Even on a fresh store, those counts are
-installation observations and cannot be ascribed to an individual wire
-request. Do not subtract the idle window or sum concurrent worker time
-to estimate elapsed time.
+decisions or the number of steps inside one advance. Each window
+requires either a native execute or one blocking wire command, except
+for the idle control. These scopes include joined children. Marked
+maintenance goes in `background` and unrelated unmarked work stays in
+`unassigned`. Cleanup outside the request may continue independently.
+
+`transaction` counts catalog entries examined, participants selected
+and acquired, reused pins, advances, preparation and release steps.
+`decided` counts advances reaching cleanup, including resumptions.
+`drained` counts advances completing cleanup. Each advance has eight
+steps shared between preparation and release. Compare the pending flag
+on the native reply with the wire driver's progress through cleanup.
+
+Stage times include nested work. For example, acquisition includes
+pinning and both directory updates. Sync and WAL counts belong to the
+innermost stage. Within that stage `sync_ns` measures the union of
+observed sync intervals, including failed attempts. This includes
+observer overhead and can overlap useful work. Do not sum stage times
+or infer serial dependencies from sync counts.
+
+### Compare grants on one catalog
+
+```sh
+just test installed-sql-latency .cache/sql/grants.jsonl --observe-tables 9 --grant-tables 4 --rounds 2
+```
+
+This separate read-only control enrolls a second PostgreSQL account on
+the same installation. Grant SELECT on `items` and the first three extra
+Tables in this example. Both sessions read the same row, run empty and
+one-read transactions and check the row again after restart. The next
+round reverses session order on a fresh installation. Vary the granted
+count with the catalog fixed, then hold the grants fixed while adding
+inaccessible objects. Preserve matching ordinary mixed runs for write
+and rollback evidence.

@@ -5698,6 +5698,7 @@
         "DirectCatalogRecords.zig",
         "DirectCatalogStore.zig",
         "DirectTableTokens.zig",
+        "root",
         "root.zig",
         "std"
       ]
@@ -7013,7 +7014,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 119,
+        "try": 120,
         "catch": 0
       },
       "imports": [
@@ -10678,6 +10679,7 @@
         "catch": 0
       },
       "imports": [
+        "root",
         "root.zig",
         "std"
       ]
@@ -37707,6 +37709,7 @@
         "catch": 2
       },
       "imports": [
+        "root",
         "std",
         "transit_postgres"
       ]
@@ -39923,6 +39926,7 @@
         "catch": 0
       },
       "imports": [
+        "root",
         "root.zig",
         "std"
       ]
@@ -40255,6 +40259,7 @@
         "catch": 26
       },
       "imports": [
+        "root",
         "root.zig",
         "std",
         "transit_client"
@@ -51178,7 +51183,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 68,
+        "try": 69,
         "catch": 1
       },
       "imports": [

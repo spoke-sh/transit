@@ -57,7 +57,10 @@ class ReadWork(unittest.TestCase):
         _, _, ticket, row, _ = next(self.rows())
         calls = {key: dict.fromkeys(sql_work.ACTIONS, 0) for key in sql_work.SCOPES}
         calls['foreground']['lookup'] = 1
-        window = dict(work=row, calls=calls)
+        tx = dict.fromkeys(sql_work.FIELDS, 0)
+        tx['stages'] = {key: dict.fromkeys(sql_work.COST, 0) for key in sql_work.STAGES}
+        tx['stages']['other'].update(syncs=8, wal=4)
+        window = dict(work=row, calls=calls, transaction=tx)
 
         def accept(item, total=1, native=True, verifier=None, inner=None):
             sql_work.check(verifier or read_work.Verifier({}), ticket, item,
@@ -72,6 +75,18 @@ class ReadWork(unittest.TestCase):
         for field in ['lost', 'joined', 'finished', 'execute']:
             with self.assertRaises(ValueError):
                 accept(dict(window, work=dict(row, **{field: row[field]+1})))
+        wire = dict(window, work=dict(row, requests=0, finished=0, execute=0), transaction=dict(tx, wire=1))
+        accept(wire, native=False)
+        with self.assertRaises(ValueError):
+            accept(wire)
+        for field in ['selected', 'retained', 'allowance', 'prepared', 'released', 'decided', 'drained']:
+            with self.assertRaises(ValueError):
+                accept(dict(window, transaction=dict(tx, **{field: 1})))
+        for field in ['syncs', 'sync_ns', 'wal', 'elapsed_ns']:
+            invalid = copy.deepcopy(window)
+            invalid['transaction']['stages']['selection'][field] = 1
+            with self.assertRaises(ValueError):
+                accept(invalid)
         calls['unassigned']['bind'] = True
         with self.assertRaises(ValueError):
             accept(window, total=2)

@@ -62,6 +62,7 @@ pub fn main(init: std.process.Init) !void {
     vtable.fileSync = Counter.barrier;
     const fake: Io = .{ .userdata = init.io.userdata, .vtable = &vtable };
     ReadWork.configure(fake, path, false);
+    ReadWork.trace_transactions = true;
     const io = ReadWork.storageIo(fake);
     try dir.writeFile(init.io, .{ .sub_path = "request", .data = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" });
     ReadWork.boundary();
@@ -73,6 +74,8 @@ pub fn main(init: std.process.Init) !void {
         defer request.restore();
         const item = ReadWork.owner(.objects);
         defer item.restore();
+        const phase = ReadWork.span(.pin);
+        defer phase.finish();
         try Counter.files[0].writePositionalAll(io, "12345", 0);
         try std.testing.expectError(error.InputOutput, storage.SyncBatch.sync(io, Counter.files[0..2]));
         try expect(Counter.synced[0] and Counter.synced[1]);
@@ -83,9 +86,21 @@ pub fn main(init: std.process.Init) !void {
     ReadWork.boundary();
     var bytes: [16384]u8 = undefined;
     const data = try dir.readFile(init.io, "result", &bytes);
-    const result = try std.json.parseFromSlice(ReadWork.Report, init.gpa, data, .{});
+    const Window = struct {
+        work: ReadWork.Report,
+        transaction: struct {
+            stages: struct {
+                pin: struct { spans: u64, syncs: u64, sync_ns: u64, elapsed_ns: u64 },
+                other: struct { syncs: u64 },
+            },
+        },
+    };
+    const result = try std.json.parseFromSlice(Window, init.gpa, data, .{ .ignore_unknown_fields = true });
     defer result.deinit();
-    const row = result.value;
+    const row = result.value.work;
+    const stages = result.value.transaction.stages;
+    try expect(stages.pin.spans == 1 and stages.pin.syncs == 2 and stages.other.syncs == 0);
+    try expect(stages.pin.sync_ns > 0 and stages.pin.sync_ns <= stages.pin.elapsed_ns);
     const objects = row.owners.objects;
     try expect(row.lost == 0 and row.children == 2 and row.joined == 2);
     try expect(Counter.synced[2] and row.background.file_ok == 1 and row.background.file_failed == 0);

@@ -1,7 +1,7 @@
 //! Private to the installed fault fixture. The driver brackets exactly one
-//! console call with two existing placement observations. The bracket selects
-//! requests, never assigns IO: only a matching native session and its joined
-//! children carry the foreground ordinal. No diagnostic output goes on a wire.
+//! call with two existing placement observations. The SQL fixture also tags
+//! the blocking wire driver. Only explicit requests and their joined children
+//! carry foreground ordinals. No diagnostic output goes on a wire.
 const std = @import("std");
 const Io = std.Io;
 const Owner = enum { catalog, table, inventory, objects, other };
@@ -112,6 +112,124 @@ const Calls = struct {
 };
 var calls: struct { foreground: Calls = .{}, background: Calls = .{}, unassigned: Calls = .{} } = .{};
 
+const Stage = enum {
+    claim,
+    lookup,
+    bind,
+    reread,
+    adopt,
+    selection,
+    admission,
+    acquire,
+    pin,
+    sources,
+    history,
+    publish,
+    freeze,
+    prepare,
+    decision,
+    cleanup,
+    workspace,
+    other,
+};
+const Cost = struct {
+    spans: u64 = 0,
+    elapsed_ns: u64 = 0,
+    syncs: u64 = 0,
+    sync_ns: u64 = 0,
+    wal: u64 = 0,
+};
+const Transaction = struct {
+    wire: u64 = 0,
+    examined: u64 = 0,
+    selected: u64 = 0,
+    acquired: u64 = 0,
+    members: u64 = 0,
+    retained: u64 = 0,
+    advances: u64 = 0,
+    allowance: u64 = 0,
+    prepared: u64 = 0,
+    released: u64 = 0,
+    decided: u64 = 0,
+    drained: u64 = 0,
+    stages: std.enums.EnumFieldStruct(Stage, Cost, .{}) = .{},
+};
+var transaction: Transaction = .{};
+
+// Time the union of overlapping sync calls per stage. SyncBatch workers
+// inherit their parent's stage and join before the next stage begins.
+const Wait = struct { active: usize = 0, since: Io.Timestamp = undefined };
+var waits: [@typeInfo(Stage).@"enum".field_names.len]Wait = @splat(.{});
+
+fn cost() *Cost {
+    return switch (current.stage) {
+        inline else => |tag| &@field(transaction.stages, @tagName(tag)),
+    };
+}
+
+pub fn observe(comptime field: []const u8, amount: u64) void {
+    if (!trace_transactions or current.ordinal == 0) return;
+    mutex.lockUncancelable(original);
+    defer mutex.unlock(original);
+    if (foreground()) add(&@field(transaction, field), amount);
+}
+
+// Only the fixture ordinal leaves the process. A substituted or unexpected
+// name cannot satisfy a check for the same cardinality of selected Tables.
+pub fn member(name: []const u8) void {
+    if (!trace_transactions or current.ordinal == 0) return;
+    const ordinal: u6 = for (0..16) |i| {
+        var buffer: [8]u8 = undefined;
+        const expected = if (i == 0) "items" else std.fmt.bufPrint(&buffer, "extra{d}", .{i}) catch unreachable;
+        if (std.mem.eql(u8, expected, name)) break @intCast(i);
+    } else 16;
+    mutex.lockUncancelable(original);
+    defer mutex.unlock(original);
+    if (foreground()) transaction.members |= @as(u64, 1) << ordinal;
+}
+
+pub fn wire() Context {
+    const previous = current;
+    if (!trace_transactions or directory == null) return previous;
+    mutex.lockUncancelable(original);
+    defer mutex.unlock(original);
+    if (active) {
+        current = .{ .ordinal = report.ordinal };
+        add(&transaction.wire, 1);
+    }
+    return previous;
+}
+
+// Span times include nested spans. IO belongs exclusively to the innermost
+// stage, including on an error return.
+pub const Span = struct {
+    previous: Stage,
+    start: ?Io.Timestamp,
+
+    pub fn finish(self: Span) void {
+        const start = self.start orelse return;
+        defer current.stage = self.previous;
+        const end = Io.Clock.awake.now(original);
+        mutex.lockUncancelable(original);
+        defer mutex.unlock(original);
+        if (!foreground() or current.stage == .other) return;
+        add(&cost().spans, 1);
+        add(&cost().elapsed_ns, Timer.elapsed(start, end));
+    }
+
+    pub fn next(self: *Span, stage: Stage) void {
+        self.finish();
+        self.* = span(stage);
+    }
+};
+
+pub fn span(stage: Stage) Span {
+    const previous = current.stage;
+    if (!trace_transactions or current.ordinal == 0) return .{ .previous = previous, .start = null };
+    current.stage = stage;
+    return .{ .previous = previous, .start = Io.Clock.awake.now(original) };
+}
+
 pub fn configure(io: Io, path: []const u8, check: bool) void {
     io.randomSecure(std.mem.asBytes(&labels)) catch return;
     original = io;
@@ -148,6 +266,8 @@ pub fn boundary() void {
         @memcpy(&ticket, marker);
         report = .{ .ordinal = report.ordinal + 1, .ticket = &ticket, .activation = labels[0], .session = labels[1] };
         calls = .{};
+        transaction = .{};
+        waits = @splat(.{});
         active = true;
         return;
     }
@@ -157,14 +277,18 @@ pub fn boundary() void {
         return;
     }
     active = false;
+    for (waits) |wait| if (wait.active != 0) {
+        report.lost = 1;
+    };
     if (marker.len != 0) report.lost = 1;
     const frozen = report;
     const frozen_calls = calls;
+    const frozen_transaction = transaction;
     mutex.unlock(original);
     var buffer: [16384]u8 = undefined;
     var output = Io.Writer.fixed(&buffer);
     if (trace_transactions) {
-        std.json.Stringify.value(.{ .work = frozen, .calls = frozen_calls }, .{}, &output) catch return;
+        std.json.Stringify.value(.{ .work = frozen, .calls = frozen_calls, .transaction = frozen_transaction }, .{}, &output) catch return;
     } else std.json.Stringify.value(frozen, .{}, &output) catch return;
     const file = dir.createFile(original, "result", .{ .exclusive = true, .permissions = .fromMode(0o600) }) catch return;
     defer file.close(original);
@@ -176,6 +300,7 @@ pub const Context = struct {
     background: bool = false,
     owner: Owner = .other,
     operation: Operation = .other,
+    stage: Stage = .other,
 
     pub fn restore(self: Context) void {
         current = self;
@@ -278,6 +403,7 @@ fn record(delta: Storage) void {
         };
         merge(item, delta);
         merge(&dispatch().io, delta);
+        if (trace_transactions) add(&cost().wal, delta.logical);
     } else merge(if (current.background) &report.background else &report.unassigned, delta);
 }
 
@@ -309,8 +435,26 @@ fn positional(raw: ?*anyopaque, file: Io.File, header: []const u8, data: []const
     return result;
 }
 
+fn barrier(entering: bool) void {
+    if (!trace_transactions or current.ordinal == 0) return;
+    mutex.lockUncancelable(original);
+    defer mutex.unlock(original);
+    if (!foreground()) return;
+    const wait = &waits[@backingInt(current.stage)];
+    if (entering) {
+        if (wait.active == 0) wait.since = Io.Clock.awake.now(original);
+        wait.active += 1;
+        add(&cost().syncs, 1);
+    } else {
+        wait.active -= 1;
+        if (wait.active == 0) add(&cost().sync_ns, Timer.elapsed(wait.since, Io.Clock.awake.now(original)));
+    }
+}
+
 fn sync(raw: ?*anyopaque, file: Io.File) Io.File.SyncError!void {
+    barrier(true);
     const result = original.vtable.fileSync(raw, file);
+    barrier(false);
     const failed: u64 = if (result) 0 else |_| 1;
     const protection = original.swapCancelProtection(.blocked);
     defer _ = original.swapCancelProtection(protection);

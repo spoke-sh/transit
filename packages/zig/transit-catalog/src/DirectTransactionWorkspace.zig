@@ -1,6 +1,7 @@
 //! Catalog-owned private statement progress. Immutable records are reachable
 //! only through an accepted transaction token; staging is never publication.
 const std = @import("std");
+const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").ReadWork else void;
 const c = @import("root.zig");
 const p = c.protocol;
 const s = c.storage;
@@ -162,6 +163,8 @@ pub fn load(comptime T: type, allocator: std.mem.Allocator, objects: s.TransitOb
 }
 
 pub fn recover(allocator: std.mem.Allocator, objects: s.TransitObjectStore.ObjectStore, progress: c.DirectClientToken.Progress) !Head {
+    const timer = if (ReadWork != void) ReadWork.span(.workspace);
+    defer if (ReadWork != void) timer.finish();
     const reference = progress.record orelse return error.TransactionCutNotAcquired;
     if (reference.format == c.DirectTransactionControl.format) return error.TransactionFrozen;
     if (reference.format == c.DirectTransaction.Acquired.format)

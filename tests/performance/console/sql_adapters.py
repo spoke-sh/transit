@@ -61,9 +61,10 @@ def check_pg(pq, result, statement, position):
 
 
 @contextmanager
-def postgres(port, password):
+def postgres(port, password, user='observer'):
     from psycopg import pq
-    options = (f'hostaddr=127.0.0.1 port={port} user=observer dbname=transit '
+    require(user in ('observer', 'reader'), 'Unknown fixture account')
+    options = (f'hostaddr=127.0.0.1 port={port} user={user} dbname=transit '
                f'password={password} sslmode=disable connect_timeout=5').encode()
     created = now()
     connection = pq.PGconn.connect(options)

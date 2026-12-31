@@ -153,7 +153,7 @@ fn stage(self: *Self, comptime T: type, value: T) !d.Content {
     const encoded = try encode(T, value, &bytes);
     const content: d.Content = .{ .bytes = encoded.len, .sha256 = r.hash(encoded) };
     var name: [96]u8 = undefined;
-    const stored = try self.objects.putImmutable(try objectKey(content, &name), encoded, content.sha256);
+    const stored = try self.index.stageObject(try objectKey(content, &name), encoded, content.sha256);
     if (stored.size != content.bytes or !std.mem.eql(u8, &stored.sha256, &content.sha256)) return error.InvalidHistoricalArtifact;
     return content;
 }
@@ -238,9 +238,13 @@ pub fn put(self: *Self, value: Entry) !void {
     if (known_namespace) |known| {
         if (!std.meta.eql(known, value.namespace)) return error.HistoricalNamespaceConflict;
     }
-    const stored = try reference(try self.stage(Entry, value));
-    try self.index.begin(self.index_work_bytes);
+    // Stage this entry and its index paths under one bounded owner. Only
+    // a successful flush makes the new root available to later operations.
+    var batch: s.TreeStore.Batch = .{};
+    try self.index.beginBatch(self.index_work_bytes, &batch);
     defer self.index.end();
+    errdefer self.index.clearDerived();
+    const stored = try reference(try self.stage(Entry, value));
     var next = self.root;
     next.objects = try self.tree().put(next.objects, try idKey(object), stored);
     next.names = try self.tree().put(next.names, try r.nameKey(value.namespace.id, value.properties.name), stored);
@@ -250,6 +254,7 @@ pub fn put(self: *Self, value: Entry) !void {
         next.namespace_count += 1;
     }
     next.count += 1;
+    try self.index.flush();
     self.root = next;
 }
 pub fn commitment(self: *const Self) !Reference {

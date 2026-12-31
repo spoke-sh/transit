@@ -153,7 +153,7 @@ fn stage(self: *Self, value: anytype) !d.Content {
     const encoded = try encode(value, &bytes);
     const content: d.Content = .{ .bytes = encoded.len, .sha256 = hash(encoded) };
     var name: [96]u8 = undefined;
-    const stored = try self.objects.putImmutable(try objectKey(content, &name), encoded, content.sha256);
+    const stored = try self.index.stageObject(try objectKey(content, &name), encoded, content.sha256);
     if (stored.size != content.bytes or !std.mem.eql(u8, &stored.sha256, &content.sha256)) return error.InvalidTransactionDirectory;
     return content;
 }
@@ -243,10 +243,15 @@ pub fn put(self: *Self, entry: Entry) !void {
             return error.TransactionIdentityConflict;
     }
     if (self.root.count >= self.entry_limit) return error.TransactionParticipantLimit;
-    const content = try self.stage(entry);
-    try self.index.begin(self.index_work_bytes);
+    // Stage this entry and its index paths under one bounded owner. Only
+    // a successful flush makes the new root available to later operations.
+    var batch: TreeStore.Batch = .{};
+    try self.index.beginBatch(self.index_work_bytes, &batch);
     defer self.index.end();
+    errdefer self.index.clearDerived();
+    const content = try self.stage(entry);
     const next = try self.tree().put(self.root.entries, try entryKey(cursorOf(entry.target())), try reference(content));
+    try self.index.flush();
     self.root.entries = next;
     self.root.count += 1;
     self.root.writes += @intFromBool(entry.writes());
