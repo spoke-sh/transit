@@ -61,6 +61,11 @@ class Verifier:
         """Check the join and all labels before exposing even a failed observation."""
         index = len(self.tickets)
         require(index < len(EXPECTED) and (cycle, case) == EXPECTED[index], 'Wrong statement order')
+        return self.inspect_window(ticket, row)
+
+    def inspect_window(self, ticket, row):
+        """Check ticket, continuity and storage totals independently of the workload."""
+        index = len(self.tickets)
         require(row.keys() == set(FIELDS) | {'ticket', 'operations', 'owners', 'background', 'unassigned'},
                 'Invalid diagnostic fields')
         numbers({key: row[key] for key in FIELDS}, FIELDS)

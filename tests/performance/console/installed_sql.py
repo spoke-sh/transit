@@ -15,7 +15,7 @@ import time
 from harness.processes import children, command
 from interfaces.cli.table_console import records
 from interfaces.installation.server import Fixture
-from performance.console import sql_adapters, sql_cases
+from performance.console import sql_adapters, sql_cases, sql_work
 from performance.console.console_latency import digest
 from performance.console.resources import cpu_observer
 from performance.console.sql_cases import read, require
@@ -45,7 +45,7 @@ def verify(fixture):
     require(records(result) == [dict(id='1', value='10')], 'Independent readback failed')
 
 
-def session(fixture, credentials, args, client, restart, record, emit):
+def session(fixture, credentials, args, client, restart, record, emit, work_path=None):
     record.clear()
     record.update(stage='open', client=client, restart=restart)
     connection = (sql_adapters.native(args.client, fixture) if client == 'native'
@@ -58,12 +58,18 @@ def session(fixture, credentials, args, client, restart, record, emit):
         node_cpu, client_cpu = cpu_observer(node), cpu_observer(pid)
         node_start, client_start = node_cpu(), client_cpu()
         emit('open', client=client, restart=restart, ns=opened)
+        if work_path:
+            sql_work.observe(fixture, work_path, client, execute, args.repeats, record, emit)
+            cases = ()
         for ordinal, (case, statements) in enumerate(cases, 1):
             record.update(stage='execute', case=case, ordinal=ordinal)
             emit('attempt', **record)
             result = execute(statements)
             sql_cases.checked(result, ordinal, statements, client)
-            emit('sample', client=client, case=case, **result)
+            if args.observe_tables:
+                emit('verified', client=client, case=case)
+            else:
+                emit('sample', client=client, case=case, **result)
         record.update(stage='close')
         used = dict(node_cpu_s=node_cpu()-node_start, client_cpu_s=client_cpu()-client_start)
         for name, owner in [('node', node), ('caller', pid)]:
@@ -77,6 +83,7 @@ def installation(args, clients, emit, record):
     success = False
     try:
         credentials = configure(fixture)
+        work_path = sql_work.prepare(fixture) if args.observe_tables else None
         record.update(stage='startup')
         fixture.start()
         fixture.ready()
@@ -87,9 +94,11 @@ def installation(args, clients, emit, record):
         completion = seeded['completion']
         require(completion['outcome'] == 'applied' and completion['counts'] ==
                 dict(changed='1', matched='1'), 'Wrong initial counts')
+        if work_path:
+            sql_work.seed(fixture, args.observe_tables)
         verify(fixture)
         for client in clients:
-            session(fixture, credentials, args, client, False, record, emit)
+            session(fixture, credentials, args, client, False, record, emit, work_path)
         record.clear()
         record.update(stage='confirm')
         verify(fixture)
@@ -134,12 +143,14 @@ def run(args, stream):
             require(definitions[0] == definitions[-1], 'Mixed installation definitions')
         if event == 'sample':
             samples.append(dict(round=index, **fields))
+        if event in ('work', 'verified'):
+            samples.append((index, fields['client'], fields['case'], fields.get('step')))
         print(json.dumps(dict(event=event, round=index, monotonic_ns=time.monotonic_ns(), **fields)),
               file=stream, flush=True)
 
     index = 0
     try:
-        emit('manifest', profile=args.profile, repeats=args.repeats, rounds=args.rounds,
+        emit('manifest', observe_tables=args.observe_tables, profile=args.profile, repeats=args.repeats, rounds=args.rounds,
              machine=platform.machine(), system=platform.release(), python=platform.python_version(),
              storage_parent=str(args.parent), libpq=pq.version(), server_sha256=digest(args.server),
              client_sha256=digest(args.client), revision=subprocess.check_output(
@@ -147,7 +158,7 @@ def run(args, stream):
              tracked_changes=bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT)),
              server_version=subprocess.check_output([args.server, '--version'], text=True, stderr=subprocess.STDOUT).strip(),
              sources={path.name: digest(path) for path in
-                      (Path(__file__), Path(sql_cases.__file__), Path(sql_adapters.__file__),
+                      (Path(__file__), Path(sql_cases.__file__), Path(sql_adapters.__file__), Path(sql_work.__file__),
                        Path(__file__).with_name('sql_client.zig'))})
         for index in range(args.rounds):
             for group in sql_cases.groups(args.profile, index):
@@ -155,6 +166,10 @@ def run(args, stream):
                 installation(args, group, emit, record)
         record.clear()
         record.update(stage='summary')
+        if args.observe_tables:
+            sql_work.complete(samples, args.repeats, args.rounds)
+            emit('observed', windows=sum(step is not None for _, _, _, step in samples))
+            return
         summary = sql_cases.summarize(samples, args.profile, args.repeats, args.rounds)
         emit('complete', summary=summary)
     except Exception as error:
@@ -171,7 +186,10 @@ def main():
     parser.add_argument('--profile', choices=['warm', 'mixed'], default='mixed')
     parser.add_argument('--repeats', type=int, default=1, choices=range(1, 101), metavar='1..100')
     parser.add_argument('--rounds', type=int, default=2, choices=range(1, 11), metavar='1..10')
+    parser.add_argument('--observe-tables', type=int, choices=range(1, 17), metavar='1..16')
     args = parser.parse_args()
+    if args.observe_tables and (args.profile != 'mixed' or args.repeats > 4):
+        parser.error('--observe-tables requires mixed with at most four repeats')
     require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, 'Child subreaper unavailable')
     os.umask(0o077)
     args.server, args.client, args.parent = (x.resolve(strict=True) for x in (args.server, args.client, args.parent))

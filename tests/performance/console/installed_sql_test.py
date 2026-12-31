@@ -56,6 +56,21 @@ class Inventory(unittest.TestCase):
         with self.assertRaises(ValueError):
             sql_cases.summarize(rows, 'mixed', 2, 2)
 
+    def test_work_inventory(self):
+        from performance.console import sql_work
+        rows = []
+        for client in sql_cases.CLIENTS:
+            rows.append((0, client, 'idle', 1))
+            for case, statements in sql_cases.schedule('mixed', 4):
+                for i in range(len(statements)):
+                    rows.append((0, client, case, i+1))
+            rows.append((0, client, 'restart', None))
+        self.assertLessEqual(len(rows)//2 - 1, 159)
+        sql_work.complete(rows, 4, 1)
+        for invalid in (rows[::-1], rows[:-1], rows[1:], rows + rows[-1:]):
+            with self.assertRaises(ValueError):
+                sql_work.complete(invalid, 4, 1)
+
     def test_rollback_oracle(self):
         plan = dict(sql_cases.schedule('mixed', 1))
         self.assertEqual(plan['rollback'][2]['row'], [1, 11])
@@ -65,7 +80,7 @@ class Inventory(unittest.TestCase):
         self.assertEqual(plan['after_insert'], plan['restored'])
 
     def test_incomplete_installation_never_summarized(self):
-        args = SimpleNamespace(profile='mixed', repeats=1, rounds=1, server='server', client='client', parent='.')
+        args = SimpleNamespace(observe_tables=None, profile='mixed', repeats=1, rounds=1, server='server', client='client', parent='.')
         output = StringIO()
         with patch.dict('sys.modules', psycopg=SimpleNamespace(pq=SimpleNamespace(version=lambda: 1))), \
              patch.object(installed_sql, 'digest', return_value='digest'), \

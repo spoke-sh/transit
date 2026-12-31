@@ -10,6 +10,7 @@ pub const LocalConfiguration = node.LocalConfiguration;
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (args.len > 1 and std.mem.eql(u8, args[1], "__test_native_node")) {
+        ReadWork.trace_transactions = init.environ_map.get("TRANSIT_TEST_SQL_WORK") != null;
         if (init.environ_map.get("TRANSIT_TEST_READ_WORK")) |path|
             ReadWork.configure(init.io, path, init.environ_map.get("TRANSIT_TEST_CONFIRM_CUT") != null);
         if (args.len > 2) CommandTiming.configure(init, std.fs.path.dirname(args[2]) orelse ".");

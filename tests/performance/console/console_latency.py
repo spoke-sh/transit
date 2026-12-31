@@ -59,7 +59,7 @@ def representation_sample(batch, historical=False):
     return result
 
 
-def override(fixture, role, fields, probe_gate=None, stderr_path=None, work_path=None, confirm=False):
+def override(fixture, role, fields, probe_gate=None, stderr_path=None, work_path=None, confirm=False, sql_work=False):
     """Change only this owned fixture's generated child configuration."""
     fields = {key: value for key, value in fields.items() if value is not None}
     if not fields and stderr_path is None and work_path is None:
@@ -99,6 +99,8 @@ if diagnostic_path:
 work_path = {str(work_path) if work_path else None!r}
 if work_path:
     os.environ['TRANSIT_TEST_READ_WORK'] = work_path
+    if {sql_work!r}:
+        os.environ['TRANSIT_TEST_SQL_WORK'] = '1'
     if {confirm!r}:
         os.environ['TRANSIT_TEST_CONFIRM_CUT'] = '1'
 os.execv({invocation[0]!r}, {invocation!r} + sys.argv[1:])

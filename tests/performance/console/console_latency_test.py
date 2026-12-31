@@ -52,6 +52,30 @@ class ReadWork(unittest.TestCase):
             row['children'] = row['joined'] = sum(x['calls'] for x in ops.values())
             yield [cycle, case, ticket, row, 8]
 
+    def test_transaction_dispatch_windows(self):
+        from performance.console import read_work, sql_work
+        _, _, ticket, row, _ = next(self.rows())
+        calls = {key: dict.fromkeys(sql_work.ACTIONS, 0) for key in sql_work.SCOPES}
+        calls['foreground']['lookup'] = 1
+        window = dict(work=row, calls=calls)
+
+        def accept(item, total=1, native=True, verifier=None, inner=None):
+            sql_work.check(verifier or read_work.Verifier({}), ticket, item,
+                           {'local:table': total, 'local:other': 8}, native, False,
+                           inner={'local:table': total if inner is None else inner})
+        verifier = read_work.Verifier({})
+        accept(window, verifier=verifier)
+        accept(window, total=2, inner=1)
+        for invalid in (dict(total=0), dict(total=2), dict(native=False), dict(verifier=verifier)):
+            with self.assertRaises(ValueError):
+                accept(window, **invalid)
+        for field in ['lost', 'joined', 'finished', 'execute']:
+            with self.assertRaises(ValueError):
+                accept(dict(window, work=dict(row, **{field: row[field]+1})))
+        calls['unassigned']['bind'] = True
+        with self.assertRaises(ValueError):
+            accept(window, total=2)
+
     def verify(self, rows, binary='a'):
         from performance.console.read_work import Verifier
         verifier = Verifier({'node': 'a'})
