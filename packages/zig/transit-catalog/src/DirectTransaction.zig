@@ -37,13 +37,62 @@ pub const Acquired = struct {
         }
     }
 
-    pub fn stage(self: Acquired, objects: c.storage.TransitObjectStore.ObjectStore, receipt: c.DirectClientToken.Receipt) !c.DirectRecord.Reference {
+    fn encode(self: Acquired, receipt: c.DirectClientToken.Receipt, bytes: *[max_bytes]u8) ![]const u8 {
         try self.validate(receipt);
-        var bytes: [max_bytes]u8 = undefined;
-        var writer: std.Io.Writer = .fixed(&bytes);
+        var writer: std.Io.Writer = .fixed(bytes);
         var encoder: std.json.Stringify = .{ .writer = &writer };
         try p.Json.write(self, &encoder);
-        return c.DirectRecord.store(objects, receipt.binding.key.scope(), format, writer.buffered());
+        return writer.buffered();
+    }
+
+    pub fn stage(self: Acquired, objects: c.storage.TransitObjectStore.ObjectStore, receipt: c.DirectClientToken.Receipt) !c.DirectRecord.Reference {
+        var bytes: [max_bytes]u8 = undefined;
+        return c.DirectRecord.store(objects, receipt.binding.key.scope(), format, try self.encode(receipt, &bytes));
+    }
+
+    /// Both directories have flushed their entries and paths. Content-derived
+    /// names let us encode the cut before storing either root. A partial batch
+    /// can leave orphans. Only the later fenced catalog append publishes it.
+    pub fn stageCut(
+        objects: c.storage.TransitObjectStore.ObjectStore,
+        state: *const c.DirectClientToken.Progress,
+        sources: *const c.storage.TransactionDirectory,
+        history: *const c.DirectHistoryDirectory,
+    ) !struct { acquired: Acquired, record: c.DirectRecord.Reference } {
+        const Objects = c.storage.TransitObjectStore;
+        var source_bytes: [c.storage.TransactionDirectory.max_object_bytes]u8 = undefined;
+        var history_bytes: [c.DirectHistoryDirectory.max_bytes]u8 = undefined;
+        var record_bytes: [max_bytes]u8 = undefined;
+        const acquired: Acquired = .{
+            .definition = p.Growth.current_definition,
+            .cut = .{
+                .begin = state.receipt.binding.intent.transaction.begin,
+                .sources = try sources.encodeRoot(&source_bytes),
+                .acquired = state.revision,
+            },
+            .coordination = state.receipt.coordination.?,
+            .catalog = if (history.root.count == 0) null else try history.encodeRoot(&history_bytes),
+        };
+        const bytes = try acquired.encode(state.receipt, &record_bytes);
+        const record = try c.DirectRecord.reference(state.receipt.binding.key.scope(), format, bytes);
+        var names: [3][96]u8 = undefined;
+        var puts: [3]Objects.ImmutablePut = undefined;
+        const source = acquired.cut.sources.content;
+        puts[0] = .{ .key = try c.storage.TransactionDirectory.objectKey(source, &names[0]), .bytes = source_bytes[0..source.bytes], .sha256 = source.sha256 };
+        const last: usize = if (acquired.catalog) |catalog| blk: {
+            puts[1] = .{ .key = try c.DirectHistoryDirectory.objectKey(catalog.content, &names[1]), .bytes = history_bytes[0..catalog.content.bytes], .sha256 = catalog.content.sha256 };
+            break :blk 2;
+        } else 1;
+        puts[last] = .{ .key = try c.DirectRecord.key(record, &names[last]), .bytes = bytes, .sha256 = record.content.sha256 };
+        var stored: [3]Objects.ObjectMeta = undefined;
+        try objects.putImmutableBatch(puts[0 .. last + 1], stored[0 .. last + 1]);
+        for (puts[0 .. last + 1], stored[0 .. last + 1], 0..) |put, meta, i| {
+            if (put.bytes.len == meta.size and std.mem.eql(u8, &put.sha256, &meta.sha256)) continue;
+            if (i == 0) return error.InvalidTransactionDirectory;
+            if (i == last) return error.InvalidDirectRecord;
+            return error.InvalidHistoricalArtifact;
+        }
+        return .{ .acquired = acquired, .record = record };
     }
 
     pub fn load(allocator: std.mem.Allocator, objects: c.storage.TransitObjectStore.ObjectStore, state: c.DirectClientToken.Progress) !Acquired {

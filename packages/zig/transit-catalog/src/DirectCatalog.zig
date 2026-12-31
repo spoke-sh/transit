@@ -3512,13 +3512,13 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
     var next = self.store.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     state.revision = .{ .partition = self.config().partition, .next_lsn = next.next_lsn };
-    const acquired: c.DirectTransaction.Acquired = .{ .definition = p.Growth.current_definition, .cut = .{ .begin = begin, .sources = try sources.seal(), .acquired = state.revision }, .coordination = state.receipt.coordination.?, .catalog = if (catalog_basis.root.count == 0) null else try catalog_basis.seal() };
-    state.record = try acquired.stage(self.data_objects, state.receipt);
+    const staged = try c.DirectTransaction.Acquired.stageCut(self.data_objects, &state, &sources, &catalog_basis);
+    state.record = staged.record;
     try state.validate();
     try self.store.clientIndices(&next, state);
     try self.store.publish(next, .{ .client_token = state }, publication.guard());
     try check(publication.guard());
-    return acquired;
+    return staged.acquired;
 }
 
 fn transactionLogAdmission(self: *Self, scratch: std.mem.Allocator, kind: p.StreamQueueDeclaration.Kind, target: p.StreamQueue.Partition, mode: p.Transaction.Mode, policy: Policy) !LogAuthorization {
