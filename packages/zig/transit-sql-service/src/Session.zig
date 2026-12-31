@@ -959,9 +959,19 @@ noinline fn acquireHistoricalPin(self: *Self, binding: c.DirectTableBinding, sna
 noinline fn acquireTransactionPin(self: *Self, binding: c.DirectTableBinding) !g.direct.DirectRelationalTables.SourcePin {
     const response = try self.table.call(.{ .lookup = .{ .namespace = binding.namespace, .name = binding.name.slice() } });
     defer response.deinit();
-    const metadata = response.value.result.lookup orelse return error.TableNotFound;
+    return self.transactionPin(binding, response.value.result.lookup orelse return error.TableNotFound);
+}
+fn transactionPin(self: *Self, binding: c.DirectTableBinding, metadata: c.DirectTableProtocol.Definition) !g.direct.DirectRelationalTables.SourcePin {
     try binding.check(self.table.connection, metadata);
     const view = metadata.workspace orelse return error.InvalidTransactionRead;
+    try view.validate();
+    const context = self.table.transaction orelse return error.InvalidTransactionRead;
+    const attachment = self.transaction.handle orelse return error.InvalidTransactionRead;
+    if (!std.meta.eql(context.key, try g.database.TransactionWork.key(attachment)) or
+        !std.meta.eql(view.cut.begin.identity, attachment.identity) or
+        !std.meta.eql(view.source.source.interpretation, binding.interpretation.interpretation))
+        return error.InvalidTransactionRead;
+    if (!std.meta.eql(view.revision, context.revision)) return error.TransactionReadChanged;
     return .{ .table = .{ .object = metadata.interpretation.interpretation.object, .handle = .{ .owner = view.cut.begin.identity.begin, .content = view.private } } };
 }
 noinline fn openRelationalRead(self: *Self, read: *Read, statement: *g.Statement, values: []const ?f.Types.Values.Atom, pins: []const g.direct.DirectRelationalTables.SourcePin) !void {
@@ -990,6 +1000,19 @@ fn openNativeRead(self: *Self, read: *Read, statement: *g.Statement, values: []c
             continue;
         }
         if (self.table.transaction != null) {
+            // Preparation already looked up this source at the command's exact
+            // workspace revision. Consume the descriptor once. The snapshot
+            // request still checks the private root and current read rights.
+            // Revalidation clears metadata on retained statements.
+            if (is_fresh and statement.plan == .select and binding.view == null and
+                statement.plan.select.view == null and statement.plan.select.projection == null)
+            {
+                if (statement.plan.select.metadata) |metadata| {
+                    statement.plan.select.metadata = null;
+                    pins[i] = try self.transactionPin(binding, metadata);
+                    continue;
+                }
+            }
             pins[i] = try self.acquireTransactionPin(binding);
             continue;
         }

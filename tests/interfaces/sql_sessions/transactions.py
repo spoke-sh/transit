@@ -50,7 +50,10 @@ def command(client, sql, expected='applied', token=None):
 
 
 def rows(client, sql):
-    batch = client.execute(sql)['batch']
+    return consume_rows(client, client.execute(sql)['batch'])
+
+
+def consume_rows(client, batch):
     result = list(batch['rows'])
     observation = batch['observation']
     while not batch['complete']:
@@ -84,10 +87,25 @@ def run(root, port, postgres, mysql_options, restart, faults, authority, console
     own, observation = rows(first, 'SELECT amount FROM tx_left WHERE id=1')
     assert own == [[7]] and observation['data']['transaction']['handle'] == attachment
     assert rows(second, 'SELECT amount FROM tx_left WHERE id=1')[0] == [[10]]
+    # Alternate a directly prepared query with a handle retained across two
+    # changes to the private revision. Both must select the current own write.
+    point = 'SELECT amount FROM tx_left WHERE id=1'
+    prepared = first.call(dict(prepare=dict(sql=point)))['described']['statement']
+
+    def check_private(amount):
+        direct, observed = rows(first, point)
+        retained, reused = consume_rows(first, first.call(dict(execute=dict(statement=prepared)))['batch'])
+        assert direct == retained == [[amount]]
+        assert observed['data']['transaction'] == reused['data']['transaction']
+        assert observed['data']['transaction']['handle'] == attachment
+        assert rows(second, point)[0] == [[10]]
+
     command(first, 'SAVEPOINT original')
     rolled, token = command(first, 'UPDATE tx_left SET amount=6 WHERE id=1', 'provisional')
+    check_private(6)
     command(first, 'ROLLBACK TO SAVEPOINT original')
-    assert rows(first, 'SELECT amount FROM tx_left WHERE id=1')[0] == [[7]]
+    check_private(7)
+    first.call(dict(release=prepared))
     repeated, _ = command(first, 'UPDATE tx_left SET amount=6 WHERE id=1', 'provisional', token)
     assert repeated['identity'] == rolled['identity'] and repeated['transaction'] == rolled['transaction']
     assert rows(first, 'SELECT amount FROM tx_left WHERE id=1')[0] == [[7]]

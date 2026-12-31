@@ -39572,7 +39572,7 @@
         "InvalidStreamTimestampColumn": 1,
         "InvalidTimeBucket": 1,
         "InvalidTransactionObservation": 2,
-        "InvalidTransactionRead": 1,
+        "InvalidTransactionRead": 4,
         "InvalidWireCompletion": 3,
         "InvalidWireValue": 1,
         "KVDeleteLimitExceeded": 1,
@@ -39639,7 +39639,7 @@
         "TimezoneCoverageUnavailable": 1,
         "TooManyWirePortals": 1,
         "TooManyWireStatements": 1,
-        "TransactionReadChanged": 1,
+        "TransactionReadChanged": 2,
         "UnexpectedToken": 1,
         "UnknownSetting": 1,
         "UnknownSqlSource": 1,
@@ -39753,13 +39753,14 @@
         "reset()": "<inferred>",
         "selectDatabase()": "<inferred>",
         "selectSource()": "<inferred>",
+        "transactionPin()": "<inferred>",
         "validate()": "<inferred>",
         "validateWireCompletion()": "<inferred>",
         "write()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 169,
+        "try": 172,
         "catch": 9
       },
       "imports": [
