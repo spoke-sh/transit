@@ -2713,17 +2713,18 @@
     },
     "packages/zig/transit-backend-local/src/AllocationJournal.zig": {
       "errors": {
-        "InvalidAllocationHistory": 2
+        "InvalidAllocationHistory": 3
       },
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
-        "append()": "<inferred>"
+        "append()": "<inferred>",
+        "appendWithMarkers()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 2,
-        "catch": 0
+        "try": 5,
+        "catch": 1
       },
       "imports": [
         "root",
@@ -2800,12 +2801,12 @@
       "errors": {
         "AllocationConflict": 4,
         "FileNotFound": 1,
-        "ImmutableObjectConflict": 3,
+        "ImmutableObjectConflict": 2,
         "IncompatibleDefinition": 2,
         "InvalidAllocationHistory": 4,
         "InvalidDataAllocation": 6,
         "MissingAllocationHistory": 3,
-        "StaleStorageEpoch": 2
+        "StaleStorageEpoch": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -2833,7 +2834,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 56,
+        "try": 48,
         "catch": 1
       },
       "imports": [
@@ -3094,7 +3095,7 @@
         "FileNotFound": 1,
         "IncompatibleDefinition": 2,
         "InvalidAllocationHistory": 4,
-        "InvalidNativeAllocation": 11,
+        "InvalidNativeAllocation": 10,
         "MissingAllocationHistory": 3
       },
       "outcomes": {
@@ -3128,7 +3129,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 51,
+        "try": 43,
         "catch": 2
       },
       "imports": [

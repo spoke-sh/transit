@@ -114,26 +114,10 @@ pub fn recordTracked(self: *Self, allocation: Allocation, source: bool) !bool {
     return self.recordTrackedWithPrevious(allocation, previous, source);
 }
 pub fn recordTrackedWithPrevious(self: *Self, allocation: Allocation, previous: ?Allocation, source: bool) !bool {
-    const encoded = try allocation.encode();
-    const name = allocation.name();
-    if (previous) |known| {
-        if (!std.meta.eql(known.object_key, allocation.object_key) or !std.meta.eql(known.meta, allocation.meta)) return error.ImmutableObjectConflict;
-        if (known.epoch > allocation.epoch) return error.StaleStorageEpoch;
-        if (known.epoch == allocation.epoch) {
-            const file = try self.directory.openFile(self.io, &name, .{});
-            defer file.close(self.io);
-            try file.sync(self.io);
-            try Files.sync(self.io, self.directory);
-            return false;
-        }
-    }
-    const head = try self.current();
-    const activity = try std.math.add(u64, head.source_activity, @intFromBool(source));
-    try self.append(.{ .position = head.tail, .cursor = head.cursor, .source_activity = activity, .item = allocation });
-    // An uncertain append/marker publication creates no object. Retrying can
-    // duplicate an intent, but cannot omit a creator from the durable queue.
-    try Files.save(self.io, self.directory, &name, &encoded, previous != null);
-    return true;
+    // A missing marker after an uncertain append may leave a duplicate
+    // intent on retry. Both must remain in the durable collection queue.
+    try self.recordBatchTrackedWithPrevious(&.{allocation}, &.{previous}, source);
+    return previous == null or previous.?.epoch != allocation.epoch;
 }
 pub fn recordBatchTracked(self: *Self, allocations: []const Allocation, source: bool) !void {
     return self.recordBatchTrackedWithPrevious(allocations, null, source);
@@ -193,9 +177,6 @@ pub fn recordBatchTrackedWithPrevious(self: *Self, allocations: []const Allocati
         next_head.tail += 1;
         next_head.source_activity = activity;
     }
-    errdefer self.head = null;
-    try @import("AllocationJournal.zig").append(queue_record_bytes, self.io, &self.queue, head.tail, payloads[0..active_count]);
-    self.head = next_head;
     var staged: [Objects.max_put_batch]std.Io.File.Atomic = undefined;
     var staged_count: usize = 0;
     defer for (staged[0..staged_count]) |*temp| temp.deinit(self.io);
@@ -203,9 +184,9 @@ pub fn recordBatchTrackedWithPrevious(self: *Self, allocations: []const Allocati
         staged[staged_count] = try Files.stage(self.io, self.directory, &names[idx], &encoded[idx], is_replace);
         staged_count += 1;
     }
-    var files: [Objects.max_put_batch]std.Io.File = undefined;
-    for (staged[0..staged_count], files[0..staged_count]) |temp, *file| file.* = temp.file;
-    try storage.SyncBatch.sync(self.io, files[0..staged_count]);
+    errdefer self.head = null;
+    try @import("AllocationJournal.zig").appendWithMarkers(queue_record_bytes, self.io, &self.queue, head.tail, payloads[0..active_count], staged[0..staged_count]);
+    self.head = next_head;
     for (staged[0..staged_count], replace[0..active_count]) |*temp, is_replace| {
         if (is_replace) try temp.replace(self.io) else try storage.FilePublication.link(self.io, temp);
     }

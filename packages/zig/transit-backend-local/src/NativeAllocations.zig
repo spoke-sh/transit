@@ -98,24 +98,10 @@ pub fn recordTracked(self: *Self, allocation: Allocation, source: bool) !bool {
     return self.recordTrackedWithExisting(allocation, existing, source);
 }
 pub fn recordTrackedWithExisting(self: *Self, allocation: Allocation, existing: ?Allocation, source: bool) !bool {
-    const encoded = try allocation.encode();
-    const name = allocation.name();
-    if (existing) |known| {
-        if (!std.meta.eql(known, allocation)) return error.InvalidNativeAllocation;
-        // Resolve a prior uncertain link before creating content behind it.
-        const file = try self.directory.openFile(self.io, &name, .{});
-        defer file.close(self.io);
-        try file.sync(self.io);
-        try Files.sync(self.io, self.directory);
-        return false;
-    }
-    // An uncertain append creates no content. A retry without its exact marker
-    // may add a duplicate intent; collection safely consumes both references.
-    const head = try self.current();
-    const activity = try std.math.add(u64, head.source_activity, @intFromBool(source));
-    try self.append(.{ .position = head.tail, .cursor = head.cursor, .source_activity = activity, .item = allocation });
-    try Files.save(self.io, self.directory, &name, &encoded, false);
-    return true;
+    // A missing marker after an uncertain append may leave a duplicate
+    // intent on retry. Both must remain in the durable collection queue.
+    try self.recordBatchTrackedWithExisting(&.{allocation}, &.{existing}, source);
+    return existing == null;
 }
 pub fn recordBatchTracked(self: *Self, allocations: []const Allocation, source: bool) !void {
     return self.recordBatchTrackedWithExisting(allocations, null, source);
@@ -171,9 +157,6 @@ pub fn recordBatchTrackedWithExisting(self: *Self, allocations: []const Allocati
         next_head.tail += 1;
         next_head.source_activity = activity;
     }
-    errdefer self.head = null;
-    try @import("AllocationJournal.zig").append(queue_record_bytes, self.io, &self.queue, head.tail, payloads[0..active_count]);
-    self.head = next_head;
     var staged: [Objects.max_put_batch]std.Io.File.Atomic = undefined;
     var staged_count: usize = 0;
     defer for (staged[0..staged_count]) |*temp| temp.deinit(self.io);
@@ -181,9 +164,9 @@ pub fn recordBatchTrackedWithExisting(self: *Self, allocations: []const Allocati
         staged[staged_count] = try Files.stage(self.io, self.directory, &names[idx], &encoded[idx], false);
         staged_count += 1;
     }
-    var files: [Objects.max_put_batch]std.Io.File = undefined;
-    for (staged[0..staged_count], files[0..staged_count]) |temp, *file| file.* = temp.file;
-    try storage.SyncBatch.sync(self.io, files[0..staged_count]);
+    errdefer self.head = null;
+    try @import("AllocationJournal.zig").appendWithMarkers(queue_record_bytes, self.io, &self.queue, head.tail, payloads[0..active_count], staged[0..staged_count]);
+    self.head = next_head;
     for (staged[0..staged_count]) |*temp| try storage.FilePublication.link(self.io, temp);
     try Files.sync(self.io, self.directory);
 }

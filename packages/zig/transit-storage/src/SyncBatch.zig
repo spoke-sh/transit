@@ -8,11 +8,18 @@ pub fn sync(io: std.Io, files: []const std.Io.File) !void {
     return run(io, files, std.Io.File.sync);
 }
 
+pub const FileSync = std.Io.Future(std.Io.File.SyncError!void);
+
+/// Caller must await the result before closing the file, even on failure.
+pub fn startFile(io: std.Io, file: std.Io.File) FileSync {
+    return startSync(io, file, std.Io.File.sync);
+}
+
 /// Keep the frame on the WAL owner's task, including its cancellation
 /// protection. The unlinked replacement may sync concurrently. Always join
 /// it before reporting either error or allowing either handle to close.
 pub fn syncPair(io: std.Io, frame: std.Io.File, replacement: std.Io.File) !void {
-    var future = startSync(io, replacement, std.Io.File.sync);
+    var future = startFile(io, replacement);
     const frame_result = frame.sync(io);
     const replacement_result = future.await(io);
     try frame_result;
