@@ -71,12 +71,12 @@ def postgres(port, password):
         require(connection.status == pq.ConnStatus.OK, 'PostgreSQL open failed')
         opened = now() - created
         ordinal = 0
+        active = False
 
         def execute(statements):
-            nonlocal ordinal
+            nonlocal ordinal, active
             ordinal += 1
             steps = []
-            active = False
             started = now()
             for index, stmt in enumerate(statements, 1):
                 before = now()

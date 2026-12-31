@@ -52,3 +52,36 @@ the isolated installation private for diagnosis. Treat a lost response
 as uncertain. Inspect the original outcome before deciding on any further
 work. Never use the benchmark to resume an interrupted store. The files
 record per-run evidence and impose no new release budgets.
+
+## Inspect transaction work
+
+Use a separate fault-fixture run for dispatch and storage counts. For
+example, to compare the same accessed row with four and five visible
+Tables, use separate outputs.
+
+```sh
+just test installed-sql-latency .cache/sql/four.jsonl --observe-tables 4 --rounds 1
+just test installed-sql-latency .cache/sql/five.jsonl --observe-tables 5 --rounds 1
+```
+
+The [observer](sql_work.py) accepts 1 through 16 visible Tables, the mixed
+profile and up to four sweeps. It verifies the visible names with the
+console. This count is independent of how many participants actually
+prepare or publish. An idle window precedes each session's commands.
+Each statement gets its own bounded window, joined to a single sidecar
+record by a private ticket. The driver checks the total Table dispatches
+against installation placement counters and checks storage totals by
+native operation and owner. A final `observed` requires the whole ordered
+inventory, independent readback and both restart checks. Probes intervene
+between calls, so this mode produces no latency percentiles.
+
+`calls` separates client recovery work, transaction inspection, advancing
+the transaction, control calls (`settle`), outcome checks and Table reads.
+These are dispatch attempts. They cannot establish the number of durable
+decisions or the number of steps inside one advance. Only native requests
+and their joined children carry a foreground identifier. A marked
+maintenance task goes in `background`. PostgreSQL and all other unmarked
+activity share `unassigned`. Even on a fresh store, those counts are
+installation observations and cannot be ascribed to an individual wire
+request. Do not subtract the idle window or sum concurrent worker time
+to estimate elapsed time.
