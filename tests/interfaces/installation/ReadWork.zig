@@ -68,6 +68,50 @@ var session_id: ?[32]u8 = null;
 var labels: [2]u64 = undefined;
 pub var confirm = false;
 
+// Opt-in only for the installed SQL experiment. Count local Table actions at
+// dispatch, including work without native session context. Keep the latter
+// distinct from joined foreground work and explicitly marked maintenance.
+pub var trace_transactions = false;
+const Calls = struct {
+    token_lookup: u64 = 0,
+    bind: u64 = 0,
+    inspect: u64 = 0,
+    operation: u64 = 0,
+    advance: u64 = 0,
+    settle: u64 = 0,
+    outcome: u64 = 0,
+    inspect_transaction: u64 = 0,
+    lookup: u64 = 0,
+    scan: u64 = 0,
+    other: u64 = 0,
+
+    fn observe(self: *Calls, action: anytype) void {
+        const counter = switch (action) {
+            .transaction => |request| switch (request) {
+                .call => |call| if (call.control) &self.settle else &self.advance,
+                .call_outcome => &self.outcome,
+                .inspect => &self.inspect_transaction,
+                else => &self.other,
+            },
+            .client_token => |request| switch (request) {
+                .lookup => &self.token_lookup,
+                .bind => &self.bind,
+                else => &self.other,
+            },
+            .client_progress => |request| switch (request) {
+                .inspect => &self.inspect,
+                .operation => &self.operation,
+                else => &self.other,
+            },
+            .lookup => &self.lookup,
+            .scan => &self.scan,
+            else => &self.other,
+        };
+        add(counter, 1);
+    }
+};
+var calls: struct { foreground: Calls = .{}, background: Calls = .{}, unassigned: Calls = .{} } = .{};
+
 pub fn configure(io: Io, path: []const u8, check: bool) void {
     io.randomSecure(std.mem.asBytes(&labels)) catch return;
     original = io;
@@ -103,6 +147,7 @@ pub fn boundary() void {
         if (marker.len != ticket.len or report.ordinal >= 159) return;
         @memcpy(&ticket, marker);
         report = .{ .ordinal = report.ordinal + 1, .ticket = &ticket, .activation = labels[0], .session = labels[1] };
+        calls = .{};
         active = true;
         return;
     }
@@ -114,10 +159,13 @@ pub fn boundary() void {
     active = false;
     if (marker.len != 0) report.lost = 1;
     const frozen = report;
+    const frozen_calls = calls;
     mutex.unlock(original);
     var buffer: [16384]u8 = undefined;
     var output = Io.Writer.fixed(&buffer);
-    std.json.Stringify.value(frozen, .{}, &output) catch return;
+    if (trace_transactions) {
+        std.json.Stringify.value(.{ .work = frozen, .calls = frozen_calls }, .{}, &output) catch return;
+    } else std.json.Stringify.value(frozen, .{}, &output) catch return;
     const file = dir.createFile(original, "result", .{ .exclusive = true, .permissions = .fromMode(0o600) }) catch return;
     defer file.close(original);
     file.writeStreamingAll(original, output.buffered()) catch return;
@@ -281,6 +329,14 @@ fn sync(raw: ?*anyopaque, file: Io.File) Io.File.SyncError!void {
 }
 
 pub fn classify(action: anytype) void {
+    if (trace_transactions and directory != null) {
+        mutex.lockUncancelable(original);
+        defer mutex.unlock(original);
+        if (active) {
+            const scope = if (foreground()) &calls.foreground else if (current.background) &calls.background else &calls.unassigned;
+            scope.observe(action);
+        }
+    }
     if (current.ordinal == 0) return;
     current.operation = switch (action) {
         .record => |r| if (r == .stage) .stage else .other,
