@@ -71,7 +71,11 @@ prepare or publish. An idle window precedes each session's commands.
 Each statement gets its own bounded window, joined to a single sidecar
 record by a private ticket. The driver checks the total Table dispatches
 against installation placement counters and checks storage totals by
-native operation and owner. A final `observed` requires the whole ordered
+native operation and owner. Deployment status switches the observer
+before sampling placement. The two samples around the statement (`inner`)
+bound dispatches from below, while `placement` also covers opening and
+closing the window. Differences between these bounds can include
+concurrent background work. A count outside the bounds fails the run. A final `observed` requires the whole ordered
 inventory, independent readback and both restart checks. Probes intervene
 between calls, so this mode produces no latency percentiles.
 

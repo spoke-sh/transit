@@ -59,12 +59,14 @@ class ReadWork(unittest.TestCase):
         calls['foreground']['lookup'] = 1
         window = dict(work=row, calls=calls)
 
-        def accept(item, total=1, native=True, verifier=None):
+        def accept(item, total=1, native=True, verifier=None, inner=None):
             sql_work.check(verifier or read_work.Verifier({}), ticket, item,
-                           {'local:table': total, 'local:other': 8}, native, False)
+                           {'local:table': total, 'local:other': 8}, native, False,
+                           inner={'local:table': total if inner is None else inner})
         verifier = read_work.Verifier({})
         accept(window, verifier=verifier)
-        for invalid in (dict(total=2), dict(native=False), dict(verifier=verifier)):
+        accept(window, total=2, inner=1)
+        for invalid in (dict(total=0), dict(total=2), dict(native=False), dict(verifier=verifier)):
             with self.assertRaises(ValueError):
                 accept(window, **invalid)
         for field in ['lost', 'joined', 'finished', 'execute']:

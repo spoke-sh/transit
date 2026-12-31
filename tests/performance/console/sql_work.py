@@ -30,7 +30,7 @@ def seed(fixture, count):
     require({row['table'] for row in records(tables)} == expected, 'Wrong visible Tables')
 
 
-def check(verifier, ticket, window, placement, native, idle):
+def check(verifier, ticket, window, placement, native, idle, *, inner):
     require(window.keys() == {'work', 'calls'}, 'Unexpected diagnostic fields')
     work, calls = window['work'], window['calls']
     identity, operations, foreground = verifier.inspect_window(ticket, work)
@@ -40,7 +40,11 @@ def check(verifier, ticket, window, placement, native, idle):
     for scope in calls.values():
         read_work.numbers(scope, ACTIONS)
     total = sum(sum(scope.values()) for scope in calls.values())
-    require(total == placement['local:table'], 'Table dispatch count mismatch')
+    # Activation precedes its status snapshot. Deactivation also precedes
+    # its snapshot. Bound unrelated work racing either transition with a
+    # second pair of status calls, wholly inside the active window.
+    require(inner['local:table'] <= total <= placement['local:table'],
+            f"Table dispatch count {total} outside [{inner['local:table']}, {placement['local:table']}]")
     if native and not idle:
         require(work['requests'] and work['execute'] == 1, 'Missing native execute')
         require(0 < sum(calls['foreground'].values()) <= sum(operations.values()) <= sum(placement.values()),
@@ -64,26 +68,32 @@ def observe(fixture, path, client, execute, repeats, record, emit):
             record.update(stage='observe', case=case, step=index)
             emit('attempt', **record)
             ticket = secrets.token_hex(16)
+            outer = placement.snapshot()
             with marker.open('x') as request:
                 request.write(ticket)
             before = placement.snapshot()
+            pending = None
             try:
                 if statement is None:
                     time.sleep(.05)
                 else:
                     ordinal += 1
-                    sql_cases.checked(execute([statement]), ordinal, [statement], client)
+                    sample = execute([statement])
+                    sql_cases.checked(sample, ordinal, [statement], client)
+                    pending = sample['steps'][0]['cleanup_pending']
+                inner = placement.delta(before)
             finally:
                 marker.unlink()
-            delta = placement.delta(before)
+            delta = placement.delta(outer)
             with result.open('rb') as response:
                 data = response.read(16385)
             require(len(data) <= 16384, 'Work record overflow')
             window = json.loads(data)
-            check(verifier, ticket, window, delta, client == 'native', statement is None)
+            check(verifier, ticket, window, delta, client == 'native', statement is None, inner=inner)
             result.unlink()
             window['work'].pop('ticket')
-            emit('work', client=client, case=case, step=index, placement=delta, **window)
+            emit('work', client=client, case=case, step=index, cleanup_pending=pending,
+                 inner=inner, placement=delta, **window)
 
 
 def complete(rows, repeats, rounds):
