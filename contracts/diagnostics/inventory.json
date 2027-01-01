@@ -39519,7 +39519,7 @@
         "ConfigurationServiceRequired": 1,
         "ConfigurationSnapshotChanged": 1,
         "ConfigurationSortRequiresBoundedLimit": 1,
-        "Conflict": 5,
+        "Conflict": 6,
         "CrossPartitionLogAppend": 1,
         "DataflowRevisionNotFound": 1,
         "DecimalOverflow": 1,
@@ -39534,7 +39534,7 @@
         "ExpectedGatewayRead": 3,
         "ExpectedGatewayWrite": 1,
         "ExpectedIdentifier": 1,
-        "GatewayCredentialChanged": 2,
+        "GatewayCredentialChanged": 3,
         "GatewayDatabaseDenied": 1,
         "GatewayDeadline": 1,
         "GatewayMutationCancelled": 2,
@@ -39753,6 +39753,7 @@
         "acquireTransactionPin()": "<inferred>",
         "begin()": "<inferred>",
         "bind()": "<inferred>",
+        "checkCurrentSchema()": "<inferred>",
         "current()": "<inferred>",
         "currentOnce()": "<inferred>",
         "executeWorkload()": "<inferred>",
@@ -39784,8 +39785,8 @@
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 172,
-        "catch": 9
+        "try": 174,
+        "catch": 10
       },
       "imports": [
         "SessionInspection.zig",
