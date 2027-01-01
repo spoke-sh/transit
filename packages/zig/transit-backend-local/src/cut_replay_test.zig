@@ -85,7 +85,9 @@ pub fn plan(owner: *Backend, journal: *Redo.Wal, candidate: Redo, scratch: []u8,
         if (try owner.objects.headObject(item.key)) |existing| {
             if (!std.meta.eql(existing, meta)) return error.ImmutableObjectConflict;
         } else {
-            result.projection_charge += owner.dataObjectBytes(item.bytes.len);
+            const store = owner.objects.local.disk orelse return error.InvalidCutRedo;
+            const linked = try @TypeOf(store.*).TestLinkedContent.bytesPresent(store, item);
+            result.projection_charge += owner.dataObjectBytes(item.bytes.len) - linked;
         }
         result.allocations[i] = allocation;
         result.previous[i] = try owner.data_allocations.latest(allocation.name());

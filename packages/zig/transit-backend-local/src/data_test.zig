@@ -1120,3 +1120,57 @@ test "cut redo discovery rejects ambiguous histories and incomplete projections 
         try t.expectEqual(tail, try owner.wal.tailLsn(id));
     }
 }
+
+test "cut redo credits only verified linked bytes when a descriptor never became durable" {
+    const Replay = backend.TestCutReplay;
+    const Redo = storage.TestCutRedo;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+    defer t.allocator.free(scratch);
+    var puts: [Redo.max_objects]Redo.Put = undefined;
+    const payload = try t.allocator.alloc(u8, 128 * 1024);
+    defer t.allocator.free(payload);
+    @memset(payload, 42);
+    const ceiling = blk: {
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var pages = try backend.PageStore.init(&owner, 1);
+        defer pages.deinit();
+        var journal: backend.Store = .{ .backend = &owner };
+        const engine = try Engine.bootstrap(&journal, &pages, try genesis());
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, owner.directory, Replay.Restart.path, Redo.rotating);
+        defer redo.deinit();
+        var frame_bytes: [512]u8 = undefined;
+        const encoded = try storage.TransitLog.encodeFrame(10, 1, engine.head.authorization.revision + 1, 0, 0, .catalog_ddl, "candidate", &frame_bytes);
+        var items: [2]Redo.Put = .{
+            .{ .key = "large", .bytes = payload, .sha256 = undefined },
+            .{ .key = "small", .bytes = "remaining", .sha256 = undefined },
+        };
+        for (&items) |*item| std.crypto.hash.sha2.Sha256.hash(item.bytes, &item.sha256, .{});
+        var plan = try Replay.plan(&owner, &redo, .{ .frame = (try storage.TransitLog.decodeFrame(encoded)).frame, .objects = &items }, scratch, &puts);
+        defer plan.close();
+        try plan.admit();
+        try plan.materialize(1);
+        // Model a durable content link and sidecar with no durable key.
+        try owner.objects.deleteObject("large");
+        break :blk owner.allocated;
+    };
+    var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+    defer owner.deinit();
+    owner.limits.bytes = ceiling;
+    try t.expectEqual(null, try owner.objects.headObject("large"));
+    var decoded: [Redo.max_objects]Redo.Put = undefined;
+    var restart = try Replay.Restart.open(&owner, &decoded);
+    defer restart.deinit();
+    var plan = try Replay.plan(&owner, &restart.journal, restart.state.pending, scratch, &puts);
+    defer plan.close();
+    try plan.admit();
+    try plan.materialize(2);
+    try t.expect(owner.allocated <= ceiling);
+    try t.expectEqual(2, (try owner.data_allocations.current()).tail);
+    try t.expectEqual(1, try owner.wal.tailLsn(10));
+    const meta = (try owner.objects.objectStore().getObject("large", scratch)).?;
+    try t.expectEqual(payload.len, meta.size);
+    try t.expectEqualSlices(u8, payload, scratch[0..payload.len]);
+}

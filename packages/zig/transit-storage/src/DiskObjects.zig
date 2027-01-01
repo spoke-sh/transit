@@ -230,22 +230,48 @@ fn publishContentFile(self: *Self, temporary: *std.Io.File.Atomic, filename: []c
     try temporary.file.sync(self.io);
     try self.linkContentFile(temporary, filename, bytes, is_checks);
 }
+fn verifyContentFile(self: *Self, file: std.Io.File, bytes: []const u8, is_checks: bool) !usize {
+    if (is_checks) {
+        var chunks: [checks_bytes]u8 = undefined;
+        const count = std.math.divCeil(usize, bytes.len, chunk_bytes) catch unreachable;
+        for (0..count) |i| {
+            const start = i * chunk_bytes;
+            chunks[i * 32 ..][0..32].* = digest(bytes[start..@min(start + chunk_bytes, bytes.len)]);
+        }
+        try verify(file, self.io, chunks[0 .. count * 32]);
+        return count * 32;
+    }
+    try verify(file, self.io, bytes);
+    return bytes.len;
+}
+
+/// The offline cut experiment has exclusive access and an independently
+/// verified payload. Only count exact links included in the disk recount.
+/// Replay still performs normal publication and every durability barrier.
+pub const TestLinkedContent = if (@import("builtin").is_test) struct {
+    pub fn bytesPresent(disk: *Self, item: object.ImmutablePut) !usize {
+        var result: usize = 0;
+        for ([_]bool{ false, true }) |checks| {
+            if (checks and !needsChecksFile(item.bytes.len)) continue;
+            var name: [144]u8 = undefined;
+            const filename = contentName(item.key, item.sha256, checks, &name);
+            const file = disk.objects_dir.openFile(disk.io, filename, .{ .follow_symlinks = false }) catch |err| switch (err) {
+                error.FileNotFound => continue,
+                else => return err,
+            };
+            defer file.close(disk.io);
+            result += try disk.verifyContentFile(file, item.bytes, checks);
+        }
+        return result;
+    }
+} else void;
+
 fn linkContentFile(self: *Self, temporary: *std.Io.File.Atomic, filename: []const u8, bytes: []const u8, is_checks: bool) !void {
     @import("FilePublication.zig").link(self.io, temporary) catch |err| switch (err) {
         error.PathAlreadyExists => {
             const file = try self.objects_dir.openFile(self.io, filename, .{ .follow_symlinks = false });
             defer file.close(self.io);
-            if (is_checks) {
-                var chunks: [checks_bytes]u8 = undefined;
-                const count = std.math.divCeil(usize, bytes.len, chunk_bytes) catch unreachable;
-                for (0..count) |i| {
-                    const start = i * chunk_bytes;
-                    chunks[i * 32 ..][0..32].* = digest(bytes[start..@min(start + chunk_bytes, bytes.len)]);
-                }
-                try verify(file, self.io, chunks[0 .. count * 32]);
-            } else {
-                try verify(file, self.io, bytes);
-            }
+            _ = try self.verifyContentFile(file, bytes, is_checks);
             // A retry can meet an earlier uncertain link. Establish durability
             // of that same content before publishing a new descriptor.
             try file.sync(self.io);

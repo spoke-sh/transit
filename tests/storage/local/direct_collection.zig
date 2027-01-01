@@ -803,24 +803,25 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
     var base: u64 = undefined;
     var ceiling: u64 = undefined;
     var original_charge: usize = undefined;
-    const MarkerFault = struct {
+    const ReplayFault = struct {
+        var content: ?std.Io.File.Handle = null;
         var real: *const std.Io.VTable = undefined;
         var armed: std.atomic.Value(bool) = .init(false);
 
         fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
-            if (armed.load(.acquire) and (file.length(t.io) catch 0) == @FieldType(local.Backend, "data_allocations").record_bytes and
+            if (armed.load(.acquire) and (if (content) |handle| handle == file.handle else (file.length(t.io) catch 0) == @FieldType(local.Backend, "data_allocations").record_bytes) and
                 armed.swap(false, .acq_rel)) return error.InputOutput;
             return real.fileSync(context, file);
         }
     };
-    MarkerFault.real = t.io.vtable;
+    ReplayFault.real = t.io.vtable;
     var vtable = t.io.vtable.*;
-    vtable.fileSync = MarkerFault.sync;
+    vtable.fileSync = ReplayFault.sync;
     var fault_io = t.io;
     fault_io.vtable = &vtable;
-    const Step = enum { seed, admit, refuse, intent, partial, replay, recover, collect, collected };
-    for ([_]Step{ .seed, .admit, .refuse, .intent, .partial, .replay, .recover, .collect, .collected }) |step| {
-        const io = if (step == .intent) fault_io else t.io;
+    const Step = enum { seed, admit, refuse, intent, content, partial, replay, recover, collect, collected };
+    for ([_]Step{ .seed, .admit, .refuse, .intent, .content, .partial, .replay, .recover, .collect, .collected }) |step| {
+        const io = if (step == .intent or step == .content) fault_io else t.io;
         var owner = try local.Backend.open(t.allocator, io, tmp.dir, "target", .{});
         defer owner.deinit();
         var decoded: [Redo.max_objects]Redo.Put = undefined;
@@ -925,11 +926,13 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
             try t.expect(!owner.collection.tryLock());
             try t.expect(!owner.authority.tryLock(t.io));
             try t.expect(cut.objects.len > 1);
-            if (step == .intent) {
-                MarkerFault.armed.store(true, .release);
+            if (step == .intent or step == .content) {
+                ReplayFault.content = if (step == .content) owner.objects.local.disk.?.objects_dir.handle else null;
+                ReplayFault.armed.store(true, .release);
                 try t.expectError(error.InputOutput, plan.materialize(cut.objects.len));
                 try t.expectEqual(base + s.TransitObjectStore.max_put_batch, (try owner.data_allocations.current()).tail);
-                try t.expectEqual(null, try owner.data_allocations.latest(plan.allocations[0].name()));
+                try t.expect(!ReplayFault.armed.load(.acquire));
+                try t.expectEqual(step == .content, try owner.data_allocations.latest(plan.allocations[0].name()) != null);
                 try t.expectEqual(null, try owner.objects.headObject(cut.objects[0].key));
                 try t.expectError(error.InvalidCutRedo, plan.materialize(1));
                 continue;

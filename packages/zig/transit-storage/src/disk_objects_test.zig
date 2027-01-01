@@ -220,15 +220,19 @@ test "bounded range reads cross chunks and detect touched data and checksum corr
     var path: [200]u8 = undefined;
     const data = try tmp.dir.openFile(t.io, try std.fmt.bufPrint(&path, "objects/objects/{s}-{s}.tseg", .{ key_hex, data_hex }), .{ .mode = .read_write });
     defer data.close(t.io);
+    const item: @import("TransitObjectStore.zig").ImmutablePut = .{ .key = key, .bytes = bytes, .sha256 = hash(bytes) };
+    try t.expectEqual(bytes.len + 4 * 32, try Disk.TestLinkedContent.bytesPresent(store.disk.?, item));
     try data.writePositionalAll(t.io, "bad", offset);
     try t.expectError(error.ObjectDigestMismatch, store.objectStore().getRange(key, offset, out.len, &out));
     try t.expectError(error.ObjectDigestMismatch, store.objectStore().getObject(key, complete));
+    try t.expectError(error.ObjectDigestMismatch, Disk.TestLinkedContent.bytesPresent(store.disk.?, item));
     try data.writePositionalAll(t.io, bytes[offset..][0..3], offset);
     const checks = try tmp.dir.openFile(t.io, try std.fmt.bufPrint(&path, "objects/objects/{s}-{s}.checks", .{ key_hex, data_hex }), .{ .mode = .read_write });
     defer checks.close(t.io);
     try checks.writePositionalAll(t.io, "bad", 0);
     try t.expectError(error.ObjectDigestMismatch, store.objectStore().getRange(key, offset, out.len, &out));
     try t.expectError(error.ObjectDigestMismatch, store.objectStore().getObject(key, complete));
+    try t.expectError(error.ObjectDigestMismatch, Disk.TestLinkedContent.bytesPresent(store.disk.?, item));
 }
 
 test "object count and total bytes do not populate the disk owner's allocator" {
