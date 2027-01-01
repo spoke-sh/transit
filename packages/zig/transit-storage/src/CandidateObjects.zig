@@ -298,6 +298,11 @@ pub const Staging = struct {
     pub fn start(self: *Staging, allocator: std.mem.Allocator, store: Objects.ObjectStore) Objects.ObjectStore {
         self.pending = .{ .allocator = allocator, .underlying = store, .buffer = &self.buffer, .entries = &self.entries, .slots = &self.slots };
         self.pending.clear();
+        return self.objectStore();
+    }
+
+    /// Keep the owner at a stable address after start, including across spills.
+    pub fn objectStore(self: *Staging) Objects.ObjectStore {
         return .{ .context = &self.pending, .vtable = &staging_vtable };
     }
 

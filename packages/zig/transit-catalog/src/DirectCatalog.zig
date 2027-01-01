@@ -5388,14 +5388,16 @@ pub fn queueRecoverySlot(self: *const Self, object: u64) ?*?s.QueuePartition.Rec
     return null;
 }
 
-fn publishTransactionControl(self: *Self, progress: *c.DirectClientToken.Progress, control: *TransactionControl.State, guard_value: P.Guard) !void {
+fn publishTransactionControl(self: *Self, progress: *c.DirectClientToken.Progress, control: *TransactionControl.State, guard_value: P.Guard, staged: ?*s.ObjectStaging) !void {
     var next = self.store.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     progress.revision = .{ .partition = self.config().partition, .next_lsn = next.next_lsn };
     progress.pending = !control.cleanup_complete;
     control.revision = progress.revision;
     try control.validate(progress.*);
-    progress.record = try TransactionWorkspace.stage(self.data_objects, progress.receipt.binding.key.scope(), TransactionControl.format, control.*);
+    const objects = if (staged) |batch| batch.objectStore() else self.data_objects;
+    progress.record = try TransactionWorkspace.stage(objects, progress.receipt.binding.key.scope(), TransactionControl.format, control.*);
+    if (staged) |batch| try batch.flush();
     var index_batch: s.TreeStore.Batch = .{};
     try self.store.index.beginBatch(self.options.index_work_bytes, &index_batch);
     defer self.store.index.end();
@@ -5463,7 +5465,7 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
     try check(guard_value);
     try c.OperationBinding.claimTransactionAttempt(self.allocator, self.data_objects, binding);
     var control: TransactionControl.State = .{ .definition = p.Growth.current_definition, .revision = progress.revision, .binding = binding, .abort_requested = command == .abort, .workspace = head, .preparations = null, .prepared_after = null, .preparation_complete = false, .decision = null, .cleanup_after = null, .cleanup_complete = false };
-    try self.publishTransactionControl(progress, &control, guard_value);
+    try self.publishTransactionControl(progress, &control, guard_value, null);
     return control;
 }
 
@@ -5499,10 +5501,10 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
     if (journal.decision == null and (command == .abort or control.abort_requested)) {
         if (!control.abort_requested) {
             control.abort_requested = true;
-            try self.publishTransactionControl(&progress, &control, guard_value);
+            try self.publishTransactionControl(&progress, &control, guard_value, null);
         }
         control.decision = try journal.abort(guard_value);
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (journal.decision == null) {
         if (ReadWork != void) timer.next(.prepare);
@@ -5569,8 +5571,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
             };
             if (complete and page.next == null) control.preparation_complete = true;
             control.preparations = try preparations.seal();
-            try staging.flush();
-            try self.publishTransactionControl(&progress, &control, guard_value);
+            try self.publishTransactionControl(&progress, &control, guard_value, &staging);
         }
         if (!control.preparation_complete) return;
         if (ReadWork != void) timer.next(.decision);
@@ -5579,11 +5580,11 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
         try self.authorizeTransactionStatements(control, progress.receipt.binding.key.scope(), policy, &epoch, &scratch, &index);
         var verification: TransactionVerification = .{ .catalog = self, .binding = control.binding, .epoch = &epoch, .policy = policy };
         control.decision = try journal.commit(control.preparations.?, .{ .context = &verification, .participant = TransactionVerification.participant, .prepared = TransactionVerification.prepared, .before_decision = TransactionVerification.beforeDecision }, guard_value);
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (control.decision == null) {
         control.decision = journal.decision orelse return error.InvalidTransactionControl;
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (ReadWork != void) ReadWork.observe("decided", 1);
     if (ReadWork != void) timer.next(.cleanup);
@@ -5635,7 +5636,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
             remaining -= 1;
         };
         if (complete and page.next == null) control.cleanup_complete = true;
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (ReadWork != void and control.cleanup_complete) ReadWork.observe("drained", 1);
 }
