@@ -13899,3 +13899,70 @@ test "transaction statement completion batch remains private across a failed spi
         try t.expectEqual(0, public.table.root.live_rows);
     }
 }
+
+test "transaction coordinator recovery refuses missing decision evidence before retry or cleanup" {
+    var wal = CutRedo.Wal.initMemory(t.allocator);
+    defer wal.deinit();
+    var objects = CutRedo.Objects.initMemory(t.allocator);
+    defer objects.deinit();
+    var access: Access = .{};
+    const attempt: p.DataLifecycle.Operation = .{ .scope = scope, .principal = 1, .operation = 9700 };
+    var key: c.DirectClientToken.Key = undefined;
+    const decided = blk: {
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        try catalog.initialize(access.policy());
+        key = (try selectedTransaction(&catalog, &access, 1)).key;
+        _ = try catalog.acquireTransaction(key, access.policy());
+        const result = try catalog.settleTransaction(key, attempt, .commit, 1, access.policy());
+        try t.expectEqual(.committed, result.observation.decided.outcome);
+        try t.expect(!result.cleanup_complete);
+        break :blk result.observation.decided;
+    };
+    // Recover each owner from an individually valid prefix, withholding the
+    // last coordination record while retaining its catalog projection.
+    const Case = enum { frozen, empty, opposite, intact };
+    for (std.enums.values(Case)) |scenario| {
+        const retained: u64 = switch (scenario) {
+            .frozen, .opposite => 1,
+            .empty => 0,
+            .intact => 2,
+        };
+        var restored = CutRedo.Wal.initMemory(t.allocator);
+        defer restored.deinit();
+        for (wal.partitions.items) |part| {
+            const count = if (part.partition_id == decided.position.partition) retained else part.next_lsn;
+            try CutRedo.copyPrefix(&wal, &restored, count, part.partition_id);
+        }
+        var catalog = try owner(&restored, &objects);
+        defer catalog.deinit();
+        try catalog.recover();
+        if (scenario == .opposite) {
+            // A fully decodable decision for the same frozen attempt must
+            // also agree with the exact outcome recorded by the catalog.
+            const progress = (try catalog.store.clientTokenState(key)).?;
+            const control = try c.DirectTransactionControl.load(t.allocator, catalog.data_objects, progress);
+            var journal = try s.TransactionDecisionLog.init(t.allocator, restored.log(), objects.objectStore(), decided.position.partition, control.binding);
+            try journal.recover();
+            var view = (try resolve(&catalog, &access, "selected_0")).?;
+            defer view.deinit();
+            var guards = std.heap.ArenaAllocator.init(t.allocator);
+            defer guards.deinit();
+            const aborted = try journal.abort(try access.dataGuard(guards.allocator(), view.properties, 10));
+            try t.expectEqual(.aborted, aborted.outcome);
+        }
+        if (scenario == .intact) {
+            const status = try catalog.settleTransaction(key, attempt, .abort, 1, access.policy());
+            try t.expectEqualDeep(decided, status.observation.decided);
+            try t.expect(status.cleanup_complete);
+            continue;
+        }
+        const appends = restored.appends;
+        const root = catalog.store.root;
+        try t.expectError(error.InvalidTransactionControl, catalog.inspectTransaction(key, access.policy()));
+        try t.expectError(error.InvalidTransactionControl, catalog.settleTransaction(key, attempt, .abort, 1, access.policy()));
+        try t.expectError(error.InvalidTransactionControl, catalog.settleTransaction(key, attempt, .commit, 1, access.policy()));
+        try t.expectEqual(appends, restored.appends);
+        try t.expectEqualDeep(root, catalog.store.root);
+    }
+}

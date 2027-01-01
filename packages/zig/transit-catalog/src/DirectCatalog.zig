@@ -5523,6 +5523,13 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
     const begin = control.binding.begin;
     var journal = try s.TransactionDecisionLog.init(self.allocator, self.data_log, self.data_objects, progress.receipt.coordination.?, control.binding);
     try journal.recover();
+    // A catalog projection can lag a durable decision after a lost
+    // reply. The reverse means recovery evidence is missing or divergent.
+    // Check before freeze can append, and before resolving or releasing
+    // any participant on the strength of the projected decision.
+    if (control.decision) |known| {
+        if (journal.decision == null or !std.meta.eql(known, journal.decision.?)) return error.InvalidTransactionControl;
+    }
     journal.lose_reply = self.lose_transaction_reply;
     try journal.freeze(guard_value);
     var participants = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
