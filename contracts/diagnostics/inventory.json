@@ -12864,6 +12864,7 @@
         "Invocation.requestPtr()": "<inferred>",
         "Invocation.respond()": "<inferred>",
         "Invocation.respondPtr()": "<inferred>",
+        "Invocation.responseBuffer()": "<inferred>",
         "call()": "<inferred>",
         "callInto()": "<inferred>",
         "clone()": "<inferred>",
@@ -12872,7 +12873,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 16,
+        "try": 17,
         "catch": 0
       },
       "imports": [
@@ -39312,6 +39313,7 @@
         "Read.observe()": "<inferred>",
         "describe()": "<inferred>",
         "prepare()": "<inferred>",
+        "prepareCatalog()": "<inferred>",
         "quote()": "<inferred>",
         "request()": "<inferred>",
         "row()": "<inferred>",
@@ -39320,7 +39322,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 67,
+        "try": 68,
         "catch": 1
       },
       "imports": [
@@ -39819,6 +39821,7 @@
         "kvDescribeRows()": "<inferred>",
         "prepare()": "<inferred>",
         "prepareConnector()": "<inferred>",
+        "prepareInspection()": "<inferred>",
         "prepareSource()": "<inferred>",
         "validate()": "<inferred>",
         "validateNode()": "<inferred>"
