@@ -139,7 +139,8 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
     const allocator = arena.allocator();
     try request.validate(allocator);
     if (!request.connection.matches(self.configuration)) return error.CatalogDenied;
-    const context = try w.Request.context(request.input(), allocator);
+    // validate just bound this claim to the complete canonical input.
+    const context = request.proof.claim.context;
     const original = if (request.closure) |closure|
         try closure.proof(request.delegation.?, allocator)
     else if (request.borrow) |borrow| try borrow.proof(request.delegation.?, allocator) else if (request.delegation) |delegation| delegation.proof else request.proof;

@@ -430,15 +430,18 @@ fn tokenRecord(self: *Self, basis: r.Root, value: pages.Value) !c.DirectClientTo
     if (value.len != 8) return error.InvalidClientToken;
     const at = std.mem.readInt(u64, value.data[0..8], .little);
     if (at == 0 or at >= basis.next_lsn) return error.InvalidClientToken;
-    for (self.recent_tokens) |slot| if (slot) |cached| {
+    for (&self.recent_tokens) |*slot| if (slot.*) |*cached| {
         if (cached.partition == basis.configuration.partition and cached.lsn == at) return cached.state;
     };
-    var batch = try self.log.read(self.allocator, basis.configuration.partition, at, 1);
+    return self.loadTokenRecord(basis.configuration, at);
+}
+noinline fn loadTokenRecord(self: *Self, configuration: r.Configuration, at: u64) !c.DirectClientToken.Progress {
+    var batch = try self.log.read(self.allocator, configuration.partition, at, 1);
     defer batch.deinit();
     if (batch.frames.len != 1) return error.CatalogHistoryMissing;
-    const record = try decodeFrame(self.allocator, batch.frames[0], basis.configuration.partition, at);
-    if (record.action != .client_token or !std.meta.eql(record.root.configuration, basis.configuration)) return error.InvalidClientToken;
-    self.cacheToken(basis.configuration.partition, at, record.action.client_token);
+    const record = try decodeFrame(self.allocator, batch.frames[0], configuration.partition, at);
+    if (record.action != .client_token or !std.meta.eql(record.root.configuration, configuration)) return error.InvalidClientToken;
+    self.cacheToken(configuration.partition, at, record.action.client_token);
     return record.action.client_token;
 }
 fn tokenFromIndexValue(self: *Self, basis: r.Root, value: pages.Value) !c.DirectClientToken.Progress {
@@ -808,16 +811,19 @@ pub fn logRecord(self: *Self, at: u64) !c.DirectLog.Operation {
 }
 fn logRecordAt(self: *Self, basis: r.Root, at: u64) !c.DirectLog.Operation {
     if (at == 0 or at >= basis.next_lsn) return error.InvalidLogCatalogOperation;
-    for (self.recent_logs) |slot| if (slot) |cached| {
+    for (&self.recent_logs) |*slot| if (slot.*) |*cached| {
         if (cached.partition == basis.configuration.partition and cached.lsn == at) return cached.log;
     };
-    var batch = try self.log.read(self.allocator, basis.configuration.partition, at, 1);
+    return self.loadLogRecord(basis.configuration, at);
+}
+noinline fn loadLogRecord(self: *Self, configuration: r.Configuration, at: u64) !c.DirectLog.Operation {
+    var batch = try self.log.read(self.allocator, configuration.partition, at, 1);
     defer batch.deinit();
     if (batch.frames.len != 1) return error.CatalogHistoryMissing;
-    const record = try decodeFrame(self.allocator, batch.frames[0], basis.configuration.partition, at);
+    const record = try decodeFrame(self.allocator, batch.frames[0], configuration.partition, at);
     if (record.action != .log) return error.DataIdentityConflict;
-    if (!std.meta.eql(record.root.configuration, basis.configuration)) return error.InvalidDirectCatalogOperation;
-    self.cacheLog(basis.configuration.partition, at, record.action.log);
+    if (!std.meta.eql(record.root.configuration, configuration)) return error.InvalidDirectCatalogOperation;
+    self.cacheLog(configuration.partition, at, record.action.log);
     return record.action.log;
 }
 pub fn logOperation(self: *Self, binding: p.DataLifecycle.Binding) !?c.DirectLog.Operation {
