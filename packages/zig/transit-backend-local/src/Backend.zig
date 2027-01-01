@@ -174,7 +174,7 @@ pub fn tierStep(self: *Self) !void {
     self.allocated -|= removed;
 }
 
-fn countFiles(io: std.Io, directory: std.Io.Dir) !u64 {
+pub fn countFiles(io: std.Io, directory: std.Io.Dir) !u64 {
     var total: u64 = 0;
     var iterator = directory.iterate();
     while (try iterator.next(io)) |entry| {
@@ -197,12 +197,12 @@ fn checkCapacity(self: *Self, bytes: usize, control: bool) !void {
     if (self.allocated > ceiling or bytes > ceiling - self.allocated) return error.StorageQuota;
 }
 
-fn dataObjectBytes(self: *Self, size: usize) usize {
+pub fn dataObjectBytes(self: *Self, size: usize) usize {
     const checks = std.math.divCeil(usize, size, 64 * 1024) catch unreachable;
     return size + checks * 32 + 1024 + self.tierOverhead();
 }
 
-fn dataInventoryBytes(allocation: DataAllocations.Allocation, previous: ?DataAllocations.Allocation) !usize {
+pub fn dataInventoryBytes(allocation: DataAllocations.Allocation, previous: ?DataAllocations.Allocation) !usize {
     if (previous) |known| {
         try allocation.checkReuse(known);
         if (known.epoch == allocation.epoch) return 0;
