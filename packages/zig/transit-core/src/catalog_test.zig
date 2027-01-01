@@ -101,6 +101,28 @@ test "bounded control records survive data reads and invalidate on root changes"
     try t.expectEqual(@as(?u64, null), try catalog.get(u64, grant));
 }
 
+test "binding IDs and principal sequences follow their exact immutable root" {
+    const Sequence = @import("growing.zig").Sequence;
+    var store: Store = .{};
+    defer store.deinit();
+    var catalog = try c.Catalog(Store).open(&store, .{});
+    var cache: c.RecordCache = .{};
+    catalog.record_cache = &cache;
+    const binding = try c.key(.authorization_binding, 7, 0, "table");
+    const principal = try c.key(.principal, 3, 0, "");
+    try catalog.put(binding, @as(u64, 12));
+    try catalog.put(principal, Sequence{ .sequence = 9 });
+    for (0..2) |_| {
+        try t.expectEqual(@as(?u64, 12), try catalog.get(u64, binding));
+        try t.expectEqual(9, (try catalog.get(Sequence, principal)).?.sequence);
+    }
+    try t.expectEqual(2, cache.decoded_hits);
+    try catalog.remove(binding);
+    try catalog.put(principal, Sequence{ .sequence = 10 });
+    try t.expectEqual(null, try catalog.get(u64, binding));
+    try t.expectEqual(10, (try catalog.get(Sequence, principal)).?.sequence);
+}
+
 test "decoded control records preserve type ownership roots and private candidates" {
     const protocol = @import("root.zig").protocol;
     const Role = protocol.Authorization.Role;
