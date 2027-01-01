@@ -432,7 +432,11 @@ test "deadline expiry after directory admission releases the lock before owner d
     const deadline: Deadline = .{ .until = .{ .clock = .awake, .raw = .{ .nanoseconds = 100 } } };
     // All later owner state is deliberately absent: no dispatch or storage
     // access may occur after acquiring the lock consumes the remaining budget.
-    try std.testing.expectError(error.AuthorityTimeout, host.executeSingle(.typed, io, undefined, undefined, std.testing.allocator, &request, false, null, null, deadline));
+    var slot: w.Response = undefined;
+    slot.policy_revision = 17;
+    const destination: Service.Destination(.typed) = .{ .allocator = std.testing.allocator, .slot = &slot };
+    try std.testing.expectError(error.AuthorityTimeout, host.executeSingle(.typed, io, undefined, undefined, destination, &request, false, null, null, deadline));
+    try std.testing.expectEqual(17, slot.policy_revision);
     try std.testing.expectEqual(2, fixture.checks);
     try std.testing.expect(host.directory.tryLock(io));
     host.directory.unlock(io);
