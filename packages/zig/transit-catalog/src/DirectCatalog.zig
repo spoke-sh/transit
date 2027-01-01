@@ -4082,6 +4082,11 @@ fn transactionStatementBounded(self: *Self, progress: c.DirectClientToken.Progre
     const outcome = try evaluator.execute(request.statement, intent.request, write_fence.guard());
     const next_table = evaluator.state();
     try next_table.validate();
+    // The table state, result and their index pages have one publication
+    // boundary. Keep the logical byte meter above this private buffer.
+    // The index already uses staging.objects(), so it sees these writes.
+    var batch: s.ObjectStaging = undefined;
+    staging.underlying = batch.start(self.allocator, self.data_objects);
     const table_record = try TransactionWorkspace.stage(staging.objects(), record_scope, TransactionWorkspace.table_format, next_table);
     head.tables = try TransactionWorkspace.put(&index, head.tables, request.binding.target.object, table_record, self.options.index_work_bytes);
     const completed: TransactionWorkspace.StatementCompletion = .{ .state = .{ .request = request, .outcome = outcome } };
@@ -4090,7 +4095,7 @@ fn transactionStatementBounded(self: *Self, progress: c.DirectClientToken.Progre
     head.statements = try TransactionWorkspace.put(&index, head.statements, request.statement.sequence, result_record, self.options.index_work_bytes);
     head.pending = null;
     try check(read_fence.guard());
-    try self.publishTransactionWorkspace(progress, &head, &staging, write_fence.guard());
+    try self.publishWorkspace(progress, &head, &staging, write_fence.guard(), &batch);
     try check(read_fence.guard());
     return outcome;
 }
@@ -4834,6 +4839,10 @@ fn executeTransactionBatchBounded(self: *Self, progress: c.DirectClientToken.Pro
 }
 
 pub fn publishTransactionWorkspace(self: *Self, prior: c.DirectClientToken.Progress, head: *TransactionWorkspace.Head, staging: *TransactionWorkspace.Staging, current: P.Guard) !void {
+    return self.publishWorkspace(prior, head, staging, current, null);
+}
+
+fn publishWorkspace(self: *Self, prior: c.DirectClientToken.Progress, head: *TransactionWorkspace.Head, staging: *TransactionWorkspace.Staging, current: P.Guard, batch: ?*s.ObjectStaging) !void {
     // Reserve the fixed metadata ceiling before staging. This conservative
     // charge includes header growth without a self-referential byte count.
     const charge = try std.math.add(u64, staging.used, TransactionWorkspace.max_bytes);
@@ -4847,6 +4856,7 @@ pub fn publishTransactionWorkspace(self: *Self, prior: c.DirectClientToken.Progr
     head.charged_bytes = charge;
     try head.validate(progress);
     progress.record = try TransactionWorkspace.stage(staging.objects(), prior.receipt.binding.key.scope(), TransactionWorkspace.head_format, head.*);
+    if (batch) |group| try group.flush();
     var index_batch: s.TreeStore.Batch = .{};
     try self.store.index.beginBatch(self.options.index_work_bytes, &index_batch);
     defer self.store.index.end();

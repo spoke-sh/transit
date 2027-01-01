@@ -13829,3 +13829,73 @@ test "one read-only Table freezes empty preparation without spending a cleanup s
         try t.expectEqualDeep(status, try reopened.settleTransaction(key, op, .abort, 1, access.policy()));
     }
 }
+
+test "transaction statement completion batch remains private across a failed spill and lost reply" {
+    const Objects = s.TransitObjectStore;
+    const Partial = struct {
+        fn put(raw: *anyopaque, items: []const Objects.ImmutablePut, metas: []Objects.ObjectMeta) !void {
+            const store: *s.LocalSegmentStore.LocalSegmentStore = @ptrCast(@alignCast(raw));
+            var records: usize = 0;
+            for (items) |item| {
+                if (std.mem.startsWith(u8, item.key, "direct-records/")) records += 1;
+            }
+            if (records == 3 and items.len == 5) {
+                try store.putImmutableBatch(items[0..1], metas[0..1]);
+                return error.IncompleteWorkspaceBatch;
+            }
+            try store.putImmutableBatch(items, metas);
+        }
+    };
+    var expected: ?c.DirectClientToken.Progress = null;
+    for ([_]bool{ false, true }) |interrupt| {
+        var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+        defer wal.deinit();
+        var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+        defer objects.deinit();
+        var access: Access = .{};
+        var binding: c.DirectClientToken.Binding = undefined;
+        var request: c.DirectTransactionWorkspace.Request = undefined;
+        var pending: c.DirectClientToken.Progress = undefined;
+        {
+            var catalog = try owner(&wal, &objects);
+            defer catalog.deinit();
+            try catalog.initialize(access.policy());
+            binding = try selectedTransaction(&catalog, &access, 1);
+            _ = try catalog.acquireTransaction(binding.key, access.policy());
+            request = try workspaceRequest(&catalog, &access, binding.key, 10, 1, 500);
+            try t.expectEqual(null, try catalog.admitTransactionStatement(binding.key, request, access.policy()));
+            pending = (try catalog.store.clientTokenState(binding.key)).?;
+            if (interrupt) {
+                const root = catalog.store.root;
+                const original = catalog.data_objects;
+                defer catalog.data_objects = original;
+                var calls = original.vtable.*;
+                calls.putImmutableBatch = Partial.put;
+                catalog.data_objects.vtable = &calls;
+                try t.expectError(error.IncompleteWorkspaceBatch, catalog.executeTransactionStatement(binding.key, request, access.policy()));
+                try t.expectEqualDeep(root, catalog.store.root);
+            }
+        }
+        {
+            var catalog = try owner(&wal, &objects);
+            defer catalog.deinit();
+            try catalog.recover();
+            try t.expectEqualDeep(pending, (try catalog.store.clientTokenState(binding.key)).?);
+            catalog.store.lose_reply = true;
+            try t.expectError(error.LostAcknowledgement, catalog.executeTransactionStatement(binding.key, request, access.policy()));
+        }
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        try catalog.recover();
+        const completed = (try catalog.store.clientTokenState(binding.key)).?;
+        if (expected) |control| try t.expectEqualDeep(control, completed) else expected = completed;
+        const root = catalog.store.root;
+        const outcome = try catalog.executeTransactionStatement(binding.key, request, access.policy());
+        try t.expectEqual(1, outcome.provisional.affected);
+        try t.expectEqualDeep(root, catalog.store.root);
+        try t.expectEqual(1, (try catalog.transactionTableState(binding.key, request.binding.target, access.policy())).root.live_rows);
+        var public = (try resolve(&catalog, &access, "selected_0")).?;
+        defer public.deinit();
+        try t.expectEqual(0, public.table.root.live_rows);
+    }
+}
