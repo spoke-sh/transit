@@ -867,3 +867,101 @@ test "batched native and direct publications retain inventory across every sync 
         }
     }
 }
+
+// Exercise the same bounded envelope as the catalog cut test on a real
+// allocation journal. This isolated redo WAL stands in for the pre-accepted
+// bytes. It is never consulted by a production open or collection.
+test "cut redo restores allocation inventory across disk reopen and quota refusal" {
+    const Redo = storage.TestCutRedo;
+    const Allocation = @import("DataAllocations.zig").Allocation;
+    const Hash = std.crypto.hash.sha2.Sha256;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var commitment: [32]u8 = undefined;
+    {
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "target", .{});
+        defer owner.deinit();
+        var pages = try backend.PageStore.init(&owner, 1);
+        defer pages.deinit();
+        var journal: backend.Store = .{ .backend = &owner };
+        const engine = try Engine.bootstrap(&journal, &pages, try genesis());
+        const policy = engine.head.authorization.revision + 1;
+        var scratch: [512]u8 = undefined;
+        const encoded = try storage.TransitLog.encodeFrame(10, 1, policy, 0, 0, .catalog_ddl, "candidate", &scratch);
+        var puts: [3]Redo.Put = undefined;
+        for (&puts, [_][]const u8{ "index/node", "cut/root", "history/key" }) |*item, key| {
+            item.* = .{ .key = key, .bytes = key, .sha256 = undefined };
+            Hash.hash(key, &item.sha256, .{});
+        }
+        const candidate: Redo = .{ .frame = (try storage.TransitLog.decodeFrame(encoded)).frame, .objects = &puts };
+        var buffer: [4096]u8 = undefined;
+        const payload = try candidate.encode(&buffer);
+        Hash.hash(payload, &commitment, .{});
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "redo", .{});
+        defer redo.deinit();
+        _ = try redo.appendFrame(10, 0, 1, policy, .catalog_ddl, payload);
+    }
+    const Step = enum { refuse, marker, partial, materialize, publish, reconcile };
+    for ([_]Step{ .refuse, .marker, .partial, .materialize, .publish, .reconcile }) |step| {
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "redo", .{});
+        defer redo.deinit();
+        try t.expectEqual(1, try redo.tailLsn(10));
+        var frames = try redo.readFrames(t.allocator, 10, 0, 1);
+        defer frames.deinit();
+        var puts: [Redo.max_objects]Redo.Put = undefined;
+        const cut = try Redo.decode(frames.frames[0].payload, commitment, &puts);
+        const h = cut.frame.header;
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "target", .{});
+        defer owner.deinit();
+        var data: backend.DataStore = .{ .backend = &owner };
+        const log = data.log();
+        try t.expectEqual(@as(u64, @intFromBool(step == .reconcile)), try log.tail(h.partition_id));
+        var output: [3]storage.TransitObjectStore.ObjectMeta = undefined;
+        const first = cut.objects[0];
+        const first_allocation = try Allocation.init(h.writer_epoch, first.key, .{ .size = first.bytes.len, .sha256 = first.sha256 });
+        switch (step) {
+            .refuse => {
+                owner.limits.bytes = owner.allocated;
+                try t.expectError(error.StorageQuota, data.objects().putImmutableBatch(cut.objects, &output));
+                try t.expectEqual(0, (try owner.data_allocations.current()).tail);
+                try t.expectEqual(null, try data.objects().head(first.key));
+                continue;
+            },
+            .marker => {
+                // Stop after the inventory is durable but before object links.
+                try t.expect(try owner.data_allocations.record(first_allocation));
+                continue;
+            },
+            .partial => {
+                try t.expectEqualDeep(first_allocation, (try owner.data_allocations.latest(first_allocation.name())).?);
+                try t.expectEqual(null, try data.objects().head(first.key));
+                try data.objects().putImmutableBatch(cut.objects[0..2], output[0..2]);
+                continue;
+            },
+            .materialize => try data.objects().putImmutableBatch(cut.objects, &output),
+            .publish, .reconcile => {},
+        }
+        const head = try owner.data_allocations.current();
+        try t.expectEqual(cut.objects.len, head.tail);
+        try t.expectEqual(cut.objects.len, head.source_activity);
+        for (cut.objects, 0..) |item, i| {
+            const allocation = try Allocation.init(h.writer_epoch, item.key, .{ .size = item.bytes.len, .sha256 = item.sha256 });
+            try t.expectEqualDeep(allocation, (try owner.data_allocations.latest(allocation.name())).?);
+            try t.expectEqualDeep(allocation, (try owner.data_allocations.at(i)).item.?);
+            var bytes: [128]u8 = undefined;
+            try t.expectEqualDeep(allocation.meta, (try data.objects().getObject(item.key, &bytes)).?);
+            try t.expectEqualSlices(u8, item.bytes, bytes[0..item.bytes.len]);
+        }
+        if (step == .materialize) continue;
+        if (step == .publish) {
+            try t.expectError(error.StaleStorageEpoch, log.append(h.partition_id, h.lsn, h.writer_epoch + 1, h.policy_epoch, h.kind, cut.frame.payload));
+            try t.expectError(error.AuthorizationChanged, log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch + 1, h.kind, cut.frame.payload));
+            _ = try log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, cut.frame.payload);
+            continue;
+        }
+        var accepted = try owner.wal.readFrames(t.allocator, h.partition_id, h.lsn, 1);
+        defer accepted.deinit();
+        try t.expectEqualDeep(cut.frame, accepted.frames[0]);
+        try t.expectError(error.WalLsnConflict, log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, cut.frame.payload));
+    }
+}

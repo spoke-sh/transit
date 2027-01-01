@@ -3,6 +3,7 @@
 //! Tier 2 `NvmeCache`, S3 SigV4 adapter, and optimistic manifest rebasing).
 pub const TransitLog = @import("TransitLog.zig");
 pub const TransitObjectStore = @import("TransitObjectStore.zig");
+pub const TestCutRedo = if (@import("builtin").is_test) @import("cut_redo_test.zig").CutRedo else void;
 pub const LocalWal = @import("LocalWal.zig");
 pub const LocalSegmentStore = @import("LocalSegmentStore.zig");
 pub const SyncBatch = @import("SyncBatch.zig");
