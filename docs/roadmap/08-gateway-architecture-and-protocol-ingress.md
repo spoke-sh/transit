@@ -873,10 +873,17 @@ authority timeout and was withdrawn. Retain the ordered barrier.
 The [local session](../../packages/zig/transit-sql-service/src/Session.zig)
 can check identity in a fresh signed schema response when both routes
 share one local owner. Cold and split routes retain the identity query.
-Check revocation and a changed credential epoch before timing this path.
-Count the saved owner exchange separately from [read-only settlement](05-transactions-and-atomic-composition.md#publication-cost).
-The latter saves one catalog publication for an eligible single Table.
-Neither change establishes a latency bound.
+At `8ae6e00eb` the warm probe counted zero separate identity requests
+on both clients, down from one at `9d20a8ee2`. Table calls remained at
+eight native and seven PostgreSQL. In opposite build orders on shared
+ext4 NVMe, 200 ordinary warm reads per client and revision gave native
+p95 of 23.27 → 22.30 ms and PostgreSQL 18.82 → 18.51 ms.
+
+[Read-only settlement](05-transactions-and-atomic-composition.md#publication-cost)
+at `4c4ed94ce` saved one catalog publication for a single Table.
+A separate one-read probe counted 208 → 187 foreground sync calls at
+native COMMIT and 196 → 178 on PostgreSQL. Both finished cleanup.
+Counts include concurrent calls. Use uninstrumented runs for latency.
 
 **First review — attribute before changing the path**
 

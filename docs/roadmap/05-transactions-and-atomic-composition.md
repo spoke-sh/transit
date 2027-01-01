@@ -72,6 +72,12 @@ preparation directory now travels with the frozen attempt. Lost freeze
 and decision replies, denial on restart, serializable access and multiple
 Tables are separate controls. Cleanup retains its own step.
 
+The statement completion test interrupts a group of five workspace
+objects after one write. Reopening retains the pending statement.
+After retry and a lost reply the same provisional result is visible
+only inside the transaction. Keep the per-write charge and drain
+before publishing the token.
+
 The disposable disk test recovers one acquired cut through
 rotation and interrupted replay. The local allocation owner also
 recovers the original token across collection after materialization.

@@ -1929,6 +1929,12 @@ checks the accepted catalog and the original participant pins against
 the provider. The `transaction common cut` tests interrupt a joint source
 and history spill and the later root batch independently.
 
+After evaluating a private Table statement, the catalog groups Table
+state, the statement result, both index paths and the workspace head.
+It charges each logical write before buffering and drains the group
+before token progress can refer to it. A failed spill leaves the
+admitted statement pending. Recovery resumes the same statement.
+
 The catalog freezes a paged participant directory and original attempt. Each
 written Table then accepts a preparation reference while preserving its public
 data root. This barrier prevents competing writes and ordinary reads. Commit

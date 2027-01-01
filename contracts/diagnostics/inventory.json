@@ -5170,7 +5170,7 @@
         "InvalidTableBasis": 2,
         "InvalidTableKey": 1,
         "InvalidTransactionBegin": 2,
-        "InvalidTransactionControl": 8,
+        "InvalidTransactionControl": 9,
         "InvalidTransactionCut": 17,
         "InvalidTransactionDirectory": 2,
         "InvalidTransactionPreparation": 1,
@@ -5572,6 +5572,7 @@
         "publishTransactionControl()": "<inferred>",
         "publishTransactionRecord()": "<inferred>",
         "publishTransactionWorkspace()": "<inferred>",
+        "publishWorkspace()": "<inferred>",
         "rangeRows()": "<inferred>",
         "readAccess()": "<inferred>",
         "readAuthority()": "<inferred>",
@@ -5697,7 +5698,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3141,
+        "try": 3142,
         "catch": 40
       },
       "imports": [
