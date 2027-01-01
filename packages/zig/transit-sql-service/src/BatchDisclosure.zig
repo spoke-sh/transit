@@ -24,7 +24,30 @@ pub fn append(self: *Self, subject: ?Subject) !void {
     self.subjects[self.len] = value;
     self.len += 1;
 }
-pub fn validate(self: Self, host: *g.Session, prepared: *g.Session.Prepared) !void {
+/// Only the active prefix can contain subjects. Release all previous
+/// evidence before populating the new batch, including empty batches.
+pub fn reset(self: *Self) void {
+    @memset(self.subjects[0..self.len], null);
+    self.len = 0;
+    self.origins = false;
+    self.transaction = null;
+    self.transaction_context = null;
+    self.workload = null;
+}
+
+/// A parked cursor owns its own evidence across later pulls.
+pub fn retain(self: *Self, source: *const Self) void {
+    if (self == source) return;
+    self.reset();
+    @memcpy(self.subjects[0..source.len], source.subjects[0..source.len]);
+    self.len = source.len;
+    self.origins = source.origins;
+    self.transaction = source.transaction;
+    self.transaction_context = source.transaction_context;
+    self.workload = source.workload;
+}
+
+pub fn validate(self: *const Self, host: *g.Session, prepared: *g.Session.Prepared) !void {
     try host.validate(prepared);
     if (self.workload) |reference| {
         if (prepared.* != .workload) return error.WorkloadResultConflict;
@@ -78,4 +101,40 @@ pub fn validate(self: Self, host: *g.Session, prepared: *g.Session.Prepared) !vo
         const response = try host.table.call(.{ .check_set = historical[0..count] });
         defer response.deinit();
     }
+}
+
+test "parked disclosure owns the active prefix across new and empty batches" {
+    const t = std.testing;
+    const source = try t.allocator.create(Self);
+    defer t.allocator.destroy(source);
+    const parked = try t.allocator.create(Self);
+    defer t.allocator.destroy(parked);
+    source.* = .{ .origins = true };
+    parked.* = .{};
+    const table: Subject = .{ .table = .{
+        .object = .{ .scope = .{ .realm = 1, .resource = 2, .catalog = 3 }, .branch = 4, .object = 5 },
+        .revision = 6,
+        .digest = @splat(7),
+    } };
+    try source.append(null);
+    for (0..source.subjects.len) |_| try source.append(table);
+    try t.expectError(error.InvalidReadBatch, source.append(table));
+    parked.retain(source);
+    source.reset();
+    try t.expect(parked.origins and !source.origins);
+    try t.expectEqual(parked.subjects.len, parked.len);
+    for (parked.subjects, source.subjects) |old, current| {
+        try t.expectEqualDeep(table, old.?);
+        try t.expect(current == null);
+    }
+    try source.append(table);
+    parked.retain(source);
+    try t.expectEqual(1, parked.len);
+    try t.expect(!parked.origins);
+    try t.expectEqualDeep(table, parked.subjects[0].?);
+    for (parked.subjects[1..]) |slot| try t.expect(slot == null);
+    source.reset();
+    parked.retain(source);
+    try t.expectEqual(0, parked.len);
+    try t.expect(parked.subjects[0] == null);
 }
