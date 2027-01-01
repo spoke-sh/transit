@@ -802,9 +802,25 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
     var base: u64 = undefined;
     var ceiling: u64 = undefined;
     var original_charge: usize = undefined;
-    const Step = enum { seed, admit, refuse, partial, replay, recover, collect, collected };
-    for ([_]Step{ .seed, .admit, .refuse, .partial, .replay, .recover, .collect, .collected }) |step| {
-        var owner = try local.Backend.open(t.allocator, t.io, tmp.dir, "target", .{});
+    const MarkerFault = struct {
+        var real: *const std.Io.VTable = undefined;
+        var armed: std.atomic.Value(bool) = .init(false);
+
+        fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            if (armed.load(.acquire) and (file.length(t.io) catch 0) == @FieldType(local.Backend, "data_allocations").record_bytes and
+                armed.swap(false, .acq_rel)) return error.InputOutput;
+            return real.fileSync(context, file);
+        }
+    };
+    MarkerFault.real = t.io.vtable;
+    var vtable = t.io.vtable.*;
+    vtable.fileSync = MarkerFault.sync;
+    var fault_io = t.io;
+    fault_io.vtable = &vtable;
+    const Step = enum { seed, admit, refuse, intent, partial, replay, recover, collect, collected };
+    for ([_]Step{ .seed, .admit, .refuse, .intent, .partial, .replay, .recover, .collect, .collected }) |step| {
+        const io = if (step == .intent) fault_io else t.io;
+        var owner = try local.Backend.open(t.allocator, io, tmp.dir, "target", .{});
         defer owner.deinit();
         var pages = try local.PageStore.init(&owner, 1);
         defer pages.deinit();
@@ -876,7 +892,9 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
         defer frames.deinit();
         var decoded: [Redo.max_objects]Redo.Put = undefined;
         const cut = try Redo.fromJournal(frames.frames[0], &decoded);
-        try t.expectEqualDeep(input.candidate, cut);
+        try t.expectEqual(base, cut.inventory.?.tail);
+        try t.expectEqualDeep(input.candidate.frame, cut.frame);
+        try t.expectEqualDeep(input.candidate.objects, cut.objects);
         try t.expectEqual(h.lsn + @as(u64, @intFromBool(accepted)), try log.tail(h.partition_id));
         for (input.wal.partitions.items) |part| {
             if (part.partition_id != h.partition_id) try t.expectEqual(part.next_lsn, try log.tail(part.partition_id));
@@ -901,6 +919,15 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
             try t.expect(!owner.collection.tryLock());
             try t.expect(!owner.authority.tryLock(t.io));
             try t.expect(cut.objects.len > 1);
+            if (step == .intent) {
+                MarkerFault.armed.store(true, .release);
+                try t.expectError(error.InputOutput, plan.materialize(cut.objects.len));
+                try t.expectEqual(base + s.TransitObjectStore.max_put_batch, (try owner.data_allocations.current()).tail);
+                try t.expectEqual(null, try owner.data_allocations.latest(plan.allocations[0].name()));
+                try t.expectEqual(null, try owner.objects.headObject(cut.objects[0].key));
+                try t.expectError(error.InvalidCutRedo, plan.materialize(1));
+                continue;
+            }
             try plan.materialize(if (step == .partial) cut.objects.len / 2 else cut.objects.len);
             try t.expectEqual(prepaid, owner.allocated);
             try t.expectError(error.InvalidCutRedo, plan.materialize(cut.objects.len));

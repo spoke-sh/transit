@@ -1003,3 +1003,54 @@ test "cut redo restores allocation inventory across disk reopen and quota refusa
         try t.expectError(error.WalLsnConflict, log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, cut.frame.payload));
     }
 }
+
+test "cut redo refuses unrelated inventory without repairing a marker or publishing a frame" {
+    const Redo = storage.TestCutRedo;
+    const Replay = backend.TestCutReplay;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+    defer t.allocator.free(scratch);
+    var puts: [Redo.max_objects]Redo.Put = undefined;
+    {
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var pages = try backend.PageStore.init(&owner, 1);
+        defer pages.deinit();
+        var journal: backend.Store = .{ .backend = &owner };
+        const engine = try Engine.bootstrap(&journal, &pages, try genesis());
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "redo", .{});
+        defer redo.deinit();
+        var frame_bytes: [512]u8 = undefined;
+        const encoded = try storage.TransitLog.encodeFrame(10, 1, engine.head.authorization.revision + 1, 0, 0, .catalog_ddl, "candidate", &frame_bytes);
+        var items: [2]Redo.Put = undefined;
+        for (&items, [_][]const u8{ "retained", "missing" }) |*item, key| {
+            item.* = .{ .key = key, .bytes = key, .sha256 = undefined };
+            std.crypto.hash.sha2.Sha256.hash(key, &item.sha256, .{});
+        }
+        try owner.put("retained", "retained", false);
+        const candidate: Redo = .{ .frame = (try storage.TransitLog.decodeFrame(encoded)).frame, .objects = &items };
+        var plan = try Replay.plan(&owner, &redo, candidate, scratch, &puts);
+        defer plan.close();
+        try t.expectEqual(2, plan.cut.inventory.?.missing);
+        try plan.admit();
+    }
+    var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+    defer owner.deinit();
+    var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "redo", .{});
+    defer redo.deinit();
+    var frames = try redo.readFrames(t.allocator, 10, 0, 1);
+    defer frames.deinit();
+    var decoded: [Redo.max_objects]Redo.Put = undefined;
+    const cut = try Redo.fromJournal(frames.frames[0], &decoded);
+    // Same epoch, cursor, tail and activity as a completed intent. Only the
+    // stored key and digest distinguish it from the expected allocation.
+    try owner.put("unrelated", "other", false);
+    const before = owner.allocated;
+    try t.expectError(error.InvalidAllocationHistory, Replay.plan(&owner, &redo, cut, scratch, &puts));
+    try t.expectEqual(before, owner.allocated);
+    try t.expectEqual(0, try owner.wal.log().tail(10));
+    try t.expectEqual(null, try owner.objects.headObject("missing"));
+    const missing = try @import("DataAllocations.zig").Allocation.init(1, "missing", .{ .size = "missing".len, .sha256 = cut.objects[1].sha256 });
+    try t.expectEqual(null, try owner.data_allocations.latest(missing.name()));
+}

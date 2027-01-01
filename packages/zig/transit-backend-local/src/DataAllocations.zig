@@ -39,7 +39,7 @@ pub const Allocation = struct {
             self.meta.size > Objects.max_object_bytes or
             std.mem.startsWith(u8, self.object_key.slice(), "native/")) return error.InvalidDataAllocation;
     }
-    fn encode(self: Allocation) ![record_bytes]u8 {
+    pub fn encode(self: Allocation) ![record_bytes]u8 {
         try self.validate();
         var bytes: [record_bytes]u8 = @splat(0);
         bytes[0..8].* = "TDALLOC1".*;
