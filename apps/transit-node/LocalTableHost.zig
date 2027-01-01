@@ -193,9 +193,14 @@ pub fn executeTyped(self: *Self, io: std.Io, engine: *backend.DataAuthority.Engi
     return self.executeTypedRef(io, engine, arena, output_allocator, &request, control, deadline);
 }
 pub fn executeTypedRef(self: *Self, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, deadline: ?Deadline) !w.Response {
-    return self.executeResult(.typed, io, engine, arena, output_allocator, request, control, null, deadline);
+    var slot: w.Response = undefined;
+    try self.executeTypedInto(io, engine, arena, output_allocator, request, control, deadline, &slot);
+    return slot;
 }
-fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, parent: ?Deadline) !Service.Result(format) {
+pub fn executeTypedInto(self: *Self, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, deadline: ?Deadline, slot: *w.Response) !void {
+    _ = try self.executeResult(.typed, io, engine, arena, .{ .allocator = output_allocator, .slot = slot }, request, control, null, deadline);
+}
+fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, destination: Service.Destination(format), request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, parent: ?Deadline) !Service.Result(format) {
     if (parent) |cap| try cap.check(io);
     const milliseconds: ?u32 = switch (request.action) {
         .stream => |value| if (value == .wait) value.wait.milliseconds else null,
@@ -206,7 +211,7 @@ fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engin
         // Wake even when accepted work loses its reply. Read-only probes never
         // wake other probes; this is notification, not an idle polling loop.
         defer if ((request.action == .stream and request.action.stream.mutation()) or (request.action == .queue and request.action.queue.mutation()) or exclusive(request.action)) self.notifyLogs();
-        return self.executeSingle(format, io, engine, arena, output_allocator, request, control, memory_report, null, parent);
+        return self.executeSingle(format, io, engine, arena, destination, request, control, memory_report, null, parent);
     }
     if (control) return error.InvalidRequest;
     const waits = self.log_waits orelse return if (request.action == .queue) error.QueueWaitUnavailable else error.StreamWaitUnavailable;
@@ -234,7 +239,7 @@ fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engin
         const ticket = try waits.register(wait_target);
         defer waits.release(ticket);
         var wake_after_ms: ?u64 = null;
-        const result = self.executeSingle(format, io, engine, &scratch, output_allocator, request, false, memory_report, .{ .expired = expired, .registrations = try waits.count(ticket), .wake_after_ms = &wake_after_ms }, parent) catch |err| {
+        const result = self.executeSingle(format, io, engine, &scratch, destination, request, false, memory_report, .{ .expired = expired, .registrations = try waits.count(ticket), .wake_after_ms = &wake_after_ms }, parent) catch |err| {
             if (err != error.StreamWaitPending and err != error.QueueWaitPending) {
                 self.notifyLogs(); // Acceptance may precede a failed reply.
                 return err;
@@ -288,14 +293,14 @@ noinline fn executeWriteAttempt(
     comptime format: Service.Output,
     service: *Service,
     arena: *std.heap.ArenaAllocator,
-    output_allocator: std.mem.Allocator,
+    destination: Service.Destination(format),
     request: *const w.Request,
     can_retry: bool,
 ) !Service.Result(format) {
     const saved_table_recoveries = self.table_recovery;
     const saved_stream_recoveries = self.stream_recovery;
     const saved_queue_recoveries = self.queue_recovery;
-    return service.executeResultRef(format, arena, output_allocator, request) catch |err| {
+    return service.executeResultRef(format, arena, destination, request) catch |err| {
         if ((err == error.AuthorizationChanged or err == error.TransactionAuthorityChanged or err == error.StaleStorageEpoch) and can_retry) {
             self.table_recovery = saved_table_recoveries;
             self.stream_recovery = saved_stream_recoveries;
@@ -304,7 +309,7 @@ noinline fn executeWriteAttempt(
         return err;
     };
 }
-fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, waiting: @FieldType(c.DirectStream.Environment, "waiting"), parent: ?Deadline) !Service.Result(format) {
+fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, destination: Service.Destination(format), request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, waiting: @FieldType(c.DirectStream.Environment, "waiting"), parent: ?Deadline) !Service.Result(format) {
     if (parent) |cap| try cap.check(io);
     if (control and request.transport().control == null) return error.InvalidRequest;
     const write = exclusive(request.action);
@@ -377,9 +382,9 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
         const saved_stream_recovery = if (options.stream_recovery) |slot| slot.* else null;
         const saved_queue_recovery = if (options.queue_recovery) |slot| slot.* else null;
         const outcome = if (options.table_recoveries != null)
-            self.executeWriteAttempt(format, &service, attempt_arena, output_allocator, request, can_retry)
+            self.executeWriteAttempt(format, &service, attempt_arena, destination, request, can_retry)
         else
-            service.executeResultRef(format, attempt_arena, output_allocator, request);
+            service.executeResultRef(format, attempt_arena, destination, request);
         if (Probe != void) {
             if (outcome) |_| Probe.observed(&request.action, &resident.value.?.catalog, control, slot_index, &self.resident_memory) else |_| {}
         }

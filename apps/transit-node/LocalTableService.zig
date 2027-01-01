@@ -120,12 +120,18 @@ pub fn execute(self: *Self, arena: *std.heap.ArenaAllocator, output_allocator: s
 }
 pub const Output = enum { json, typed };
 pub fn Result(comptime output: Output) type {
-    return if (output == .json) []const u8 else w.Response;
+    return if (output == .json) []const u8 else *w.Response;
 }
-pub fn executeResult(self: *Self, comptime format: Output, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: w.Request) !Result(format) {
-    return self.executeResultRef(format, arena, output_allocator, &request);
+pub fn Destination(comptime output: Output) type {
+    return if (output == .json) std.mem.Allocator else struct { allocator: std.mem.Allocator, slot: *w.Response };
 }
-pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request) !Result(format) {
+pub fn executeResult(self: *Self, comptime format: Output, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: w.Request) !(if (format == .json) []const u8 else w.Response) {
+    if (format == .json) return self.executeResultRef(.json, arena, output_allocator, &request);
+    var slot: w.Response = undefined;
+    return (try self.executeResultRef(.typed, arena, .{ .allocator = output_allocator, .slot = &slot }, &request)).*;
+}
+pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.ArenaAllocator, destination: Destination(format), request: *const w.Request) !Result(format) {
+    const output_allocator = if (format == .json) destination else destination.allocator;
     // An uncertain append, failed recovery or failed disclosure cannot leave a
     // warm Table hint behind. Full replay remains the next request's fallback.
     errdefer {
@@ -223,10 +229,13 @@ pub fn executeResultRef(self: *Self, comptime format: Output, arena: *std.heap.A
         // Both placements finish materialization before the same current-policy
         // fence. Typed outputs own their slices; they borrow neither request nor
         // resident workspace. The typed caller supplies a response arena.
-        var output = if (format == .json)
+        const output = if (format == .json)
             try c.protocol.Json.valueAllocBounded(output_allocator, response, w.max_response_bytes)
-        else
-            try c.client.LocalEndpoint.clone(output_allocator, response);
+        else blk: {
+            destination.slot.* = response;
+            try c.client.LocalEndpoint.ownSlices(output_allocator, destination.slot);
+            break :blk destination.slot;
+        };
         errdefer if (format == .json) output_allocator.free(output);
         if (TokenProbe != void) try TokenProbe.buffered(&request.action);
         if (self.before_reply) |inject| try inject.run(inject.context, self.engine);

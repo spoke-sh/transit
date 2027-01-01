@@ -68,11 +68,18 @@ pub const Invocation = struct {
     pub fn respond(self: *Invocation, value: anytype) !void {
         return self.respondPtr(&value);
     }
+    /// Borrow the caller's unpublished slot until invoke returns. A failed
+    /// attempt may leave partial output in it. Only respondPtr after all
+    /// validation and ownership checks can complete this invocation.
+    pub fn responseBuffer(self: *Invocation, comptime T: type) !*T {
+        if (self.output_type != token(T) or self.completed) return error.InvalidLocalResponseType;
+        return @ptrCast(@alignCast(self.output));
+    }
     pub fn respondPtr(self: *Invocation, value: anytype) !void {
         try self.deadline.check(self.client.http.io);
         const T = @typeInfo(@TypeOf(value)).pointer.child;
-        if (self.output_type != token(T) or self.completed) return error.InvalidLocalResponseType;
-        @as(*T, @ptrCast(@alignCast(self.output))).* = value.*;
+        const slot = try self.responseBuffer(T);
+        if (slot != value) slot.* = value.*;
         self.completed = true;
     }
 };
@@ -248,7 +255,7 @@ pub fn clone(allocator: std.mem.Allocator, value: anytype) !@TypeOf(value) {
 // only one variant is live. Large protocol envelopes can exhaust a worker's
 // stack before any slice is copied. Scalar storage is already owned by result;
 // only borrowed slices need allocation and recursive ownership here.
-fn ownSlices(allocator: std.mem.Allocator, value: anytype) anyerror!void {
+pub fn ownSlices(allocator: std.mem.Allocator, value: anytype) anyerror!void {
     const T = @typeInfo(@TypeOf(value)).pointer.child;
     switch (@typeInfo(T)) {
         .@"struct", .@"union" => if (@hasDecl(T, "cloneInto")) {
@@ -391,4 +398,31 @@ test "validated local missing selection is distinct from unavailable authority" 
     try t.expectEqual(error.NotFound, client.reject(.not_found, .NotFound));
     try t.expectEqual(.NotFound, client.last_rejection.?);
     try t.expectEqual(error.AuthorityUnavailable, client.reject(.service_unavailable, .NotFound));
+}
+
+test "borrowed response storage remains unpublished until one typed completion" {
+    const t = std.testing;
+    const Response = struct { text: []const u8 };
+    const Host = struct {
+        fn run(_: *anyopaque, invocation: *Invocation) !void {
+            try t.expectError(error.InvalidLocalResponseType, invocation.responseBuffer(u32));
+            const slot = try invocation.responseBuffer(Response);
+            var source = [_]u8{'a'};
+            slot.* = .{ .text = &source };
+            try ownSlices(invocation.allocator, slot);
+            source[0] = 'b';
+            if (!try invocation.request(bool)) return;
+            try invocation.respondPtr(slot);
+            try t.expectError(error.InvalidLocalResponseType, invocation.responseBuffer(Response));
+            try t.expectError(error.InvalidLocalResponseType, invocation.respondPtr(slot));
+        }
+    };
+    var context: u8 = 0;
+    var client = @import("root.zig").Client.init(t.allocator, t.io, "http://127.0.0.1:1");
+    defer client.deinit();
+    client.local = .{ .context = &context, .invoke = Host.run };
+    try t.expectError(error.InvalidLocalResponseType, client.callOwned(Response, "/test", false, .{}));
+    const response = try client.callOwned(Response, "/test", true, .{});
+    defer response.deinit();
+    try t.expectEqualStrings("a", response.value.text);
 }

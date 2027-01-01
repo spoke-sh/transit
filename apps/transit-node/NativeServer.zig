@@ -660,7 +660,8 @@ pub fn Host(comptime Provider: type) type {
                         self.changed.publishAll(io);
                         owner.notifyLogs();
                     };
-                    const result = owner.executeTypedRef(io, &lane.engine, &scratch, invocation.allocator, request, control, invocation.deadline) catch |err| {
+                    const result = try invocation.responseBuffer(Provider.TableHost.Protocol.Response);
+                    owner.executeTypedInto(io, &lane.engine, &scratch, invocation.allocator, request, control, invocation.deadline, result) catch |err| {
                         if (err == error.OutOfMemory and budget.exhausted) return if (control) error.ControlCapacity else error.StorageQuota;
                         return err;
                     };
@@ -670,7 +671,7 @@ pub fn Host(comptime Provider: type) type {
                     defer if (ReadWork != void) {
                         if (timer.*) |*observation| observation.delivered();
                     };
-                    return invocation.respondPtr(&result);
+                    return invocation.respondPtr(result);
                 }
                 return error.LocalRouteMissing;
             }
