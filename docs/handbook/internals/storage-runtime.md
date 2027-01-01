@@ -1039,12 +1039,14 @@ multi-writer or provider safety.
 
 - **Immutable native control metadata:** each engine has separate 16-record
   native and policy caches at their exact Catalog roots. Known owned record
-  types retain their decoded form, including domain lifetime bindings. Separate
-  eight-page caches retain policy and required-dependency scan pages, including
-  empty ranges, at the exact root/range/cursor. Evaluators still validate records,
-  check current rights and sample lifetime time; these caches store no allow or
-  usability decision. Private candidate records take precedence over cached
-  published records, and a root change invalidates reuse.
+  types retain their decoded form, including principal sequences and domain
+  binding IDs. Separate eight-page caches retain policy and required-dependency
+  scan pages, including
+  empty ranges, at the exact root/range/cursor. Hits decode directly from the
+  retained page. Evaluators still validate records, check current rights and
+  sample the time for lifetime checks. The caches hold no permission decisions.
+  Private candidate records take precedence over cached published records,
+  and a root change invalidates reuse.
 
 ## Resource costs and failure (implemented baseline)
 
@@ -1909,6 +1911,18 @@ The implemented local mechanism assumes a host that serializes database
 publication during common-cut acquisition and coordinator calls, atomic fenced
 `TransitLog` append, and immutable object storage. It does not assume that a SQL
 session or operation timeout determines the transaction outcome.
+
+During selection, acquisition and settlement the catalog groups private immutable
+directory entries, index paths and roots in a bounded
+[staging buffer](../../../packages/zig/transit-storage/src/CandidateObjects.zig).
+An entry is readable within the buffer before it reaches the object store.
+The catalog drains the buffer before binding the selection or publishing
+the acquired cut. It also drains frozen participants before claiming the
+attempt and preparation pages before saving each progress cursor. A partial
+spill can leave unreachable objects. Recovery
+checks the accepted catalog and the original participant pins against
+the provider. The `transaction common cut` tests interrupt a joint source
+and history spill and the later root batch independently.
 
 The catalog freezes a paged participant directory and original attempt. Each
 written Table then accepts a preparation reference while preserving its public

@@ -162,7 +162,7 @@ pub noinline fn validateRef(allocator: std.mem.Allocator, request: *const w.Requ
     if (subject.principal != request.connection.principal or subject.audience != request.connection.audience or
         subject.credential_epoch != original.credential_epoch or subject.role != (request.connection.role orelse subject.login_role) or
         !std.mem.eql(u8, &subject.context, &original.context)) return error.InvalidTableResponse;
-    if (!std.mem.eql(u8, &response.context, &try w.Request.context(request.input(), allocator))) return error.InvalidTableResponse;
+    if (!std.mem.eql(u8, &response.context, &request.proof.claim.context)) return error.InvalidTableResponse;
     const expected: std.meta.Tag(w.Result) = switch (request.action) {
         .stream => .stream,
         .capture_read => .capture_read,

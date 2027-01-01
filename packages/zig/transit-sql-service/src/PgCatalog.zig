@@ -17,6 +17,10 @@ rows: []const []const f.Types.Values.Cell = &.{},
 pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
     if (host.dialect == .mysql) return null;
     const borrowed = try Sql.parse(sql) orelse return null;
+    return try prepareCatalog(host, borrowed);
+}
+
+noinline fn prepareCatalog(host: *g.Session, borrowed: Sql) !Self {
     if (host.source != null) return error.UnsupportedPostgresCatalogQuery;
     var arena: std.heap.ArenaAllocator = .init(host.allocator);
     errdefer arena.deinit();

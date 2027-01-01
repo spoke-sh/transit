@@ -6,6 +6,7 @@
 | --- | --- |
 | Declarative operations | [Guide](declarative/README.md), [manifest](declarative/manifest.json), [runner](declarative/run.py), [pure SQL probe](declarative/sql.py) |
 | Query operators, files and pipelines | [Guide](query/README.md), [runners](query/), [active budgets](query/budgets/) |
+| Local file sync | [Method and limitations](storage/storage_benchmark.md#file-synchronization), [driver](storage/sync_control.py) |
 | Storage and ingestion | [Owner measurement guide](storage/storage_benchmark.md), [paired runner](storage/storage_benchmark.py), [ingestion runner](storage/storage_ingest_benchmark.py) |
 | Installed Stream and Queue budgets | [Workload and limits](storage/log_runtime.md), [signed caller](storage/log_runtime.zig), [restart oracle and reports](storage/log_runtime.py) |
 | Installed Station handler turns | [Workload and limits](load/station_turn.md), [handler driver](load/station_turn.zig), [state/outbox oracle](load/station_turn.py) |

@@ -282,3 +282,64 @@ fn delete(_: *anyopaque, _: []const u8) !void {
     return error.CandidateMutationUnsupported;
 }
 const vtable: Objects.ObjectStore.VTable = .{ .putImmutable = put, .putConditional = conditional, .getRange = get, .getObject = getObject, .head = head, .delete = delete };
+
+/// A bounded private write buffer for related immutable directories. Unlike
+/// a derivation overlay, complete groups may spill before the final root is
+/// known. The caller must discard all borrowed views on failure and flush
+/// before publishing any reference. Never use this for recovery verification.
+pub const Staging = struct {
+    const capacity = Objects.max_put_batch;
+    const max_bytes = @import("TreeStore.zig").max_batch_object_bytes;
+    buffer: [capacity * (max_bytes + Objects.max_key_bytes)]u8 = undefined,
+    entries: [capacity]Entry = undefined,
+    slots: [capacity * 2]u32 = undefined,
+    pending: Self = undefined,
+
+    pub fn start(self: *Staging, allocator: std.mem.Allocator, store: Objects.ObjectStore) Objects.ObjectStore {
+        self.pending = .{ .allocator = allocator, .underlying = store, .buffer = &self.buffer, .entries = &self.entries, .slots = &self.slots };
+        self.pending.clear();
+        return self.objectStore();
+    }
+
+    /// Keep the owner at a stable address after start, including across spills.
+    pub fn objectStore(self: *Staging) Objects.ObjectStore {
+        return .{ .context = &self.pending, .vtable = &staging_vtable };
+    }
+
+    pub fn flush(self: *Staging) !void {
+        try drain(&self.pending);
+    }
+
+    fn drain(pending: *Self) !void {
+        try pending.persist();
+        pending.clear();
+    }
+
+    fn stageOne(ctx: *anyopaque, name: []const u8, value: []const u8, digest: [32]u8) !Objects.ObjectMeta {
+        const pending: *Self = @ptrCast(@alignCast(ctx));
+        if (pending.count == capacity or value.len > max_bytes) try drain(pending);
+        if (value.len > max_bytes) return pending.underlying.putImmutable(name, value, digest);
+        return put(ctx, name, value, digest);
+    }
+
+    fn stageBatch(ctx: *anyopaque, items: []const Objects.ImmutablePut, metas: []Objects.ObjectMeta) !void {
+        const pending: *Self = @ptrCast(@alignCast(ctx));
+        for (items) |item| if (item.bytes.len > max_bytes) {
+            try drain(pending);
+            return pending.underlying.putImmutableBatch(items, metas);
+        };
+        // Never split an incoming group just to fill the last slot.
+        if (items.len > capacity - pending.count) try drain(pending);
+        for (items, metas) |item, *meta| meta.* = try put(ctx, item.key, item.bytes, item.sha256);
+    }
+
+    const staging_vtable: Objects.ObjectStore.VTable = .{
+        .putImmutable = stageOne,
+        .putImmutableBatch = stageBatch,
+        .putConditional = conditional,
+        .getRange = get,
+        .getObject = getObject,
+        .head = head,
+        .delete = delete,
+    };
+};

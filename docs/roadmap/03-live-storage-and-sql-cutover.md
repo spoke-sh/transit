@@ -1709,6 +1709,9 @@ item open. The mutation runner needs at least 20 samples per case for p95 and
 
 #### Measure the storage work of one Table read
 
+Use these object and checkpoint controls for the
+[local storage publication work](15-data-structures-and-performance.md#local-storage-publication).
+
 **P5.1a** supplies [per-statement counts](#table-read-attribution) for one
 persistent local console session. The [two controls](../history/qualification/storage.md#repeated-installed-controls)
 reported 432 and 290 ms for `refresh_read` against 99.6 ms. Five of six

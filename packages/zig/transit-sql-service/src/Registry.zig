@@ -729,7 +729,7 @@ fn batch(self: *Self, slot: *Slot, ordinal: u64) !api.Batch {
         cursor.schema_hash = try schema.fingerprint();
     }
     cursor.batch = .{ .instance = self.instance, .cursor = cursor.id, .ordinal = ordinal, .schema = cursor.schema_hash, .observation = cursor.observation_hash, .description = if (ordinal == 0) .{ .schema = cursor.schema.?, .observation = cursor.observation.? } else null, .rows = result.len, .columns = columns, .completion = if (result.complete) try cursor.read.?.completion(cursor.rows) else null };
-    cursor.disclosure = cursor.read.?.disclosure;
+    cursor.disclosure.retain(&cursor.read.?.disclosure);
     if (result.complete) {
         host.closeRead(cursor.read.?);
         cursor.read = null;

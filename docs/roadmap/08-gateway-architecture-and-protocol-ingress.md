@@ -820,6 +820,9 @@ measurements pass; do not reinterpret the loaded October 30 run as a speedup.
 
 #### Installed SQL latency plan
 
+Measure installed callers for the
+[local storage publication work](15-data-structures-and-performance.md#local-storage-publication).
+
 M8 coordinates these experiments under reviews 1 and 9. Start the
 measurement work now. Keep the [deadline and worker sequence](#delivery-order-and-independently-reviewable-changes)
 intact. Report these stretch goals separately from release criteria.
@@ -845,6 +848,27 @@ Aim for the supported native SDK call to beat PostgreSQL wire at both
 p50 and p95 in each matched case. Compare both against the absolute
 target. Preserve all stronger native evidence. A client can win the
 comparison while both miss the target.
+
+The [installed SQL driver](../../tests/performance/console/installed_sql.py)
+compared `d2a626d28` with `9d20a8ee2` on shared ext4 NVMe storage.
+Warm runs checked 100 reads per client and revision. Mixed runs used
+two rounds of ten sweeps twice in opposite build order. Pool the 40
+raw observations per mixed case, including release. All restarts passed.
+
+| p50 / p95 (ms) | Native base | Native candidate | PostgreSQL base | PostgreSQL candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Warm point read | 26.29 / 33.35 | 17.26 / 21.69 | 20.09 / 29.46 | 14.46 / 17.90 |
+| One-read transaction | 1,464 / 1,645 | 1,339 / 1,844 | 1,454 / 1,579 | 1,334 / 1,757 |
+| Changed INSERT | 174 / 203 | 165 / 191 | 169 / 198 | 165 / 233 |
+| Changed UPDATE | 214 / 237 | 210 / 276 | 206 / 232 | 210 / 295 |
+
+Warm reads improved. A separate probe saw eight local Table calls and
+zero foreground syncs on that path. Transaction p95 moved in opposite
+directions across the two comparisons. BEGIN and COMMIT consumed a
+median 94% of the candidate one-read interval on both clients. Prioritize
+these boundaries and preserve independent readback timings. All absolute
+targets remain open. The earlier nested inventory sync trial hit an
+authority timeout and was withdrawn. Retain the ordered barrier.
 
 **First review — attribute before changing the path**
 

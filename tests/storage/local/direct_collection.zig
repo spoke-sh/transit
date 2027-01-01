@@ -784,3 +784,144 @@ test "direct Queue collection requires terminal expiry claim closure and replay 
     stale.operation.operation = 105;
     try t.expectError(error.QueueLeaseFenced, queue.settle(initial.declared, stale, fixture.guard()));
 }
+
+test "pinned cut redo rebuilds a real allocation inventory and catalog together after reopen" {
+    try c.testing.withPinnedCut(checkCutRecovery);
+}
+
+// Keep the redo journal separate and disposable. Only the materialized
+// objects, inventory, participant pin and catalog use the real local owner.
+// Each step drops all of its handles before the next one opens the store.
+fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
+    const Redo = s.TestCutRedo;
+    const h = input.candidate.frame.header;
+    const root = try Fixture.keyPair();
+    const genesis: core.growing.Genesis = .{ .realm = input.cfg.scope.realm, .root_key = root.public_key.toBytes(), .max_clock_error_ms = 5 };
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var base: u64 = undefined;
+    const Step = enum { seed, refuse, partial, replay, recover, collect, collected };
+    for ([_]Step{ .seed, .refuse, .partial, .replay, .recover, .collect, .collected }) |step| {
+        var owner = try local.Backend.open(t.allocator, t.io, tmp.dir, "target", .{});
+        defer owner.deinit();
+        var pages = try local.PageStore.init(&owner, 1);
+        defer pages.deinit();
+        var journal: local.Store = .{ .backend = &owner };
+        var engine = if (step == .seed) try Engine.bootstrap(&journal, &pages, genesis) else try Engine.open(&journal, &pages, genesis);
+        try t.expectEqual(h.policy_epoch, engine.head.authorization.revision + 1);
+        if (step == .collect) {
+            try collectRecoveredCut(&owner, &engine, root, genesis.realm, false);
+            continue;
+        }
+        if (step != .collected) try t.expectEqual(h.writer_epoch, engine.head.storage_epoch);
+        const accepted = step == .recover or step == .collected;
+        var data: local.DataStore = .{ .backend = &owner };
+        const objects = data.objects();
+        const log = data.log();
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "journal", Redo.rotating);
+        defer redo.deinit();
+        if (step == .seed) {
+            for (input.objects.objects.items) |item| _ = try objects.putImmutable(item.key, item.bytes, item.sha256);
+            for (input.wal.partitions.items) |part| {
+                for (0..part.next_lsn) |lsn| {
+                    var one = try input.wal.readFrames(t.allocator, part.partition_id, lsn, 1);
+                    defer one.deinit();
+                    const frame = one.frames[0];
+                    const fhead = frame.header;
+                    _ = try log.append(part.partition_id, lsn, fhead.writer_epoch, fhead.policy_epoch, fhead.kind, frame.payload);
+                }
+            }
+            base = (try owner.data_allocations.current()).tail;
+            try Redo.copyPrefix(input.wal, &redo, h.lsn, h.partition_id);
+            const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+            defer t.allocator.free(scratch);
+            try input.candidate.publish(&redo, scratch);
+            continue;
+        }
+        try t.expectEqual(h.lsn + 1, try redo.tailLsn(h.partition_id));
+        var frames = try redo.readFrames(t.allocator, h.partition_id, h.lsn, 1);
+        defer frames.deinit();
+        var decoded: [Redo.max_objects]Redo.Put = undefined;
+        const cut = try Redo.fromJournal(frames.frames[0], &decoded);
+        try t.expectEqualDeep(input.candidate, cut);
+        try t.expectEqual(h.lsn + @as(u64, @intFromBool(accepted)), try log.tail(h.partition_id));
+        for (input.wal.partitions.items) |part| {
+            if (part.partition_id != h.partition_id) try t.expectEqual(part.next_lsn, try log.tail(part.partition_id));
+        }
+        if (step == .refuse) {
+            owner.limits.bytes = owner.allocated;
+            const first = cut.objects[0];
+            try t.expectError(error.StorageQuota, objects.putImmutable(first.key, first.bytes, first.sha256));
+            try t.expectEqual(base, (try owner.data_allocations.current()).tail);
+            try t.expectEqual(null, try objects.head(first.key));
+            continue;
+        }
+        if (!accepted) {
+            // Interrupt a prefix and retry it along with the remaining objects.
+            try t.expect(cut.objects.len > 1);
+            const pending = if (step == .partial) cut.objects[0 .. cut.objects.len / 2] else cut.objects;
+            var batches = std.mem.window(Redo.Put, pending, s.TransitObjectStore.max_put_batch, s.TransitObjectStore.max_put_batch);
+            var output: [s.TransitObjectStore.max_put_batch]s.TransitObjectStore.ObjectMeta = undefined;
+            while (batches.next()) |batch| {
+                try objects.putImmutableBatch(batch, output[0..batch.len]);
+            }
+            if (step == .partial) continue;
+            _ = try log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, cut.frame.payload);
+            continue;
+        }
+        if (step == .recover) try t.expectEqual(base + cut.objects.len, (try owner.data_allocations.current()).tail);
+        for (cut.objects, 0..) |item, i| {
+            const meta = (try objects.head(item.key)).?;
+            try t.expectEqualDeep(item.sha256, meta.sha256);
+            if (step == .collected) continue;
+            const entry = (try owner.data_allocations.at(base + i)).item.?;
+            try t.expectEqualSlices(u8, item.key, entry.object_key.slice());
+            try t.expectEqualDeep(entry.meta, meta);
+        }
+        var catalog = try c.DirectCatalog.init(t.allocator, input.cfg, log, objects, log, objects, .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } });
+        defer catalog.deinit();
+        try catalog.recover();
+        try t.expectEqualDeep(input.state, try catalog.recoveryState());
+        try t.expectEqualDeep(input.progress, (try catalog.store.clientTokenState(input.key)).?);
+        if (step == .collected) {
+            try t.expectError(error.StaleStorageEpoch, log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, cut.frame.payload));
+            continue;
+        }
+        try t.expectEqualDeep(input.acquired, try catalog.acquireTransaction(input.key, input.policy));
+        try t.expectEqual(h.lsn + 1, try log.tail(h.partition_id));
+
+        try collectRecoveredCut(&owner, &engine, root, genesis.realm, true);
+    }
+}
+
+fn collectRecoveredCut(owner: *local.Backend, engine: *Engine, root: p.Ed25519.KeyPair, realm_id: u64, start: bool) !void {
+    var clock: Fixture = .{};
+    const original = engine.clock;
+    defer engine.clock = original;
+    engine.clock = .{ .context = &clock, .read = Fixture.clock };
+    var collector: Collection = .{ .backend = owner };
+    const orphan = "catalog-history/orphan";
+    const fence = struct {
+        fn apply(e: *Engine, signer: p.Ed25519.KeyPair, realm: u64) !u64 {
+            return e.submit(try p.Growth.sign(.{ .realm = realm, .principal = 0, .sequence = (try e.principal(0)).sequence + 1, .command = .{ .storage_fence = {} } }, signer));
+        }
+    }.apply;
+    if (start) {
+        try owner.put(orphan, "unused", false);
+        try collector.start(engine, try fence(engine, root, realm_id));
+        return;
+    }
+    try t.expect((try collector.current()).?.phase != .complete);
+    for (0..100_000) |_| {
+        const state = (try collector.current()).?;
+        if (state.phase == .complete) break;
+        if (state.phase == .wait and clock.now < state.grace_until_ms) {
+            clock.now = state.grace_until_ms + 1;
+            _ = try fence(engine, root, realm_id);
+        }
+        try t.expect(try collector.step(engine, .{ .unix_ms = clock.now }));
+    } else return error.FixtureBudget;
+    try t.expect(!(try collector.current()).?.aborted);
+    var data: local.DataStore = .{ .backend = owner };
+    try t.expectEqual(null, try data.objects().head(orphan));
+}

@@ -368,6 +368,7 @@
       "test::installed-performance",
       "test::nightly-performance",
       "test::sdk-import-cost",
+      "test::storage-sync",
       "test::log-runtime-baseline",
       "test::station-turn-baseline",
       "test::station-transaction-baseline",

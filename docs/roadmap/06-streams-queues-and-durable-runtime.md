@@ -386,6 +386,9 @@ runtime is implemented.
 
 ### Durable write lifecycle and interactive latency
 
+Preserve this acceptance boundary throughout the
+[local storage publication work](15-data-structures-and-performance.md#local-storage-publication).
+
 [Implementation tracker #211](https://github.com/spoke-sh/transit/issues/211)
 orders contract/model work, concrete replay, exact console measurement, resident
 owners, bounded publication batches, combined single-partition commitment and

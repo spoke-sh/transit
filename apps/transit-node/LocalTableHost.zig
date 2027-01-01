@@ -58,7 +58,7 @@ pub fn deinit(self: *Self) void {
     self.* = undefined;
 }
 
-pub fn init(allocator: std.mem.Allocator, io: std.Io, config: Config, engine: *backend.DataAuthority.Engine) !Self {
+pub fn initInPlace(self: *Self, allocator: std.mem.Allocator, io: std.Io, config: Config, engine: *backend.DataAuthority.Engine) !void {
     try config.catalog.validate();
     try config.transaction_limits.validate();
     if (config.queue_transfers) |transfers| try transfers.validate(config.transaction_limits);
@@ -74,7 +74,8 @@ pub fn init(allocator: std.mem.Allocator, io: std.Io, config: Config, engine: *b
     var data: backend.DataStore = .{ .backend = owner };
     const options: c.DirectCatalog.Options = .{ .client_token_quota = config.client_token_quota, .transaction_limits = config.transaction_limits, .transaction_account_limits = config.transaction_account_limits, .table = .{ .statement_scan_rows = config.statement_scan_rows, .statement_scan_bytes = config.statement_scan_bytes } };
     const data_log = if (Probe != void) Probe.log(&data) else data.log();
-    var catalog = try c.DirectCatalog.init(allocator, config.catalog, control.log(), control.objects(), data_log, data.objects(), options);
+    var catalog: c.DirectCatalog = undefined;
+    try catalog.initInPlace(allocator, config.catalog, control.log(), control.objects(), data_log, data.objects(), options);
     defer catalog.deinit();
     // Validate retained configuration/history before listener readiness. This
     // does not initialize or execute an application's catalog declaration.
@@ -86,7 +87,7 @@ pub fn init(allocator: std.mem.Allocator, io: std.Io, config: Config, engine: *b
     };
     const recovered = try catalog.recoveryState();
     const transfers: ?@import("LocalQueueTransfers.zig").Identity = if (config.queue_transfers) |value| .{ .principal = value.principal, .key = try @import("transit_client").readKey(allocator, io, value.seed_file), .role = value.role, .account = value.account, .limits = value.limits, .budget = value.budget } else null;
-    return .{ .configuration = config.catalog, .registrar = .{ .principal = config.registrar.principal, .key = key, .role = config.registrar.role }, .options = options, .recovery = recovered, .log_waits = try LogWaits.create(allocator, io), .queue_transfers = transfers };
+    self.* = .{ .configuration = config.catalog, .registrar = .{ .principal = config.registrar.principal, .key = key, .role = config.registrar.role }, .options = options, .recovery = recovered, .log_waits = try LogWaits.create(allocator, io), .queue_transfers = transfers };
 }
 /// Publication, policy changes and maintenance only prompt current checks.
 pub fn notifyLogs(self: *Self) void {
@@ -193,9 +194,14 @@ pub fn executeTyped(self: *Self, io: std.Io, engine: *backend.DataAuthority.Engi
     return self.executeTypedRef(io, engine, arena, output_allocator, &request, control, deadline);
 }
 pub fn executeTypedRef(self: *Self, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, deadline: ?Deadline) !w.Response {
-    return self.executeResult(.typed, io, engine, arena, output_allocator, request, control, null, deadline);
+    var slot: w.Response = undefined;
+    try self.executeTypedInto(io, engine, arena, output_allocator, request, control, deadline, &slot);
+    return slot;
 }
-fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, parent: ?Deadline) !Service.Result(format) {
+pub fn executeTypedInto(self: *Self, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, deadline: ?Deadline, slot: *w.Response) !void {
+    _ = try self.executeResult(.typed, io, engine, arena, .{ .allocator = output_allocator, .slot = slot }, request, control, null, deadline);
+}
+fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, destination: Service.Destination(format), request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, parent: ?Deadline) !Service.Result(format) {
     if (parent) |cap| try cap.check(io);
     const milliseconds: ?u32 = switch (request.action) {
         .stream => |value| if (value == .wait) value.wait.milliseconds else null,
@@ -206,7 +212,7 @@ fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engin
         // Wake even when accepted work loses its reply. Read-only probes never
         // wake other probes; this is notification, not an idle polling loop.
         defer if ((request.action == .stream and request.action.stream.mutation()) or (request.action == .queue and request.action.queue.mutation()) or exclusive(request.action)) self.notifyLogs();
-        return self.executeSingle(format, io, engine, arena, output_allocator, request, control, memory_report, null, parent);
+        return self.executeSingle(format, io, engine, arena, destination, request, control, memory_report, null, parent);
     }
     if (control) return error.InvalidRequest;
     const waits = self.log_waits orelse return if (request.action == .queue) error.QueueWaitUnavailable else error.StreamWaitUnavailable;
@@ -234,7 +240,7 @@ fn executeResult(self: *Self, comptime format: Service.Output, io: std.Io, engin
         const ticket = try waits.register(wait_target);
         defer waits.release(ticket);
         var wake_after_ms: ?u64 = null;
-        const result = self.executeSingle(format, io, engine, &scratch, output_allocator, request, false, memory_report, .{ .expired = expired, .registrations = try waits.count(ticket), .wake_after_ms = &wake_after_ms }, parent) catch |err| {
+        const result = self.executeSingle(format, io, engine, &scratch, destination, request, false, memory_report, .{ .expired = expired, .registrations = try waits.count(ticket), .wake_after_ms = &wake_after_ms }, parent) catch |err| {
             if (err != error.StreamWaitPending and err != error.QueueWaitPending) {
                 self.notifyLogs(); // Acceptance may precede a failed reply.
                 return err;
@@ -288,14 +294,14 @@ noinline fn executeWriteAttempt(
     comptime format: Service.Output,
     service: *Service,
     arena: *std.heap.ArenaAllocator,
-    output_allocator: std.mem.Allocator,
+    destination: Service.Destination(format),
     request: *const w.Request,
     can_retry: bool,
 ) !Service.Result(format) {
     const saved_table_recoveries = self.table_recovery;
     const saved_stream_recoveries = self.stream_recovery;
     const saved_queue_recoveries = self.queue_recovery;
-    return service.executeResultRef(format, arena, output_allocator, request) catch |err| {
+    return service.executeResultRef(format, arena, destination, request) catch |err| {
         if ((err == error.AuthorizationChanged or err == error.TransactionAuthorityChanged or err == error.StaleStorageEpoch) and can_retry) {
             self.table_recovery = saved_table_recoveries;
             self.stream_recovery = saved_stream_recoveries;
@@ -304,7 +310,7 @@ noinline fn executeWriteAttempt(
         return err;
     };
 }
-fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, output_allocator: std.mem.Allocator, request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, waiting: @FieldType(c.DirectStream.Environment, "waiting"), parent: ?Deadline) !Service.Result(format) {
+fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engine: *backend.DataAuthority.Engine, arena: *std.heap.ArenaAllocator, destination: Service.Destination(format), request: *const w.Request, control: bool, memory_report: ?*?@import("DirectRequestMemory.zig").Report, waiting: @FieldType(c.DirectStream.Environment, "waiting"), parent: ?Deadline) !Service.Result(format) {
     if (parent) |cap| try cap.check(io);
     if (control and request.transport().control == null) return error.InvalidRequest;
     const write = exclusive(request.action);
@@ -377,9 +383,9 @@ fn executeSingle(self: *Self, comptime format: Service.Output, io: std.Io, engin
         const saved_stream_recovery = if (options.stream_recovery) |slot| slot.* else null;
         const saved_queue_recovery = if (options.queue_recovery) |slot| slot.* else null;
         const outcome = if (options.table_recoveries != null)
-            self.executeWriteAttempt(format, &service, attempt_arena, output_allocator, request, can_retry)
+            self.executeWriteAttempt(format, &service, attempt_arena, destination, request, can_retry)
         else
-            service.executeResultRef(format, attempt_arena, output_allocator, request);
+            service.executeResultRef(format, attempt_arena, destination, request);
         if (Probe != void) {
             if (outcome) |_| Probe.observed(&request.action, &resident.value.?.catalog, control, slot_index, &self.resident_memory) else |_| {}
         }
@@ -426,7 +432,11 @@ test "deadline expiry after directory admission releases the lock before owner d
     const deadline: Deadline = .{ .until = .{ .clock = .awake, .raw = .{ .nanoseconds = 100 } } };
     // All later owner state is deliberately absent: no dispatch or storage
     // access may occur after acquiring the lock consumes the remaining budget.
-    try std.testing.expectError(error.AuthorityTimeout, host.executeSingle(.typed, io, undefined, undefined, std.testing.allocator, &request, false, null, null, deadline));
+    var slot: w.Response = undefined;
+    slot.policy_revision = 17;
+    const destination: Service.Destination(.typed) = .{ .allocator = std.testing.allocator, .slot = &slot };
+    try std.testing.expectError(error.AuthorityTimeout, host.executeSingle(.typed, io, undefined, undefined, destination, &request, false, null, null, deadline));
+    try std.testing.expectEqual(17, slot.policy_revision);
     try std.testing.expectEqual(2, fixture.checks);
     try std.testing.expect(host.directory.tryLock(io));
     host.directory.unlock(io);

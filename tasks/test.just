@@ -23,6 +23,11 @@ s3:
 local-storage-faults:
     zig build test-local-storage-faults -Doptimize=ReleaseSafe
 
+# Compare file synchronization paths on an existing local mount.
+[positional-arguments]
+storage-sync *args:
+    python3 -B tests/runner/launch.py tests/performance/storage/sync_control.py "$@"
+
 # Paired disk owner measurements; explicit output, raw samples and value oracles.
 [positional-arguments]
 [script]

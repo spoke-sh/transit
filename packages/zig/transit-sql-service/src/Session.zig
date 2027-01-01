@@ -386,7 +386,9 @@ pub const Read = struct {
             try self.host.current();
         }
         try self.builder.reset(maximum, g.results.BatchBuilder.max_bytes);
-        self.disclosure = .{ .transaction = self.transaction, .transaction_context = self.transaction_context };
+        self.disclosure.reset();
+        self.disclosure.transaction = self.transaction;
+        self.disclosure.transaction_context = self.transaction_context;
         if (self.value == .workload) self.disclosure.workload = self.value.workload.reference;
         var complete = false;
         while (self.builder.len < maximum) {
@@ -424,6 +426,24 @@ pub const Read = struct {
         self.emitted_rows = try std.math.add(u64, self.emitted_rows, self.builder.len);
         return .{ .rows = self.builder.rows, .len = self.builder.len, .complete = complete };
     }
+    // Keep single-table batch scratch and failure diagnostics off the
+    // recursive relational execution stack.
+    noinline fn pullSingle(self: *Read, maximum: u8) !g.ReadBatch {
+        var result: g.ReadBatch = .{};
+        self.batch = self.value.single.nextBatch(maximum) catch |err| {
+            self.host.execution_diagnostic = q.ApiDiagnostic.attempt("table_select", .read, null, err, .{}, false, null) catch null;
+            if (self.host.execution_diagnostic) |*detail| {
+                detail.fact(.emitted_rows, .execution, .{ .unsigned = .init(self.emitted_rows) }) catch {};
+                if (self.value.single.native_rejection) |native| detail.text(.native_cause, .authority, @tagName(native)) catch {};
+            }
+            return err;
+        };
+        result.len = self.batch.?.len;
+        result.complete = self.batch.?.complete;
+        for (self.batch.?.rows[0..result.len], result.rows[0..result.len]) |row, *cells| cells.* = row.?.cells;
+        return result;
+    }
+
     fn pull(self: *Read, maximum: u8) !g.ReadBatch {
         if (self.batch) |*batch| batch.deinit();
         self.batch = null;
@@ -432,20 +452,7 @@ pub const Read = struct {
         var result: g.ReadBatch = .{};
         if (self.value == .captured) return self.value.captured.next(maximum);
         if (self.value == .source) return self.value.source.next(maximum);
-        if (self.value == .single) {
-            self.batch = self.value.single.nextBatch(maximum) catch |err| {
-                self.host.execution_diagnostic = q.ApiDiagnostic.attempt("table_select", .read, null, err, .{}, false, null) catch null;
-                if (self.host.execution_diagnostic) |*detail| {
-                    detail.fact(.emitted_rows, .execution, .{ .unsigned = .init(self.emitted_rows) }) catch {};
-                    if (self.value.single.native_rejection) |native| detail.text(.native_cause, .authority, @tagName(native)) catch {};
-                }
-                return err;
-            };
-            result.len = self.batch.?.len;
-            result.complete = self.batch.?.complete;
-            for (self.batch.?.rows[0..result.len], result.rows[0..result.len]) |row, *cells| cells.* = row.?.cells;
-            return result;
-        }
+        if (self.value == .single) return self.pullSingle(maximum);
         const cells: ?[]const f.Types.Values.Cell = switch (self.value) {
             .single, .source, .captured => unreachable,
             .workload => |*value| try value.pull(self.host.deadline),

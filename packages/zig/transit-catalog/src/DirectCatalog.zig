@@ -220,8 +220,17 @@ pub const VerifiedWorkloadIntent = struct {
 };
 
 pub fn init(allocator: std.mem.Allocator, configuration: Configuration, control_log: s.TransitLog.Log, control_objects: s.TransitObjectStore.ObjectStore, data_log: s.TransitLog.Log, data_objects: s.TransitObjectStore.ObjectStore, options: Options) !Self {
+    var value: Self = undefined;
+    try value.initInPlace(allocator, configuration, control_log, control_objects, data_log, data_objects, options);
+    return value;
+}
+
+/// For owners with a stable destination, avoid copying the fixed caches
+/// through the stack. Discard the uninitialized destination on error.
+pub fn initInPlace(self: *Self, allocator: std.mem.Allocator, configuration: Configuration, control_log: s.TransitLog.Log, control_objects: s.TransitObjectStore.ObjectStore, data_log: s.TransitLog.Log, data_objects: s.TransitObjectStore.ObjectStore, options: Options) !void {
     if (options.index_work_bytes == 0 or options.client_token_quota == 0) return error.InvalidStorageBudget;
-    return .{ .allocator = allocator, .store = try Store.init(allocator, configuration, control_log, control_objects, options.resident_pages), .data_log = data_log, .data_objects = data_objects, .options = options };
+    self.* = .{ .allocator = allocator, .store = undefined, .data_log = data_log, .data_objects = data_objects, .options = options };
+    try self.store.initInPlace(allocator, configuration, control_log, control_objects, options.resident_pages);
 }
 pub fn deinit(self: *Self) void {
     self.store.deinit();
@@ -3429,11 +3438,15 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
     var selected = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer selected.deinit();
     try selected.restore(begin.objects);
-    var sources = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .sources, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    // Only new private directories share staging. Pin and replay checks use
+    // the actual provider. Both views die before the buffer goes out of scope.
+    var staging: s.ObjectStaging = undefined;
+    const directories = if (state.record == null) staging.start(self.allocator, self.data_objects) else self.data_objects;
+    var sources = try s.TransactionDirectory.init(self.allocator, directories, begin.identity, .sources, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer sources.deinit();
     const previous = if (state.record != null) try c.DirectTransaction.Acquired.load(self.allocator, self.data_objects, state) else null;
     if (previous) |acquired| try sources.restore(acquired.cut.sources);
-    var catalog_basis = try c.DirectHistoryDirectory.init(self.allocator, self.data_objects, begin.identity.begin, self.config().branch, .retained, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    var catalog_basis = try c.DirectHistoryDirectory.init(self.allocator, directories, begin.identity.begin, self.config().branch, .retained, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer catalog_basis.deinit();
     if (previous) |acquired| if (acquired.catalog) |catalog| try catalog_basis.restore(catalog);
     var count: u64 = 0;
@@ -3512,7 +3525,8 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
     var next = self.store.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     state.revision = .{ .partition = self.config().partition, .next_lsn = next.next_lsn };
-    const staged = try c.DirectTransaction.Acquired.stageCut(self.data_objects, &state, &sources, &catalog_basis);
+    const staged = try c.DirectTransaction.Acquired.stageCut(directories, &state, &sources, &catalog_basis);
+    try staging.flush();
     state.record = staged.record;
     try state.validate();
     try self.store.clientIndices(&next, state);
@@ -3650,7 +3664,8 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
     defer scratch.deinit();
     try check(try self.guard(scratch.allocator(), policy, try self.schema(request.namespace), null, .schema));
     const identity: p.Transaction.Identity = .{ .begin = request.operation, .branch = request.key.connection.branch };
-    var selected = try s.TransactionDirectory.init(self.allocator, self.data_objects, identity, .participants, request.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    var staging: s.ObjectStaging = undefined;
+    var selected = try s.TransactionDirectory.init(self.allocator, staging.start(self.allocator, self.data_objects), identity, .participants, request.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer selected.deinit();
     switch (request.selection) {
         .explicit_objects => |objects| for (objects) |object| {
@@ -3697,6 +3712,7 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
     }
     if (ReadWork != void) ReadWork.observe("selected", selected.root.count);
     const begin: p.Transaction.Begin = .{ .definition = p.Growth.current_definition, .identity = identity, .mode = request.mode, .selection = if (request.selection == .explicit_objects) .explicit_objects else .authorized_catalog_objects, .objects = try selected.seal(), .catalog = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn }, .limits = request.limits, .deadline = request.deadline, .execution = request.execution };
+    try staging.flush();
     if (ReadWork != void) timer.next(.admission);
     const binding: c.DirectClientToken.Binding = .{ .key = request.key, .fingerprint = request.fingerprint, .budget = request.budget, .intent = .{ .transaction = .{ .connection = request.key.connection, .namespace = request.namespace, .begin = begin, .purpose = if (self.queue_transfer_owner) |value| .{ .queue_transfer = value.plan } else if (self.capture_owner) |value| .{ .source_capture = value.plan } else .interactive } } };
     return (try self.clientTokenSelected(.{ .bind = binding }, policy, true, .none)).?;
@@ -5381,14 +5397,16 @@ pub fn queueRecoverySlot(self: *const Self, object: u64) ?*?s.QueuePartition.Rec
     return null;
 }
 
-fn publishTransactionControl(self: *Self, progress: *c.DirectClientToken.Progress, control: *TransactionControl.State, guard_value: P.Guard) !void {
+fn publishTransactionControl(self: *Self, progress: *c.DirectClientToken.Progress, control: *TransactionControl.State, guard_value: P.Guard, staged: ?*s.ObjectStaging) !void {
     var next = self.store.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     progress.revision = .{ .partition = self.config().partition, .next_lsn = next.next_lsn };
     progress.pending = !control.cleanup_complete;
     control.revision = progress.revision;
     try control.validate(progress.*);
-    progress.record = try TransactionWorkspace.stage(self.data_objects, progress.receipt.binding.key.scope(), TransactionControl.format, control.*);
+    const objects = if (staged) |batch| batch.objectStore() else self.data_objects;
+    progress.record = try TransactionWorkspace.stage(objects, progress.receipt.binding.key.scope(), TransactionControl.format, control.*);
+    if (staged) |batch| try batch.flush();
     var index_batch: s.TreeStore.Batch = .{};
     try self.store.index.beginBatch(self.options.index_work_bytes, &index_batch);
     defer self.store.index.end();
@@ -5414,7 +5432,9 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
     var selected = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, if (head != null) .sources else .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer selected.deinit();
     try selected.restore(if (head) |value| value.acquired.cut.sources else begin.objects);
-    var participants = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    var staging: s.ObjectStaging = undefined;
+    const directories = staging.start(self.allocator, self.data_objects);
+    var participants = try s.TransactionDirectory.init(self.allocator, directories, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer participants.deinit();
     var private_logs = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer private_logs.deinit();
@@ -5442,17 +5462,19 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
         .definition = p.Growth.current_definition,
         .transaction = begin.identity,
         .operation = operation,
-        .cut = if (head) |value| (try value.acquired.stage(self.data_objects, progress.receipt)).content else begin.objects.content,
+        .cut = if (head) |value| (try value.acquired.stage(directories, progress.receipt)).content else begin.objects.content,
         .workspace = if (progress.record) |reference| reference.content else begin.objects.content,
         .participants = try participants.seal(),
         .writes = participants.root.writes,
         .last_statement = if (head) |value| value.last_statement else 0,
     } };
     try binding.validate();
+    // The attempt claim may outlive this call, including a lost reply.
+    try staging.flush();
     try check(guard_value);
     try c.OperationBinding.claimTransactionAttempt(self.allocator, self.data_objects, binding);
     var control: TransactionControl.State = .{ .definition = p.Growth.current_definition, .revision = progress.revision, .binding = binding, .abort_requested = command == .abort, .workspace = head, .preparations = null, .prepared_after = null, .preparation_complete = false, .decision = null, .cleanup_after = null, .cleanup_complete = false };
-    try self.publishTransactionControl(progress, &control, guard_value);
+    try self.publishTransactionControl(progress, &control, guard_value, null);
     return control;
 }
 
@@ -5488,16 +5510,17 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
     if (journal.decision == null and (command == .abort or control.abort_requested)) {
         if (!control.abort_requested) {
             control.abort_requested = true;
-            try self.publishTransactionControl(&progress, &control, guard_value);
+            try self.publishTransactionControl(&progress, &control, guard_value, null);
         }
         control.decision = try journal.abort(guard_value);
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (journal.decision == null) {
         if (ReadWork != void) timer.next(.prepare);
         if (control.workspace == null) return error.TransactionCutNotAcquired;
         if (control.workspace.?.pending != null) return error.TransactionStatementPending;
-        var preparations = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .preparations, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+        var staging: s.ObjectStaging = undefined;
+        var preparations = try s.TransactionDirectory.init(self.allocator, staging.start(self.allocator, self.data_objects), begin.identity, .preparations, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
         defer preparations.deinit();
         if (control.preparations) |directory| try preparations.restore(directory);
         var index = try s.TreeStore.init(self.allocator, self.data_objects, self.options.resident_pages);
@@ -5557,7 +5580,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
             };
             if (complete and page.next == null) control.preparation_complete = true;
             control.preparations = try preparations.seal();
-            try self.publishTransactionControl(&progress, &control, guard_value);
+            try self.publishTransactionControl(&progress, &control, guard_value, &staging);
         }
         if (!control.preparation_complete) return;
         if (ReadWork != void) timer.next(.decision);
@@ -5566,11 +5589,11 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
         try self.authorizeTransactionStatements(control, progress.receipt.binding.key.scope(), policy, &epoch, &scratch, &index);
         var verification: TransactionVerification = .{ .catalog = self, .binding = control.binding, .epoch = &epoch, .policy = policy };
         control.decision = try journal.commit(control.preparations.?, .{ .context = &verification, .participant = TransactionVerification.participant, .prepared = TransactionVerification.prepared, .before_decision = TransactionVerification.beforeDecision }, guard_value);
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (control.decision == null) {
         control.decision = journal.decision orelse return error.InvalidTransactionControl;
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (ReadWork != void) ReadWork.observe("decided", 1);
     if (ReadWork != void) timer.next(.cleanup);
@@ -5622,7 +5645,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
             remaining -= 1;
         };
         if (complete and page.next == null) control.cleanup_complete = true;
-        try self.publishTransactionControl(&progress, &control, guard_value);
+        try self.publishTransactionControl(&progress, &control, guard_value, null);
     }
     if (ReadWork != void and control.cleanup_complete) ReadWork.observe("drained", 1);
 }

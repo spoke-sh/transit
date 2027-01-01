@@ -222,3 +222,64 @@ construction, with bounded readback below 11 MiB virtual. Neither smoke result
 establishes the full growth matrix. The driver and its file inventory/value
 oracle run outside the child limit, and the report retains host memory size;
 data exceeding a process ceiling must not be described as exceeding host RAM.
+
+## File synchronization
+
+In the development shell, choose an existing mount and a fresh report.
+
+```sh
+mkdir -p .cache/storage
+just test storage-sync --parent /var/tmp --output .cache/storage/sync.jsonl
+```
+
+Run alone. Record the device, firmware, free space, write cache reporting,
+filesystem features and mount options with each result. Repeat on native
+ext4 and XFS on comparable hardware before drawing filesystem conclusions.
+Only a terminal `complete` record supplies summaries. Keep failed attempts.
+An unavailable direct mode has no latency estimate.
+
+Each of eight rotating rounds writes 64 successive positions in a fresh
+file per mode. Growing files start empty. Fixed files are written and synced
+in full before timing. Each 4 KiB write waits for full sync, data sync or
+an aligned direct data-synchronous write. The group uses one buffered 64 KiB
+write and one data sync for sixteen ready records. Pair times include both
+serial waits. Summaries use pooled nearest ranks. Readback after reopening
+checks the bytes. This isolates the filesystem cost without database work,
+rotation, frontier updates, group formation or a simulated power failure.
+Use the [installed SQL controls](../console/installed_sql.md) separately.
+
+### Initialized segments and a durable frontier
+
+Add `--segments` to the same command with a new output file. This disposable
+experiment uses four initialized files with sixteen 16 KiB slots per file.
+Each slot holds a synthetic 14,384-byte payload matching the size observed
+in the [one-Table cut experiment](../../../packages/zig/transit-catalog/src/direct_catalog_test.zig).
+The two tests share no persistent format. Slot headers bind the generation,
+position, payload length and predecessor digest. The private frontier records
+the count and final digest.
+
+Measure the frame barrier alongside a private frontier file sync, then
+replace the frontier and sync its directory. Preinitialization time is
+reported separately. Opening the next file and preparing input bytes occur
+outside individual write samples. Reopen after all writes and check every
+payload and the entire digest chain against the frontier. The test covers
+rotation among fresh segments. It does not implement recycling or checkpoint
+retirement.
+
+The report ranks complete modes by single-publication p95. An unsupported
+probe excludes its mode. Compare the buffered full-sync result whenever
+a preferred operation is unavailable. A failure after selection stops the
+run. Never repeat an uncertain operation through another mode. This ranking
+is local to the tested mount and workload. It changes no runtime setting.
+
+The same run times a second frontier design. Each slot has a separate
+initialized 4 KiB marker. Sync the body before writing and syncing its
+marker. Reopen scans every marker, rejects gaps and requires the exact
+chain through the last acknowledged body. A torn marker stops recovery.
+The probe checks both buffer sizes before selecting direct I/O.
+
+This comparison assumes a known segment inventory and a trusted generation
+seed held by the test. Restoring an entire suffix to its initialized state
+could erase evidence of prior completion. The harness checks the expected
+end independently. A production design still needs durable rollback detection,
+a bound on recovery work and interruption tests through rotation and reuse.

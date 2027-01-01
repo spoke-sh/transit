@@ -5463,6 +5463,7 @@
         "historySourceUnchanged()": "<inferred>",
         "historyStatus()": "<inferred>",
         "init()": "<inferred>",
+        "initInPlace()": "<inferred>",
         "initialize()": "<inferred>",
         "inspectAcceptedTransaction()": "<inferred>",
         "inspectBranch()": "<inferred>",
@@ -5691,7 +5692,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3134,
+        "try": 3139,
         "catch": 40
       },
       "imports": [
@@ -6367,6 +6368,9 @@
         "historyTransferPending()": "<inferred>",
         "historyTransition()": "<inferred>",
         "init()": "<inferred>",
+        "initInPlace()": "<inferred>",
+        "loadLogRecord()": "<inferred>",
+        "loadTokenRecord()": "<inferred>",
         "logAt()": "<inferred>",
         "logOperation()": "<inferred>",
         "logRecord()": "<inferred>",
@@ -6407,7 +6411,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 456,
+        "try": 457,
         "catch": 1
       },
       "imports": [
@@ -9324,6 +9328,8 @@
         "applySelected()": "anyerror",
         "branch()": "<inferred>",
         "encodeDefinition()": "<inferred>",
+        "encodePoint()": "<inferred>",
+        "encodeRows()": "<inferred>",
         "historical()": "<inferred>",
         "historySource()": "<inferred>",
         "inspectWorkload()": "<inferred>",
@@ -9334,7 +9340,7 @@
       },
       "open_error_set_uses": 13,
       "propagation": {
-        "try": 271,
+        "try": 251,
         "catch": 1
       },
       "imports": [
@@ -9872,7 +9878,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 252,
+        "try": 251,
         "catch": 10
       },
       "imports": [
@@ -12313,6 +12319,7 @@
         "TableValues.zig",
         "TestAuthority.zig",
         "builtin",
+        "direct_catalog_test.zig",
         "transit_client",
         "transit_fuze",
         "transit_protocol",
@@ -12860,6 +12867,7 @@
         "Invocation.requestPtr()": "<inferred>",
         "Invocation.respond()": "<inferred>",
         "Invocation.respondPtr()": "<inferred>",
+        "Invocation.responseBuffer()": "<inferred>",
         "call()": "<inferred>",
         "callInto()": "<inferred>",
         "clone()": "<inferred>",
@@ -12868,7 +12876,7 @@
       },
       "open_error_set_uses": 2,
       "propagation": {
-        "try": 16,
+        "try": 17,
         "catch": 0
       },
       "imports": [
@@ -39308,6 +39316,7 @@
         "Read.observe()": "<inferred>",
         "describe()": "<inferred>",
         "prepare()": "<inferred>",
+        "prepareCatalog()": "<inferred>",
         "quote()": "<inferred>",
         "request()": "<inferred>",
         "row()": "<inferred>",
@@ -39316,7 +39325,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 67,
+        "try": 68,
         "catch": 1
       },
       "imports": [
@@ -39730,6 +39739,7 @@
         "Read.nextBatch()": "<inferred>",
         "Read.observation()": "<inferred>",
         "Read.pull()": "<inferred>",
+        "Read.pullSingle()": "<inferred>",
         "Read.transactionBasis()": "<inferred>",
         "Read.validateDisclosure()": "<inferred>",
         "acquireHistoricalPin()": "<inferred>",
@@ -39815,6 +39825,7 @@
         "kvDescribeRows()": "<inferred>",
         "prepare()": "<inferred>",
         "prepareConnector()": "<inferred>",
+        "prepareInspection()": "<inferred>",
         "prepareSource()": "<inferred>",
         "validate()": "<inferred>",
         "validateNode()": "<inferred>"
@@ -47152,6 +47163,10 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "Staging.drain()": "<inferred>",
+        "Staging.flush()": "<inferred>",
+        "Staging.stageBatch()": "<inferred>",
+        "Staging.stageOne()": "<inferred>",
         "conditional()": "<inferred>",
         "delete()": "<inferred>",
         "get()": "<inferred>",
@@ -47168,11 +47183,12 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 12,
+        "try": 18,
         "catch": 3
       },
       "imports": [
         "TransitObjectStore.zig",
+        "TreeStore.zig",
         "std"
       ]
     },
@@ -51367,6 +51383,7 @@
         "BitmapDirectory.zig",
         "BranchAncestry.zig",
         "BranchSnapshot.zig",
+        "CandidateObjects.zig",
         "DocumentCollection.zig",
         "DocumentDeclaration.zig",
         "DocumentEvidence.zig",
@@ -51441,6 +51458,8 @@
         "TransitLog.zig",
         "TransitObjectStore.zig",
         "TreeStore.zig",
+        "builtin",
+        "cut_redo_test.zig",
         "transit_document"
       ]
     },

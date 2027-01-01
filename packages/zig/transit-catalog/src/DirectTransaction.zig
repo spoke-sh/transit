@@ -50,7 +50,7 @@ pub const Acquired = struct {
         return c.DirectRecord.store(objects, receipt.binding.key.scope(), format, try self.encode(receipt, &bytes));
     }
 
-    /// Both directories have flushed their entries and paths. Content-derived
+    /// Drain private staging before publishing the cut. Content-derived
     /// names let us encode the cut before storing either root. A partial batch
     /// can leave orphans. Only the later fenced catalog append publishes it.
     pub fn stageCut(

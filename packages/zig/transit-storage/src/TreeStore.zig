@@ -93,7 +93,7 @@ pub fn flush(self: *Self) !void {
 }
 
 pub fn markVerified(self: *Self, location: [32]u8) void {
-    for (self.cache, 0..) |slot, index| if (slot) |cached| {
+    for (self.cache, 0..) |*slot, index| if (slot.*) |*cached| {
         if (std.mem.eql(u8, &cached.reference.location, &location)) {
             self.cache[index].?.verified = true;
         }
@@ -252,7 +252,7 @@ pub noinline fn stageMany(self: *Self, batch: []const pages.Page, output: []page
 }
 
 pub fn load(self: *Self, reference: pages.Reference) !pages.Page {
-    for (self.cache, 0..) |slot, index| if (slot) |cached| {
+    for (self.cache, 0..) |*slot, index| if (slot.*) |*cached| {
         if (std.meta.eql(cached.reference, reference)) {
             self.hits +|= 1;
             self.markUsed(index);
@@ -295,7 +295,7 @@ pub fn load(self: *Self, reference: pages.Reference) !pages.Page {
 
 fn remember(self: *Self, reference: pages.Reference, page: pages.Page, accessed: bool, verified: bool) void {
     if (self.cache.len == 0) return;
-    for (self.cache, 0..) |slot, index| if (slot) |cached| {
+    for (self.cache, 0..) |*slot, index| if (slot.*) |*cached| {
         if (std.meta.eql(cached.reference, reference)) {
             if (accessed) self.markUsed(index);
             // Reconstructing identical bytes cannot erase an earlier provider
@@ -345,7 +345,7 @@ pub fn clearCache(self: *Self) void {
 /// verified immutable provider pages within the existing resident-page budget.
 /// Changing the underlying object namespace still requires clearCache().
 pub fn clearDerived(self: *Self) void {
-    for (self.cache, 0..) |slot, index| if (slot) |cached| {
+    for (self.cache, 0..) |*slot, index| if (slot.*) |*cached| {
         if (!cached.verified) {
             self.cache[index] = null;
             self.clearUsed(index);

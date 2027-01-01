@@ -59,6 +59,19 @@ proof of serializability or universal nonblocking execution. The local transcrip
 has SHA-256 `b0f5d210a851e260d39fa7b114e7920a82060c9f96f3653662c52d2752f18b74`;
 the plan is self-contained and does not require that file.
 
+### Publication cost
+
+[M15](15-data-structures-and-performance.md#local-storage-publication)
+coordinates physical publication experiments. The catalog batches
+[private directory writes](../handbook/internals/storage-runtime.md)
+before acquisition and settlement progress. Keep pin acceptance, authority
+checks, durable decisions and original-token recovery in their existing
+owners. The disposable disk test recovers one acquired cut through
+rotation and interrupted replay. The local allocation owner also
+recovers the original token across collection after materialization.
+Keep the production writer unchanged until replay has reserved space
+and maintenance fencing. Prove the terminal decision separately.
+
 ### Database runtime handoff
 
 The SQL database dependency on Station has been removed by the

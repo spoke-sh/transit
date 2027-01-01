@@ -160,6 +160,8 @@ pub const RecordCache = struct {
     // Only owned declarative records are decoded here. Evaluator decisions,
     // credential verification and time-dependent usability are never cached.
     const Decoded = union(enum) {
+        sequence: @import("growing.zig").Sequence,
+        binding: u64,
         role: p.Authorization.Role,
         credential: p.Authorization.Credential,
         object: p.Authorization.Object,
@@ -204,7 +206,7 @@ pub const RecordCache = struct {
         const namespace: Namespace = @fromBackingInt(@intCast(key_value.data[0]));
         return switch (namespace) {
             .principal, .process, .resource, .association, .associated_resource, .required_association, .required_resource_users, .owner_required_users => true,
-            .authorization_role, .authorization_credential, .authorization_object, .authorization_domain, .authorization_grant => true,
+            .authorization_role, .authorization_credential, .authorization_object, .authorization_domain, .authorization_binding, .authorization_grant => true,
             else => false,
         };
     }
@@ -405,34 +407,38 @@ pub fn Catalog(comptime Store: type) type {
                 try validateKey(&cursor);
                 if (!std.mem.startsWith(u8, cursor.slice(), prefix.slice())) return error.InvalidCatalogCursor;
             }
-            const page = try self.scanBytes(range, after);
-            var result: Batch(T) = .{};
-            for (page.entries, 0..) |slot, i| if (slot) |entry| {
-                if (!std.mem.startsWith(u8, entry.key.slice(), prefix.slice())) return result;
-                try validateKey(&entry.key);
-                result.records[i] = .{ .key = entry.key, .value = try decode(T, &entry.value) };
-            };
-            result.next = page.next;
-            return result;
-        }
-        fn scanBytes(self: *const Self, range: Range, after: ?pages.Key) !pages.Slice {
             const cache = if (ControlScanCache.eligible(range)) self.control_scan_cache else null;
             if (cache) |scans| {
                 scans.select(self.snapshot.root);
                 for (&scans.entries) |*slot| if (slot.*) |*cached| {
                     if (std.meta.eql(cached.range, range) and std.meta.eql(cached.after, after)) {
                         scans.hits +|= 1;
-                        return cached.page;
+                        return decodePage(T, prefix, &cached.page);
                     }
                 };
                 scans.misses +|= 1;
             }
+            return self.loadScan(T, range, after, cache);
+        }
+        // A verified hit borrows the immutable page only through decoding.
+        // Keep the full page temporary off the hit path, including empty scans.
+        noinline fn loadScan(self: *const Self, comptime T: type, range: Range, after: ?pages.Key, cache: ?*ControlScanCache) !Batch(T) {
             const page = try self.tree.scanRange(self.snapshot.root, after orelse range.prefix(), after == null, range.end());
             if (cache) |scans| {
                 scans.entries[scans.next] = .{ .range = range, .after = after, .page = page };
                 scans.next = (scans.next + 1) % ControlScanCache.capacity;
             }
-            return page;
+            return decodePage(T, range.prefix(), &page);
+        }
+        fn decodePage(comptime T: type, prefix: pages.Key, page: *const pages.Slice) !Batch(T) {
+            var result: Batch(T) = .{};
+            for (&page.entries, 0..) |*slot, i| if (slot.*) |*entry| {
+                if (!std.mem.startsWith(u8, entry.key.slice(), prefix.slice())) return result;
+                try validateKey(&entry.key);
+                result.records[i] = .{ .key = entry.key, .value = try decode(T, &entry.value) };
+            };
+            result.next = page.next;
+            return result;
         }
     };
 }
