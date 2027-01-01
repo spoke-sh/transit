@@ -1054,3 +1054,69 @@ test "cut redo refuses unrelated inventory without repairing a marker or publish
     const missing = try @import("DataAllocations.zig").Allocation.init(1, "missing", .{ .size = "missing".len, .sha256 = cut.objects[1].sha256 });
     try t.expectEqual(null, try owner.data_allocations.latest(missing.name()));
 }
+
+test "cut redo discovery rejects ambiguous histories and incomplete projections before service" {
+    const Redo = storage.TestCutRedo;
+    const Restart = backend.TestCutReplay.Restart;
+    const Scenario = enum { absent, unmarked, empty, multiple, prefix, conflict, missing, marker, capacity, applied };
+    const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+    defer t.allocator.free(scratch);
+    for (std.enums.values(Scenario)) |scenario| {
+        var tmp = t.tmpDir(.{});
+        defer tmp.cleanup();
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var puts: [Redo.max_objects]Redo.Put = undefined;
+        if (scenario == .absent or scenario == .unmarked) {
+            if (scenario == .unmarked) try owner.directory.createDir(t.io, Restart.path, .default_dir);
+            try t.expectError(error.FileNotFound, Restart.open(&owner, &puts));
+            try t.expectError(error.FileNotFound, owner.directory.access(t.io, Restart.path ++ "/.definition", .{}));
+            continue;
+        }
+        var item: Redo.Put = .{ .key = "item", .bytes = "payload", .sha256 = undefined };
+        std.crypto.hash.sha2.Sha256.hash(item.bytes, &item.sha256, .{});
+        const id = 10;
+        const charge = blk: {
+            var wal = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, owner.directory, Restart.path, Redo.rotating);
+            defer wal.deinit();
+            if (scenario == .empty) break :blk 0;
+            _ = try wal.appendFrame(id, 0, 1, 1, .catalog_ddl, "first");
+            if (scenario == .multiple) _ = try wal.appendFrame(id + 1, 0, 1, 1, .catalog_ddl, "other");
+            _ = try owner.wal.appendFrame(id, 0, 1, 1, .catalog_ddl, if (scenario == .prefix) "alien" else "first");
+            var frame: [512]u8 = undefined;
+            const encoded = try storage.TransitLog.encodeFrame(id, 1, 1, 1, 0, .catalog_ddl, "cut", &frame);
+            const candidate: Redo = .{
+                .frame = (try storage.TransitLog.decodeFrame(encoded)).frame,
+                .objects = &.{item},
+                .inventory = .{ .tail = 0, .cursor = 0, .activity = 0, .missing = 1 },
+            };
+            try candidate.publish(&wal, scratch);
+            if (scenario != .prefix and scenario != .multiple) {
+                _ = try owner.wal.appendFrame(id, 1, 1, 1, .catalog_ddl, if (scenario == .conflict) "bad" else "cut");
+                if (scenario == .marker) {
+                    _ = try owner.objects.objectStore().putImmutable(item.key, item.bytes, item.sha256);
+                } else if (scenario == .capacity or scenario == .applied) {
+                    try owner.put(item.key, item.bytes, false);
+                }
+            }
+            break :blk try backend.Backend.countFiles(t.io, wal.disk.?.dir);
+        };
+        const before = owner.allocated;
+        if (scenario == .capacity or scenario == .applied) owner.limits.bytes = before + charge - @as(u64, @intFromBool(scenario == .capacity));
+        const tail = try owner.wal.tailLsn(id);
+        if (scenario == .applied) {
+            var restart = try Restart.open(&owner, &puts);
+            defer restart.deinit();
+            try t.expect(restart.state == .applied);
+            try t.expectEqual(before + charge, owner.allocated);
+        } else {
+            try t.expectError(switch (scenario) {
+                .capacity => error.StorageQuota,
+                .marker => error.InvalidAllocationHistory,
+                else => error.InvalidCutRedo,
+            }, Restart.open(&owner, &puts));
+            try t.expectEqual(before, owner.allocated);
+        }
+        try t.expectEqual(tail, try owner.wal.tailLsn(id));
+    }
+}

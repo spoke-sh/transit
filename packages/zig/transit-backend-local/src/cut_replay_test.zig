@@ -159,3 +159,91 @@ pub fn materialize(self: *Self, count: usize) !void {
     const h = self.cut.frame.header;
     _ = try self.owner.wal.log().append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, self.cut.frame.payload);
 }
+
+/// This disposable profile requires exactly one untrimmed journal under
+/// the exclusively held native root. Only fixture creation may initialize
+/// it. Recover the cut from the WAL's verified frontier without a token,
+/// partition, position or candidate supplied by the interrupted process.
+pub const Restart = struct {
+    journal: Redo.Wal,
+    last: Redo.Log.Log.OwnedBatch,
+    state: union(enum) { prefix, pending: Redo, applied: Redo },
+
+    pub const path = "cut-journal";
+    const max_prefix = 64;
+
+    pub fn open(owner: *Backend, puts: *[Redo.max_objects]Redo.Put) !Restart {
+        if (owner.objects.tier != null) return error.InvalidCutRedo;
+        const dir = try owner.directory.openDir(owner.io, path, .{ .follow_symlinks = false });
+        defer dir.close(owner.io);
+        const marker = try dir.openFile(owner.io, ".definition", .{ .follow_symlinks = false });
+        marker.close(owner.io);
+        var journal = try Redo.Wal.openDiskWithOptions(owner.allocator, owner.io, dir, ".", Redo.rotating);
+        errdefer journal.deinit();
+        const id = try journal.nextPartition(null) orelse return error.InvalidCutRedo;
+        if (id == 0 or try journal.nextPartition(id) != null) return error.InvalidCutRedo;
+        const end = try journal.tailLsn(id);
+        if (end == 0 or end > max_prefix + 1) return error.InvalidCutRedo;
+        var last = try journal.readFrames(owner.allocator, id, end - 1, 1);
+        errdefer last.deinit();
+        if (last.frames.len != 1) return error.InvalidCutRedo;
+        const outer = last.frames[0];
+        const prefix = switch (outer.header.kind) {
+            .manifest_checkpoint => end - 1,
+            .catalog_ddl => end,
+            else => return error.InvalidCutRedo,
+        };
+        const target = try owner.wal.tailLsn(id);
+        if (prefix > max_prefix or target < prefix or target > end) return error.InvalidCutRedo;
+        for (0..prefix) |lsn| {
+            var batch = try journal.readFrames(owner.allocator, id, lsn, 1);
+            defer batch.deinit();
+            if (batch.frames.len != 1) return error.InvalidCutRedo;
+            try matchCatalog(owner, batch.frames[0]);
+        }
+        if (prefix == end) return .{ .journal = journal, .last = last, .state = .prefix };
+        const cut = try Redo.fromJournal(outer, puts);
+        if (cut.inventory == null) return error.InvalidCutRedo;
+        if (target == prefix) return .{ .journal = journal, .last = last, .state = .{ .pending = cut } };
+
+        // An interrupted final append can already be durable. Never append
+        // it again or infer that this was our publication from the LSN alone.
+        try matchCatalog(owner, cut.frame);
+        for (cut.objects) |item| {
+            const bytes = try owner.allocator.alloc(u8, item.bytes.len);
+            defer owner.allocator.free(bytes);
+            const meta = try owner.objects.objectStore().getObject(item.key, bytes) orelse return error.InvalidCutRedo;
+            if (meta.size != item.bytes.len or !std.mem.eql(u8, &meta.sha256, &item.sha256) or !std.mem.eql(u8, bytes, item.bytes)) return error.InvalidCutRedo;
+            const allocation = try Allocation.init(cut.frame.header.writer_epoch, item.key, meta);
+            const marker_item = try owner.data_allocations.latest(allocation.name()) orelse return error.InvalidAllocationHistory;
+            if (!std.meta.eql(marker_item.object_key, allocation.object_key) or !std.meta.eql(marker_item.meta, meta) or marker_item.epoch < allocation.epoch) return error.InvalidAllocationHistory;
+        }
+        // Pending replay reserves both stores in admit(). Applied work
+        // only needs the outstanding journal charge after native recount.
+        try owner.mutex.lock(owner.io);
+        defer owner.mutex.unlock(owner.io);
+        try owner.reserve(@intCast(try Backend.countFiles(owner.io, journal.disk.?.dir)), false);
+        return .{ .journal = journal, .last = last, .state = .{ .applied = cut } };
+    }
+
+    fn matchCatalog(owner: *Backend, expected: Redo.Log.Frame) !void {
+        const h = expected.header;
+        if (h.kind != .catalog_ddl) return error.InvalidCutRedo;
+        var actual = try owner.wal.readFrames(owner.allocator, h.partition_id, h.lsn, 1);
+        defer actual.deinit();
+        // Both WALs verified their own checksums. LocalWal's memory
+        // fixture stamps 1 while DiskWal stamps 0. Compare the inputs
+        // of appendFrame and require the disk encoding on the target.
+        if (actual.frames.len != 1 or actual.frames[0].header.timestamp_ms != 0 or
+            !std.mem.eql(u8, expected.payload, actual.frames[0].payload)) return error.InvalidCutRedo;
+        inline for (.{ "partition_id", "writer_epoch", "policy_epoch", "lsn", "kind" }) |field| {
+            if (@field(h, field) != @field(actual.frames[0].header, field)) return error.InvalidCutRedo;
+        }
+    }
+
+    pub fn deinit(self: *Restart) void {
+        self.last.deinit();
+        self.journal.deinit();
+        self.* = undefined;
+    }
+};

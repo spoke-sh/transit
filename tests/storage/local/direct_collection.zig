@@ -795,6 +795,7 @@ test "pinned cut redo rebuilds a real allocation inventory and catalog together 
 fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
     const Redo = s.TestCutRedo;
     const h = input.candidate.frame.header;
+    const Replay = local.TestCutReplay;
     const root = try Fixture.keyPair();
     const genesis: core.growing.Genesis = .{ .realm = input.cfg.scope.realm, .root_key = root.public_key.toBytes(), .max_clock_error_ms = 5 };
     var tmp = t.tmpDir(.{});
@@ -822,6 +823,14 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
         const io = if (step == .intent) fault_io else t.io;
         var owner = try local.Backend.open(t.allocator, io, tmp.dir, "target", .{});
         defer owner.deinit();
+        var decoded: [Redo.max_objects]Redo.Put = undefined;
+        var restart = if (step != .seed) try Replay.Restart.open(&owner, &decoded) else null;
+        defer if (restart) |*r| r.deinit();
+        if (restart) |*r| switch (step) {
+            .admit => try t.expect(r.state == .prefix),
+            .recover, .collect, .collected => try t.expect(r.state == .applied),
+            else => try t.expect(r.state == .pending),
+        };
         var pages = try local.PageStore.init(&owner, 1);
         defer pages.deinit();
         var journal: local.Store = .{ .backend = &owner };
@@ -836,9 +845,9 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
         var data: local.DataStore = .{ .backend = &owner };
         const objects = data.objects();
         const log = data.log();
-        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "journal", Redo.rotating);
-        defer redo.deinit();
         if (step == .seed) {
+            var redo = try Redo.Wal.openDiskWithOptions(t.allocator, io, owner.directory, Replay.Restart.path, Redo.rotating);
+            defer redo.deinit();
             for (input.objects.objects.items) |item| _ = try objects.putImmutable(item.key, item.bytes, item.sha256);
             for (input.wal.partitions.items) |part| {
                 for (0..part.next_lsn) |lsn| {
@@ -856,18 +865,18 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
         const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
         defer t.allocator.free(scratch);
         var puts: [Redo.max_objects]Redo.Put = undefined;
-        const Replay = local.TestCutReplay;
+        const redo = &restart.?.journal;
         if (step == .admit) {
             var stale = input.candidate;
             stale.frame.header.writer_epoch += 1;
-            try t.expectError(error.StaleStorageEpoch, Replay.plan(&owner, &redo, stale, scratch, &puts));
+            try t.expectError(error.StaleStorageEpoch, Replay.plan(&owner, redo, stale, scratch, &puts));
             stale = input.candidate;
             stale.frame.header.policy_epoch += 1;
-            try t.expectError(error.AuthorizationChanged, Replay.plan(&owner, &redo, stale, scratch, &puts));
+            try t.expectError(error.AuthorizationChanged, Replay.plan(&owner, redo, stale, scratch, &puts));
             stale = input.candidate;
             stale.frame.header.lsn += 1;
-            try t.expectError(error.WalLsnConflict, Replay.plan(&owner, &redo, stale, scratch, &puts));
-            var plan = try Replay.plan(&owner, &redo, input.candidate, scratch, &puts);
+            try t.expectError(error.WalLsnConflict, Replay.plan(&owner, redo, stale, scratch, &puts));
+            var plan = try Replay.plan(&owner, redo, input.candidate, scratch, &puts);
             defer plan.close();
             const before = owner.allocated;
             original_charge = plan.projection_charge;
@@ -888,10 +897,7 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
             continue;
         }
         try t.expectEqual(h.lsn + 1, try redo.tailLsn(h.partition_id));
-        var frames = try redo.readFrames(t.allocator, h.partition_id, h.lsn, 1);
-        defer frames.deinit();
-        var decoded: [Redo.max_objects]Redo.Put = undefined;
-        const cut = try Redo.fromJournal(frames.frames[0], &decoded);
+        const cut = if (accepted) restart.?.state.applied else restart.?.state.pending;
         try t.expectEqual(base, cut.inventory.?.tail);
         try t.expectEqualDeep(input.candidate.frame, cut.frame);
         try t.expectEqualDeep(input.candidate.objects, cut.objects);
@@ -900,7 +906,7 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
             if (part.partition_id != h.partition_id) try t.expectEqual(part.next_lsn, try log.tail(part.partition_id));
         }
         if (!accepted) {
-            var plan = try Replay.plan(&owner, &redo, cut, scratch, &puts);
+            var plan = try Replay.plan(&owner, redo, cut, scratch, &puts);
             defer plan.close();
             if (step == .refuse) {
                 owner.limits.bytes = owner.allocated;
