@@ -5421,7 +5421,9 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
     var selected = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, if (head != null) .sources else .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer selected.deinit();
     try selected.restore(if (head) |value| value.acquired.cut.sources else begin.objects);
-    var participants = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    var staging: s.ObjectStaging = undefined;
+    const directories = staging.start(self.allocator, self.data_objects);
+    var participants = try s.TransactionDirectory.init(self.allocator, directories, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer participants.deinit();
     var private_logs = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer private_logs.deinit();
@@ -5449,13 +5451,15 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
         .definition = p.Growth.current_definition,
         .transaction = begin.identity,
         .operation = operation,
-        .cut = if (head) |value| (try value.acquired.stage(self.data_objects, progress.receipt)).content else begin.objects.content,
+        .cut = if (head) |value| (try value.acquired.stage(directories, progress.receipt)).content else begin.objects.content,
         .workspace = if (progress.record) |reference| reference.content else begin.objects.content,
         .participants = try participants.seal(),
         .writes = participants.root.writes,
         .last_statement = if (head) |value| value.last_statement else 0,
     } };
     try binding.validate();
+    // The attempt claim may outlive this call, including a lost reply.
+    try staging.flush();
     try check(guard_value);
     try c.OperationBinding.claimTransactionAttempt(self.allocator, self.data_objects, binding);
     var control: TransactionControl.State = .{ .definition = p.Growth.current_definition, .revision = progress.revision, .binding = binding, .abort_requested = command == .abort, .workspace = head, .preparations = null, .prepared_after = null, .preparation_complete = false, .decision = null, .cleanup_after = null, .cleanup_complete = false };
@@ -5504,7 +5508,8 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
         if (ReadWork != void) timer.next(.prepare);
         if (control.workspace == null) return error.TransactionCutNotAcquired;
         if (control.workspace.?.pending != null) return error.TransactionStatementPending;
-        var preparations = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .preparations, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+        var staging: s.ObjectStaging = undefined;
+        var preparations = try s.TransactionDirectory.init(self.allocator, staging.start(self.allocator, self.data_objects), begin.identity, .preparations, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
         defer preparations.deinit();
         if (control.preparations) |directory| try preparations.restore(directory);
         var index = try s.TreeStore.init(self.allocator, self.data_objects, self.options.resident_pages);
@@ -5564,6 +5569,7 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
             };
             if (complete and page.next == null) control.preparation_complete = true;
             control.preparations = try preparations.seal();
+            try staging.flush();
             try self.publishTransactionControl(&progress, &control, guard_value);
         }
         if (!control.preparation_complete) return;
