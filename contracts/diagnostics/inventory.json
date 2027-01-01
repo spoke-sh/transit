@@ -47229,7 +47229,7 @@
       "errors": {
         "BufferTooSmall": 2,
         "CorruptObjectDescriptor": 5,
-        "FileNotFound": 4,
+        "FileNotFound": 5,
         "ImmutableObjectConflict": 6,
         "IncompatibleDefinition": 3,
         "ObjectDigestMismatch": 9,
@@ -47247,6 +47247,7 @@
       },
       "error_sets": {},
       "error_returns": {
+        "<struct>.bytesPresent()": "<inferred>",
         "confirmImmutable()": "<inferred>",
         "delete()": "<inferred>",
         "evictImmutable()": "<inferred>",
@@ -47276,17 +47277,19 @@
         "stageContent()": "<inferred>",
         "sync()": "<inferred>",
         "syncIterated()": "<inferred>",
-        "verify()": "<inferred>"
+        "verify()": "<inferred>",
+        "verifyContentFile()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 121,
-        "catch": 10
+        "try": 123,
+        "catch": 11
       },
       "imports": [
         "FilePublication.zig",
         "SyncBatch.zig",
         "TransitObjectStore.zig",
+        "builtin",
         "root",
         "std",
         "transit_protocol"
