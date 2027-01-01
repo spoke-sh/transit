@@ -730,3 +730,35 @@ test "overlapping immutable object batches lock keys in one order" {
     try first.await(t.io);
     try second.await(t.io);
 }
+
+test "private file syncs join a failed inventory and recheck a racing publication" {
+    const Objects = @import("TransitObjectStore.zig");
+    const Inventory = struct {
+        store: *Store,
+        calls: usize = 0,
+        fn record(raw: *anyopaque) !void {
+            const self: *@This() = @ptrCast(@alignCast(raw));
+            self.calls += 1;
+            try t.expectEqual(null, try self.store.headObject("key"));
+            if (self.calls == 1) return error.InventoryUnavailable;
+            // Another creator wins while the first has only private files.
+            _ = try self.store.putImmutableObject("key", "other", hash("other"));
+        }
+    };
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var owner = try open(tmp.dir);
+    defer owner.deinit();
+    var inventory: Inventory = .{ .store = &owner };
+    const required: @import("SyncBatch.zig").Prerequisite = .{ .context = &inventory, .run = Inventory.record };
+    const batch = [_]Objects.ImmutablePut{.{ .key = "key", .bytes = "first", .sha256 = hash("first") }};
+    const sentinel: Objects.ObjectMeta = .{ .size = 999, .sha256 = @splat(9) };
+    var output: [1]Objects.ObjectMeta = .{sentinel};
+    try t.expectError(error.InventoryUnavailable, owner.putAfterInventory(&batch, &output, required));
+    try t.expectEqual(null, try owner.headObject("key"));
+    try t.expectEqualDeep(sentinel, output[0]);
+    try t.expectError(error.ImmutableObjectConflict, owner.putAfterInventory(&batch, &output, required));
+    try t.expectEqualDeep(sentinel, output[0]);
+    try t.expectEqual(2, inventory.calls);
+    try t.expectEqualDeep(hash("other"), (try owner.headObject("key")).?.sha256);
+}

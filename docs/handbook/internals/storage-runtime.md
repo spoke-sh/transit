@@ -200,9 +200,17 @@ flushing deduplicated groups of up to eight pages before candidate publication.
 and [`NativeAllocations`](../../../packages/zig/transit-backend-local/src/NativeAllocations.zig)
 record missing inventory entries for a batch in one
 [`DiskWal.appendFrames`](../../../packages/zig/transit-storage/src/DiskWal.zig)
-append with one frontier replacement and directory sync before creating any
-group content. Up to eight private marker files may sync alongside that
-append. Neither a new marker nor a replacement can acquire its final name
+append with one frontier replacement and directory sync. Local direct data
+batches of up to five can sync private payload, checksum and descriptor
+files during inventory publication. They reserve content space first and
+hold no key locks while recording inventory. The worst case uses four file
+syncs per object plus two for the journal, within the 24-operation limit.
+All file syncs join on error. After inventory succeeds, creators recheck
+descriptors under ordered locks before linking any content. A failed
+prerequisite can leave temporary files, never a newly discoverable object.
+Larger groups, tiered storage and native allocations finish inventory first.
+
+Up to eight private marker files may sync alongside the inventory append. Neither a new marker nor a replacement can acquire its final name
 until the journal and every marker sync have succeeded. Every started sync
 joins even when the append fails. A marker failure after a successful
 append can leave a duplicate intent on retry. Collection consumes each
@@ -215,7 +223,7 @@ This grouping changes neither stored bytes nor the accepting owner or decision.
 [`AllocationJournal`](../../../packages/zig/transit-backend-local/src/AllocationJournal.zig)
 checks cancellation before the inventory append, then protects that single
 bounded WAL batch through its durability barriers. Protection ends before
-marker publication and content work. A pending maintenance cancellation is
+marker publication and content links. A pending maintenance cancellation is
 delivered at the next safe point, preserving the accepted inventory prefix
 without forcing replacement of the shared foreground owner. Genuine write/sync
 failures retain the WAL's uncertainty and reopen requirement. Joining a timed-out
@@ -1282,7 +1290,7 @@ content-addressed keys can be reused after a storage fence. A creation-only FIFO
 would let an older allocation stand for bytes newly needed by a later candidate.
 The [direct-data inventory](../../../packages/zig/transit-backend-local/src/DataAllocations.zig)
 therefore appends each newer epoch's reuse and replaces a latest-per-key marker
-before creating or confirming the object. Exact metadata and key hashes bind the
+before linking or confirming the object. Exact metadata and key hashes bind the
 marker to the immutable content. An older allocation cannot remove that marker.
 Creation holds a shared reclamation fence through both inventory publication
 and object staging; the direct collector takes the exclusive side before

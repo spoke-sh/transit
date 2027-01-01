@@ -291,14 +291,7 @@ pub fn putImmutable(self: *Self, key: []const u8, bytes: []const u8, expected: [
     return staged.meta;
 }
 
-/// Hold all per-key locks in canonical lock-name order until the shared final
-/// barrier. Each descriptor depends on already durable content; partial failure
-/// may expose a subset but never a descriptor whose dependencies are unsynced.
-pub fn putImmutableBatch(self: *Self, batch: []const object.ImmutablePut, output: []object.ObjectMeta) !void {
-    const previous_work = if (ReadWork != void) ReadWork.owner(.objects);
-    defer if (ReadWork != void) previous_work.restore();
-    if (ReadWork != void) for (batch) |item| ReadWork.payload(item.bytes.len);
-    try object.validateBatch(batch, output);
+fn lockBatch(self: *Self, batch: []const object.ImmutablePut, locks: *[object.max_put_batch]std.Io.File) !void {
     const Ordered = struct {
         index: usize,
         name: [64]u8,
@@ -310,17 +303,39 @@ pub fn putImmutableBatch(self: *Self, batch: []const object.ImmutablePut, output
     for (batch, order[0..batch.len], 0..) |item, *entry, i| entry.* = .{ .index = i, .name = keyName(item.key) };
     std.mem.sort(Ordered, order[0..batch.len], {}, Ordered.less);
     for (1..batch.len) |i| if (std.mem.eql(u8, &order[i - 1].name, &order[i].name)) return error.ObjectKeyConflict;
-    var locks: [object.max_put_batch]std.Io.File = undefined;
     var locked: usize = 0;
-    defer for (locks[0..locked]) |lock| lock.close(self.io);
+    errdefer for (locks[0..locked]) |lock| lock.close(self.io);
     for (order[0..batch.len]) |entry| {
         locks[locked] = try self.lockKey(batch[entry.index].key);
         locked += 1;
     }
-    // Reject known conflicts before creating any of this group's content.
+    // Reject known conflicts before linking any of this group's content.
     for (batch) |item| if (try self.readRecord(item.key)) |existing| {
         if (existing.kind != .immutable or existing.meta.size != item.bytes.len or !std.mem.eql(u8, &existing.meta.sha256, &item.sha256)) return error.ImmutableObjectConflict;
     };
+}
+
+/// Hold all per-key locks in canonical lock-name order until the shared final
+/// barrier. Each descriptor depends on already durable content; partial failure
+/// may expose a subset but never a descriptor whose dependencies are unsynced.
+pub fn putImmutableBatch(self: *Self, batch: []const object.ImmutablePut, output: []object.ObjectMeta) !void {
+    return self.putAfterInventory(batch, output, null);
+}
+
+pub fn putAfterInventory(self: *Self, batch: []const object.ImmutablePut, output: []object.ObjectMeta, inventory: ?@import("SyncBatch.zig").Prerequisite) !void {
+    const previous_work = if (ReadWork != void) ReadWork.owner(.objects);
+    defer if (ReadWork != void) previous_work.restore();
+    if (ReadWork != void) for (batch) |item| ReadWork.payload(item.bytes.len);
+    try object.validateBatch(batch, output);
+    var locks: [object.max_put_batch]std.Io.File = undefined;
+    var locked = false;
+    defer if (locked) {
+        for (locks[0..batch.len]) |lock| lock.close(self.io);
+    };
+    if (inventory == null) {
+        try self.lockBatch(batch, &locks);
+        locked = true;
+    }
     var staged_content: [object.max_put_batch]StagedContent = undefined;
     var staged_count: usize = 0;
     defer for (staged_content[0..staged_count]) |*item| item.deinit(self.io);
@@ -349,7 +364,14 @@ pub fn putImmutableBatch(self: *Self, batch: []const object.ImmutablePut, output
         files[file_count] = record_file.atomic.file;
         file_count += 1;
     }
-    try @import("SyncBatch.zig").sync(self.io, files[0..file_count]);
+    if (inventory) |required| {
+        // No object lock while recording the allocation. Only temporary files
+        // exist here. Recheck all descriptors under the ordered locks after
+        // joining the inventory and every file barrier, before the first link.
+        try @import("SyncBatch.zig").syncWith(self.io, files[0..file_count], required);
+        try self.lockBatch(batch, &locks);
+        locked = true;
+    } else try @import("SyncBatch.zig").sync(self.io, files[0..file_count]);
     for (batch, staged_content[0..staged_count]) |item, *staged| {
         try self.linkContentFile(&staged.data_file, staged.data_name[0..staged.data_name_len], item.bytes, false);
         if (staged.checks_file) |*checks| try self.linkContentFile(checks, staged.checks_name[0..staged.checks_name_len], item.bytes, true);
