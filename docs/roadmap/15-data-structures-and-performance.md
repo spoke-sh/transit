@@ -160,6 +160,42 @@ benchmark and Internals owners as implementation lands.
 
 ## Delivery checklist
 
+### Local storage publication
+
+M15 coordinates local storage optimization under the existing durable
+runtime scope. [M8](08-gateway-architecture-and-protocol-ingress.md#installed-sql-latency-plan)
+owns installed SQL timing, [M3](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read)
+owns object publication, checkpoints and reclamation, and
+[M6](06-streams-queues-and-durable-runtime.md#durable-write-lifecycle-and-interactive-latency)
+owns Table acceptance. Keep the [M5 transaction contract](05-transactions-and-atomic-composition.md)
+and [M2 synchronous acknowledgement](02-storage-and-query-performance.md#local-wal-acknowledgement-decision).
+This is a design and measurement sequence. Existing release gates still apply.
+
+- [ ] Trace a single caller first. Attribute each dependent wait to the
+  record it protects and the recovery operation that needs it. Separate
+  foreground syncs, concurrent intervals, background work and device
+  flushes. Profile warm reads independently of log writes.
+- [ ] Start with one owner's acquired cut. Compare today's durable objects
+  and frontier with a bounded log record carrying complete redo or
+  references to already durable inputs. Preserve epochs, original identity,
+  pins, decision evidence and outstanding work. Prove every acknowledged
+  command recoverable before combining publications. Repeat for settlement
+  and eligible Table writes. Keep cross-owner preparation intact.
+- [ ] Compare initialized segments and aligned direct data-synchronous
+  writes with buffered positional I/O on consumer storage. Test ext4 and
+  XFS where available. Qualify on the actual mount. Retain a buffered path
+  with the same recovery semantics when direct I/O is unsupported or slower.
+  Keep durable directory operations. Never replay an uncertain write via
+  a different path. Apply the current-v1 cutover rules to layout changes.
+- [ ] Keep verified hot state within resident quotas. Move rebuildable
+  work behind the decision only with a bounded replay suffix, verified
+  checkpoints, retention floors, backpressure and reserved recovery space.
+  Preserve the original snapshot and recheck rights before disclosure.
+- [ ] Validate compatible commands in order and share a flush across ready
+  commands without waiting for another caller. Acknowledge only the
+  confirmed contiguous prefix. Compare bounded workers with `io_uring`
+  at identical completion boundaries, including partial failure.
+
 ### Required capability coverage
 
 The [nightly container scorecard](#nightly-container-scorecard-and-distributed-handoffs)
@@ -737,6 +773,13 @@ allocation attempts; and keep the issue open until F–J and the full guidance
 have their required evidence. Phases A–E are authorized for implementation.
 
 ## Acceptance checklist
+
+- [ ] For [local storage publication](#local-storage-publication), compare
+  lone and contended operations through cleanup, rotation and restart.
+  Force each supported I/O path. Reject missing acknowledged history,
+  torn checkpoints and stale generations. Recover lost replies by their
+  original identity. Require equivalent results, bounded growth and
+  matched caller measurements before selecting a default.
 
 - [ ] Execute the milestone-specific caller or experiment criteria below; retain
   failures, incomplete outcomes and the limits of each profile.

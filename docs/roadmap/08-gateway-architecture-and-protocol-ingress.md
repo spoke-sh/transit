@@ -820,6 +820,9 @@ measurements pass; do not reinterpret the loaded October 30 run as a speedup.
 
 #### Installed SQL latency plan
 
+Measure installed callers for the
+[local storage publication work](15-data-structures-and-performance.md#local-storage-publication).
+
 M8 coordinates these experiments under reviews 1 and 9. Start the
 measurement work now. Keep the [deadline and worker sequence](#delivery-order-and-independently-reviewable-changes)
 intact. Report these stretch goals separately from release criteria.
