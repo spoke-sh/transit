@@ -402,6 +402,7 @@ test "validated local missing selection is distinct from unavailable authority" 
 
 test "borrowed response storage remains unpublished until one typed completion" {
     const t = std.testing;
+    const Request = struct { finish: bool };
     const Response = struct { text: []const u8 };
     const Host = struct {
         fn run(_: *anyopaque, invocation: *Invocation) !void {
@@ -411,7 +412,7 @@ test "borrowed response storage remains unpublished until one typed completion" 
             slot.* = .{ .text = &source };
             try ownSlices(invocation.allocator, slot);
             source[0] = 'b';
-            if (!try invocation.request(bool)) return;
+            if (!(try invocation.request(Request)).finish) return;
             try invocation.respondPtr(slot);
             try t.expectError(error.InvalidLocalResponseType, invocation.responseBuffer(Response));
             try t.expectError(error.InvalidLocalResponseType, invocation.respondPtr(slot));
@@ -421,8 +422,8 @@ test "borrowed response storage remains unpublished until one typed completion" 
     var client = @import("root.zig").Client.init(t.allocator, t.io, "http://127.0.0.1:1");
     defer client.deinit();
     client.local = .{ .context = &context, .invoke = Host.run };
-    try t.expectError(error.InvalidLocalResponseType, client.callOwned(Response, "/test", false, .{}));
-    const response = try client.callOwned(Response, "/test", true, .{});
+    try t.expectError(error.InvalidLocalResponseType, client.callOwned(Response, "/test", Request{ .finish = false }, .{}));
+    const response = try client.callOwned(Response, "/test", Request{ .finish = true }, .{});
     defer response.deinit();
     try t.expectEqualStrings("a", response.value.text);
 }
