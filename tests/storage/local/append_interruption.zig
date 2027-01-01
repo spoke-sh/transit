@@ -24,8 +24,11 @@ var real: std.Io = undefined;
 var segment: File.INode = undefined;
 var directory: File.INode = undefined;
 var length: u64 = undefined;
-threadlocal var stage: enum { idle, writing, frame, metadata, replacing, publishing, done } = .idle;
-threadlocal var temporary_inode: File.INode = undefined;
+threadlocal var stage: enum { idle, writing, frame, replacing, publishing, done } = .idle;
+// One armed append per node. The temporary file may sync on another
+// thread, or inline before the segment on a runtime without concurrency.
+var temporary_inode: std.atomic.Value(File.INode) = .init(0);
+var temporary_synced: std.atomic.Value(bool) = .init(false);
 
 pub fn install(io: std.Io, dir: Dir, vtable: *std.Io.VTable) !void {
     var buffer: [32]u8 = undefined;
@@ -40,6 +43,7 @@ pub fn install(io: std.Io, dir: Dir, vtable: *std.Io.VTable) !void {
     directory = (try dir.statFile(io, "native/wal", .{})).inode;
     real = io;
     vtable.fileWritePositional = write;
+    vtable.dirCreateFileAtomic = create;
     vtable.dirRename = rename;
 }
 
@@ -50,6 +54,7 @@ pub fn begin(operation: ?u64, id: u64, lsn: ?u64) !void {
 }
 
 pub fn end() void {
+    if (stage != .idle) temporary_inode.store(0, .release);
     stage = .idle;
 }
 
@@ -87,9 +92,26 @@ fn write(ctx: ?*anyopaque, file: File, header: []const u8, data: []const []const
     return real.vtable.fileWritePositional(ctx, file, header, data, splat, offset);
 }
 
+fn create(ctx: ?*anyopaque, dir: Dir, name: []const u8, options: Dir.CreateFileAtomicOptions) Dir.CreateFileAtomicError!File.Atomic {
+    const pending = try real.vtable.dirCreateFileAtomic(ctx, dir, name, options);
+    if (stage == .frame) {
+        std.debug.assert(std.mem.eql(u8, name, "part-2.meta"));
+        const id = inode(pending.file);
+        std.debug.assert(id != 0 and id != segment and id != directory);
+        temporary_synced.store(false, .monotonic);
+        temporary_inode.store(id, .release);
+    }
+    return pending;
+}
+
 pub fn sync(io: std.Io, ctx: ?*anyopaque, file: File) File.SyncError!void {
     if (point == .none) return io.vtable.fileSync(ctx, file);
     const id = inode(file);
+    if (id != 0 and id == temporary_inode.load(.acquire)) {
+        try io.vtable.fileSync(ctx, file);
+        temporary_synced.store(true, .release);
+        return;
+    }
     switch (stage) {
         .frame => {
             std.debug.assert(id == segment);
@@ -101,14 +123,6 @@ pub fn sync(io: std.Io, ctx: ?*anyopaque, file: File) File.SyncError!void {
             try io.vtable.fileSync(ctx, file);
             event("segment-sync", .{});
             barrier(.synced);
-            stage = .metadata;
-        },
-        .metadata => {
-            std.debug.assert(id != segment and id != directory);
-            temporary_inode = id;
-            try io.vtable.fileSync(ctx, file);
-            event("meta-sync", .{});
-            barrier(.temporary);
             stage = .replacing;
         },
         .publishing => {
@@ -130,10 +144,18 @@ pub fn sync(io: std.Io, ctx: ?*anyopaque, file: File) File.SyncError!void {
 }
 
 fn rename(ctx: ?*anyopaque, old: Dir, from: []const u8, new: Dir, to: []const u8) Dir.RenameError!void {
+    if (stage == .idle) return real.vtable.dirRename(ctx, old, from, new, to);
+    // Record the owner's observation of the metadata sync at the join.
+    // Neither an early rename nor a different file can satisfy this stop.
+    std.debug.assert(stage == .replacing and temporary_synced.load(.acquire));
+    const id = temporary_inode.load(.acquire);
+    const pending = old.statFile(real, from, .{}) catch @panic("missing private metadata");
+    std.debug.assert(std.mem.eql(u8, to, "part-2.meta") and id != 0 and pending.inode == id);
+    event("meta-sync", .{});
+    barrier(.temporary);
     try real.vtable.dirRename(ctx, old, from, new, to);
-    if (stage != .replacing) return;
     const meta = new.statFile(real, to, .{}) catch @panic("missing metadata");
-    std.debug.assert(std.mem.eql(u8, to, "part-2.meta") and meta.inode == temporary_inode);
+    std.debug.assert(meta.inode == id);
     event("replaced", .{});
     barrier(.replaced);
     stage = .publishing;

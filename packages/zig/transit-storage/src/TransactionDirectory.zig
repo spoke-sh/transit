@@ -294,9 +294,15 @@ pub fn seal(self: *Self) !x.Directory {
 }
 
 pub fn commitment(self: *const Self) !x.Directory {
-    try self.root.validate();
     var bytes: [max_object_bytes]u8 = undefined;
-    const encoded = try encode(self.root, &bytes);
+    return self.encodeRoot(&bytes);
+}
+
+/// Encode the private root for a caller-owned batch. The returned content
+/// length covers the initialized prefix. Publication is still pending.
+pub fn encodeRoot(self: *const Self, bytes: *[max_object_bytes]u8) !x.Directory {
+    try self.root.validate();
+    const encoded = try encode(self.root, bytes);
     return .{ .content = .{ .bytes = encoded.len, .sha256 = hash(encoded) }, .count = self.root.count };
 }
 

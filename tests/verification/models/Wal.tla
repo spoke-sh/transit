@@ -3,7 +3,7 @@ EXTENDS Naturals, FiniteSets, TLC
 
 \* Exclusive local owner, one partition, one frame per segment. File contents,
 \* directory entries and atomic metadata replacement have independent durability.
-CONSTANTS MaxLsn, MaxEpoch, CheckSync, CheckFence, CheckTrimOrder,
+CONSTANTS MaxLsn, MaxEpoch, CheckSync, JoinFiles, CheckFence, CheckTrimOrder,
           ResumeTrim, SyncRecovered, SyncRecoveredNames
 VARIABLES s, last
 vars == <<s, last>>
@@ -64,14 +64,19 @@ Write == /\ s.phase = "write"
                     Frame(s.pending.writer, s.pending.policy),
                       !.phase = "fileSync"]
          /\ last' = "Write"
-FileSync == /\ s.phase = "fileSync"
+\* Metadata is private until Rename. Preserve the serial schedule and
+\* explore both completion orders of the joined final file syncs.
+FileSync == /\ s.phase \in {"fileSync", "bothSync", "fileAfterMeta"}
             /\ s' = [s EXCEPT !.disk[s.cache.next] =
                        IF CheckSync THEN s.data[s.cache.next] ELSE @,
-                         !.phase = "nameSync"]
+                         !.phase = CASE s.phase = "bothSync" -> "metaAfterFile"
+                                     [] s.phase = "fileAfterMeta" -> "nameAfterBoth"
+                                     [] OTHER -> "nameSync"]
             /\ last' = "FileSync"
-NameSync == /\ s.phase = "nameSync"
+NameSync == /\ s.phase \in {"nameSync", "nameAfterBoth"}
             /\ s' = [s EXCEPT !.durableNames = s.names,
-                         !.durableMeta = s.meta, !.phase = "metaWrite"]
+                         !.durableMeta = s.meta,
+                         !.phase = IF s.phase = "nameAfterBoth" THEN "rename" ELSE "metaWrite"]
             /\ last' = "NameSync"
 BeginFence(w,p) ==
     /\ s.phase = "idle" /\ w >= s.cache.writer /\ p >= s.cache.policy
@@ -88,10 +93,14 @@ BeginTrim(f) ==
     /\ last' = "BeginTrim"
 \* The temporary metadata file is not authoritative. Crashes before Rename
 \* retain the old descriptor; successful MetaSync precedes atomic Rename.
-MetaWrite == /\ s.phase = "metaWrite"
-             /\ s' = [s EXCEPT !.phase = "metaSync"] /\ last' = "MetaWrite"
-MetaSync == /\ s.phase = "metaSync"
-            /\ s' = [s EXCEPT !.phase = "rename"] /\ last' = "MetaSync"
+MetaWrite == /\ s.phase \in {"metaWrite", "fileSync"}
+             /\ s' = [s EXCEPT !.phase = IF s.phase = "fileSync" THEN "bothSync" ELSE "metaSync"]
+             /\ last' = "MetaWrite"
+MetaSync == /\ s.phase \in {"metaSync", "bothSync", "metaAfterFile"}
+            /\ s' = [s EXCEPT !.phase = CASE s.phase = "bothSync" /\ JoinFiles -> "fileAfterMeta"
+                                         [] s.phase = "metaAfterFile" -> "nameAfterBoth"
+                                         [] OTHER -> "rename"]
+            /\ last' = "MetaSync"
 Rename == /\ s.phase = "rename"
           /\ s' = [s EXCEPT !.meta = s.pending, !.phase = "metaDirSync"]
           /\ last' = "Rename"
@@ -173,6 +182,7 @@ TypeOK == /\ s.data \in [Lsns -> Bytes] /\ s.disk \in [Lsns -> Bytes]
           /\ s.ackWriter \in Epochs /\ s.ackPolicy \in Epochs
           /\ s.trimDone \in 0..MaxLsn /\ s.admitted \in BOOLEAN /\ s.removedSafe \in BOOLEAN
           /\ s.phase \in {"idle", "create", "partial", "write", "fileSync", "nameSync",
+                           "bothSync", "fileAfterMeta", "metaAfterFile", "nameAfterBoth",
                            "metaWrite", "metaSync", "rename", "metaDirSync", "delete", "ack",
                            "down", "poisoned", "rejected", "repair", "recoverSync"}
           /\ s.op \in {"none", "append", "fence", "trim"}

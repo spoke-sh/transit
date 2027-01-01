@@ -15,8 +15,11 @@ test "allocation journal cancellation waits for bounded durable publication with
         var entered: std.Io.Event = .unset;
         var hold: std.Io.Event = .unset;
         var protected: bool = false;
+        threadlocal var owner_task: bool = false;
         fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
-            if (armed.swap(false, .acq_rel)) {
+            // Cancellation targets the append owner. A worker syncing its
+            // private frontier cannot receive that owner's cancellation.
+            if (owner_task and armed.swap(false, .acq_rel)) {
                 // Let the real cancel request reach this deterministic gate,
                 // then restore the caller's protection before the actual sync.
                 const previous = real.swapCancelProtection(context, .unblocked);
@@ -39,6 +42,8 @@ test "allocation journal cancellation waits for bounded durable publication with
     inline for (.{ Allocations, @import("NativeAllocations.zig") }) |Queue| {
         const Attempt = struct {
             fn run(queue: *Queue, values: []const Queue.Allocation, batch: bool) !void {
+                Gate.owner_task = true;
+                defer Gate.owner_task = false;
                 if (batch) try queue.recordBatchTracked(values, false) else _ = try queue.recordTracked(values[0], false);
             }
         };
@@ -81,6 +86,68 @@ test "allocation journal cancellation waits for bounded durable publication with
             try t.expectEqualDeep(Queue.QueueHead{ .tail = 1 + 2 * count, .cursor = 0, .source_activity = 1 }, try reopened.current());
             for (values[1 .. 1 + count]) |item|
                 try t.expectEqualDeep(item, (try if (native) reopened.read(item.name()) else reopened.latest(item.name())).?);
+        }
+    }
+}
+
+test "allocation journal and private markers overlap and both must succeed before linking" {
+    const Gate = struct {
+        var real: std.Io = undefined;
+        var armed = false;
+        var fail_frame = false;
+        var frame: std.Io.Event = .unset;
+        var marker: std.Io.Event = .unset;
+        var markers_done: std.atomic.Value(usize) = .init(0);
+
+        fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            if (!armed) return real.vtable.fileSync(context, file);
+            const stat = file.stat(real) catch return error.Unexpected;
+            if (stat.kind == .directory or stat.size == 128) return real.vtable.fileSync(context, file);
+            const is_marker = stat.size == Allocations.record_bytes;
+            (if (is_marker) &marker else &frame).set(real);
+            (if (is_marker) &frame else &marker).waitTimeout(real, .{ .duration = .{ .raw = .fromSeconds(5), .clock = .awake } }) catch return error.Unexpected;
+            try real.vtable.fileSync(context, file);
+            if (is_marker) {
+                if (markers_done.fetchAdd(1, .monotonic) == 0 and !fail_frame) return error.InputOutput;
+            } else if (fail_frame) return error.InputOutput;
+        }
+    };
+    var threaded = std.Io.Threaded.init(t.allocator, .{ .async_limit = .nothing, .concurrent_limit = .limited(3) });
+    defer threaded.deinit();
+    Gate.real = threaded.io();
+    var vtable = Gate.real.vtable.*;
+    vtable.fileSync = Gate.sync;
+    var io = Gate.real;
+    io.vtable = &vtable;
+    const old = try allocation(1, "segments/reuse");
+    const values = [_]Allocations.Allocation{ try allocation(2, "segments/reuse"), try allocation(2, "segments/new") };
+    for ([_]bool{ false, true }) |fail_frame| {
+        var tmp = t.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.createDirPath(t.io, "data-allocations");
+        {
+            var queue = try Allocations.open(t.allocator, io, tmp.dir);
+            defer queue.deinit();
+            try t.expect(try queue.record(old));
+            Gate.fail_frame = fail_frame;
+            Gate.frame = .unset;
+            Gate.marker = .unset;
+            Gate.markers_done.store(0, .monotonic);
+            Gate.armed = true;
+            defer Gate.armed = false;
+            try t.expectError(error.InputOutput, queue.recordBatchTracked(&values, true));
+            try t.expectEqual(@as(usize, 2), Gate.markers_done.load(.monotonic));
+            try t.expectEqual(fail_frame, queue.queue.requiresRecovery());
+        }
+        var recovered = try Allocations.open(t.allocator, t.io, tmp.dir);
+        defer recovered.deinit();
+        try t.expectEqualDeep(old, (try recovered.latest(old.name())).?);
+        try t.expect(try recovered.latest(values[1].name()) == null);
+        try t.expectEqual(@as(u64, 3), (try recovered.current()).tail);
+        try recovered.recordBatchTracked(&values, true);
+        for (values, 3..) |item, position| {
+            try t.expectEqualDeep(item, (try recovered.latest(item.name())).?);
+            try t.expectEqualDeep(item, (try recovered.at(position)).item.?);
         }
     }
 }

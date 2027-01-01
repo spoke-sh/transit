@@ -757,12 +757,62 @@ test "canceling append inspection before an existing segment write preserves the
     }
 }
 
+test "disk WAL joins the last segment and private frontier before replacement" {
+    const Fault = struct {
+        var real: std.Io = undefined;
+        var armed = false;
+        var arrivals: std.atomic.Value(u32) = .init(0);
+        var together: std.Io.Event = .unset;
+
+        fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            if (!armed) return real.vtable.fileSync(context, file);
+            const stat = file.stat(real) catch return error.Unexpected;
+            if (stat.kind == .directory) return error.Unexpected;
+            if (arrivals.fetchAdd(1, .monotonic) == 1) together.set(real);
+            together.waitTimeout(real, .{ .duration = .{ .raw = .fromSeconds(5), .clock = .awake } }) catch return error.Unexpected;
+            try real.vtable.fileSync(context, file);
+            // Fail the frame after both syncs have started. The private
+            // metadata sync can succeed but its old name must remain intact.
+            if (stat.size != 128) return error.InputOutput;
+        }
+    };
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var threaded = std.Io.Threaded.init(t.allocator, .{ .async_limit = .nothing, .concurrent_limit = .limited(2) });
+    defer threaded.deinit();
+    Fault.real = threaded.io();
+    var vtable = Fault.real.vtable.*;
+    vtable.fileSync = Fault.sync;
+    var io = Fault.real;
+    io.vtable = &vtable;
+    const options: Wal.DiskOptions = .{ .segment_bytes = 4096 };
+    {
+        var wal = try Wal.openDiskWithOptions(t.allocator, io, tmp.dir, "wal", options);
+        defer wal.deinit();
+        _ = try wal.log().append(1, 0, 1, 1, .row_delta, "known");
+        var before: [128]u8 = undefined;
+        var after: [128]u8 = undefined;
+        const old = try tmp.dir.readFile(t.io, "wal/part-1.meta", &before);
+        Fault.armed = true;
+        try t.expectError(error.InputOutput, wal.log().append(1, 1, 1, 1, .row_delta, "uncertain"));
+        try t.expectEqual(@as(u32, 2), Fault.arrivals.load(.monotonic));
+        try t.expect(wal.requiresRecovery());
+        try t.expectEqualSlices(u8, old, try tmp.dir.readFile(t.io, "wal/part-1.meta", &after));
+    }
+    var recovered = try Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", options);
+    defer recovered.deinit();
+    try t.expectEqual(@as(u64, 2), try recovered.log().tail(1));
+}
+
 test "disk sync errors poison WAL owners and preserve complete uncertain work" {
     const Fault = struct {
         var real: *const std.Io.VTable = undefined;
         var remaining: usize = 0;
         var cancellation: bool = false;
+        var mutex: std.Io.Mutex = .init;
         fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            mutex.lockUncancelable(t.io);
+            defer mutex.unlock(t.io);
             if (remaining != 0) {
                 remaining -= 1;
                 if (remaining == 0) return if (cancellation) error.Canceled else error.InputOutput;
@@ -810,7 +860,10 @@ test "disk recovery syncs complete uncertain frames before publishing a usable f
         var real: std.Io = undefined;
         var remaining: usize = 0;
         var seen_frame: bool = false;
+        var mutex: std.Io.Mutex = .init;
         fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            mutex.lockUncancelable(t.io);
+            defer mutex.unlock(t.io);
             if (remaining != 0) {
                 var magic: [4]u8 = undefined;
                 const length = file.readPositionalAll(real, &magic, 0) catch 0;

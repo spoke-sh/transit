@@ -2713,17 +2713,18 @@
     },
     "packages/zig/transit-backend-local/src/AllocationJournal.zig": {
       "errors": {
-        "InvalidAllocationHistory": 2
+        "InvalidAllocationHistory": 3
       },
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
-        "append()": "<inferred>"
+        "append()": "<inferred>",
+        "appendWithMarkers()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 2,
-        "catch": 0
+        "try": 5,
+        "catch": 1
       },
       "imports": [
         "root",
@@ -2800,12 +2801,12 @@
       "errors": {
         "AllocationConflict": 4,
         "FileNotFound": 1,
-        "ImmutableObjectConflict": 3,
+        "ImmutableObjectConflict": 2,
         "IncompatibleDefinition": 2,
         "InvalidAllocationHistory": 4,
         "InvalidDataAllocation": 6,
         "MissingAllocationHistory": 3,
-        "StaleStorageEpoch": 2
+        "StaleStorageEpoch": 1
       },
       "outcomes": {},
       "error_sets": {},
@@ -2833,7 +2834,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 56,
+        "try": 48,
         "catch": 1
       },
       "imports": [
@@ -3094,7 +3095,7 @@
         "FileNotFound": 1,
         "IncompatibleDefinition": 2,
         "InvalidAllocationHistory": 4,
-        "InvalidNativeAllocation": 11,
+        "InvalidNativeAllocation": 10,
         "MissingAllocationHistory": 3
       },
       "outcomes": {
@@ -3128,7 +3129,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 51,
+        "try": 43,
         "catch": 2
       },
       "imports": [
@@ -5690,7 +5691,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3136,
+        "try": 3134,
         "catch": 40
       },
       "imports": [
@@ -6992,6 +6993,7 @@
         "descriptorEntry()": "<inferred>",
         "descriptorPage()": "<inferred>",
         "encode()": "<inferred>",
+        "encodeRoot()": "<inferred>",
         "entry()": "<inferred>",
         "get()": "<inferred>",
         "getDescriptor()": "<inferred>",
@@ -10036,10 +10038,12 @@
     "packages/zig/transit-catalog/src/DirectTransaction.zig": {
       "errors": {
         "IncompatibleDefinition": 1,
+        "InvalidDirectRecord": 1,
+        "InvalidHistoricalArtifact": 1,
         "InvalidSourcePublication": 1,
         "InvalidTransactionBegin": 3,
         "InvalidTransactionCut": 5,
-        "InvalidTransactionDirectory": 2,
+        "InvalidTransactionDirectory": 3,
         "InvalidTransactionTransfer": 1,
         "TransactionCapacity": 1,
         "TransactionCutNotAcquired": 1,
@@ -10055,8 +10059,10 @@
       },
       "error_sets": {},
       "error_returns": {
+        "Acquired.encode()": "<inferred>",
         "Acquired.load()": "<inferred>",
         "Acquired.stage()": "<inferred>",
+        "Acquired.stageCut()": "<inferred>",
         "Acquired.validate()": "<inferred>",
         "Reference.validate()": "<inferred>",
         "inspectSelection()": "<inferred>",
@@ -10064,7 +10070,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 27,
+        "try": 36,
         "catch": 0
       },
       "imports": [
@@ -47311,6 +47317,7 @@
         "read()": "<inferred>",
         "recover()": "<inferred>",
         "save()": "<inferred>",
+        "saveFrontier()": "<inferred>",
         "segmentAt()": "<inferred>",
         "segmentInfo()": "<inferred>",
         "syncDir()": "<inferred>",
@@ -47322,10 +47329,11 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 92,
+        "try": 95,
         "catch": 20
       },
       "imports": [
+        "SyncBatch.zig",
         "TransitLog.zig",
         "root",
         "std",
@@ -50061,11 +50069,12 @@
       "error_sets": {},
       "error_returns": {
         "run()": "<inferred>",
-        "sync()": "<inferred>"
+        "sync()": "<inferred>",
+        "syncPair()": "<inferred>"
       },
       "open_error_set_uses": 1,
       "propagation": {
-        "try": 0,
+        "try": 2,
         "catch": 3
       },
       "imports": [
@@ -51164,6 +51173,7 @@
         "commitment()": "<inferred>",
         "contentOf()": "<inferred>",
         "encode()": "<inferred>",
+        "encodeRoot()": "<inferred>",
         "entryKey()": "<inferred>",
         "get()": "<inferred>",
         "getTable()": "<inferred>",

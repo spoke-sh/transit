@@ -8,6 +8,43 @@ pub fn sync(io: std.Io, files: []const std.Io.File) !void {
     return run(io, files, std.Io.File.sync);
 }
 
+pub const FileSync = std.Io.Future(std.Io.File.SyncError!void);
+
+/// Caller must await the result before closing the file, even on failure.
+pub fn startFile(io: std.Io, file: std.Io.File) FileSync {
+    return startSync(io, file, std.Io.File.sync);
+}
+
+/// Keep the frame on the WAL owner's task, including its cancellation
+/// protection. The unlinked replacement may sync concurrently. Always join
+/// it before reporting either error or allowing either handle to close.
+pub fn syncPair(io: std.Io, frame: std.Io.File, replacement: std.Io.File) !void {
+    var future = startFile(io, replacement);
+    const frame_result = frame.sync(io);
+    const replacement_result = future.await(io);
+    try frame_result;
+    try replacement_result;
+}
+
+fn startSync(io: std.Io, item: anytype, comptime operation: anytype) std.Io.Future(@typeInfo(@TypeOf(operation)).@"fn".return_type.?) {
+    const Result = @typeInfo(@TypeOf(operation)).@"fn".return_type.?;
+    if (ReadWork != void) {
+        const Worker = struct {
+            fn perform(value: @TypeOf(item), task_io: std.Io, context: ReadWork.Context) Result {
+                const previous = ReadWork.enter(context);
+                defer previous.restore();
+                defer ReadWork.count("joined");
+                return operation(value, task_io);
+            }
+        };
+        const args = .{ item, io, ReadWork.capture() };
+        return std.Io.concurrent(io, Worker.perform, args) catch std.Io.async(io, Worker.perform, args);
+    } else {
+        return std.Io.concurrent(io, operation, .{ item, io }) catch
+            std.Io.async(io, operation, .{ item, io });
+    }
+}
+
 fn run(io: std.Io, items: anytype, comptime operation: anytype) !void {
     const Result = @typeInfo(@TypeOf(operation)).@"fn".return_type.?;
     var offset: usize = 0;
@@ -18,21 +55,7 @@ fn run(io: std.Io, items: anytype, comptime operation: anytype) !void {
         // explicitly; async alone runs inline when compute parallelism is zero.
         // A runtime without concurrency still executes safely in bounded order.
         for (items[offset..][0..count], futures[0..count]) |item, *future| {
-            if (ReadWork != void) {
-                const Worker = struct {
-                    fn perform(value: @TypeOf(item), task_io: std.Io, context: ReadWork.Context) Result {
-                        const previous = ReadWork.enter(context);
-                        defer previous.restore();
-                        defer ReadWork.count("joined");
-                        return operation(value, task_io);
-                    }
-                };
-                const args = .{ item, io, ReadWork.capture() };
-                future.* = std.Io.concurrent(io, Worker.perform, args) catch std.Io.async(io, Worker.perform, args);
-            } else {
-                future.* = std.Io.concurrent(io, operation, .{ item, io }) catch
-                    std.Io.async(io, operation, .{ item, io });
-            }
+            future.* = startSync(io, item, operation);
         }
         var failure: ?anyerror = null;
         for (futures[0..count]) |*future| future.await(io) catch |err| {

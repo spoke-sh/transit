@@ -3923,6 +3923,64 @@ fn selectedTransactionDeadline(catalog: *D, access: *Access, count: usize, integ
     return binding;
 }
 
+test "transaction common cut keeps a partially staged record private across restart" {
+    const Objects = s.TransitObjectStore;
+    const Partial = struct {
+        fn put(raw: *anyopaque, batch: []const Objects.ImmutablePut, output: []Objects.ObjectMeta) !void {
+            const storage: *s.LocalSegmentStore.LocalSegmentStore = @ptrCast(@alignCast(raw));
+            if (batch.len == 3 and std.mem.startsWith(u8, batch[2].key, "direct-records/")) {
+                try t.expect(std.mem.startsWith(u8, batch[0].key, "transaction-directory/"));
+                try t.expect(std.mem.startsWith(u8, batch[1].key, "catalog-history/"));
+                // Even an orphan with both root references must be invisible.
+                try storage.putImmutableBatch(batch[2..], output[2..]);
+                return error.InputOutput;
+            }
+            try storage.putImmutableBatch(batch, output);
+        }
+    };
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var access: Access = .{};
+    var binding: c.DirectClientToken.Binding = undefined;
+    {
+        var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+        defer wal.deinit();
+        var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer objects.deinit();
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        try catalog.initialize(access.policy());
+        binding = try selectedTransaction(&catalog, &access, 1);
+        const admitted = catalog.store.root;
+        var calls = catalog.data_objects.vtable.*;
+        calls.putImmutableBatch = Partial.put;
+        catalog.data_objects.vtable = &calls;
+        try t.expectError(error.InputOutput, catalog.acquireTransaction(binding.key, access.policy()));
+        try t.expectEqualDeep(admitted, catalog.store.root);
+    }
+    var wal = try s.LocalWal.LocalWal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "wal", .{});
+    defer wal.deinit();
+    var objects = try s.LocalSegmentStore.LocalSegmentStore.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+    defer objects.deinit();
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    const pending = (try catalog.clientProgress(.{ .inspect = binding.key }, access.policy())).state.?;
+    try t.expect(pending.pending and pending.record == null);
+    const cut = try catalog.acquireTransaction(binding.key, access.policy());
+    try t.expectEqual(@as(u64, 1), cut.cut.sources.count);
+    try t.expectEqual(@as(u64, 1), cut.catalog.?.count);
+    const state = (try catalog.clientProgress(.{ .inspect = binding.key }, access.policy())).state.?;
+    try t.expectEqualDeep(state.record.?, try cut.stage(objects.objectStore(), state.receipt));
+    const published = catalog.store.root;
+    try t.expectEqualDeep(cut, try catalog.acquireTransaction(binding.key, access.policy()));
+    try t.expectEqualDeep(published, catalog.store.root);
+    var sources = try s.TransactionDirectory.init(t.allocator, objects.objectStore(), cut.cut.begin.identity, .sources, 1, 0, 1024 * 1024);
+    defer sources.deinit();
+    try sources.restore(cut.cut.sources);
+    const entry = (try sources.page(null)).entries[0].?.source;
+    try t.expectEqual(@as(u64, 2), try wal.log().tail(entry.guard.state.basis.source.accepted.partition));
+}
+
 test "transaction common cut resumes lost pins and original publication on disk" {
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();

@@ -102,7 +102,7 @@ pub fn open(allocator: std.mem.Allocator, io: std.Io, parent: std.Io.Dir, path: 
     } else {
         var it = dir.iterate();
         while (try it.next(io)) |entry| if (!std.mem.eql(u8, entry.name, ".lock")) return error.IncompatibleDefinition;
-        try self.atomic(".definition", &definition());
+        try self.atomic(".definition", &definition(), null);
     }
     // Validate all retained partitions without retaining their entire directory.
     // Recovery performs its own scans. Iterators on the same directory handle
@@ -162,7 +162,9 @@ fn syncDir(io: std.Io, dir: std.Io.Dir) !void {
     try file.sync(io);
 }
 
-fn atomic(self: *Self, name: []const u8, bytes: []const u8) !void {
+const FinalChunk = struct { file: std.Io.File, new_segment: bool };
+
+fn atomic(self: *Self, name: []const u8, bytes: []const u8, final: ?FinalChunk) !void {
     // readdir does not promise a stable walk across directory mutations. An
     // unfinished minimum search must restart rather than omit an older prefix.
     if (self.trim_work) |*work| if (work.iterator != null) {
@@ -173,8 +175,17 @@ fn atomic(self: *Self, name: []const u8, bytes: []const u8) !void {
     var pending = try self.dir.createFileAtomic(self.io, name, .{ .replace = true, .permissions = .fromMode(0o600) });
     defer pending.deinit(self.io);
     try pending.file.writeStreamingAll(self.io, bytes);
-    try pending.file.sync(self.io);
-    self.syncs += 1;
+    if (final) |chunk| {
+        // The replacement is still private. Either file can become durable
+        // first, but the frontier must never name a missing segment or frame.
+        // Join both syncs, including on failure, before closing either file.
+        try @import("SyncBatch.zig").syncPair(self.io, chunk.file, pending.file);
+        self.syncs += 2;
+        if (chunk.new_segment) try self.syncDirectory();
+    } else {
+        try pending.file.sync(self.io);
+        self.syncs += 1;
+    }
     try pending.replace(self.io);
     try self.syncDirectory();
 }
@@ -197,13 +208,17 @@ fn parseSegment(name: []const u8) ?struct { partition: u64, first: u64 } {
 }
 
 fn save(self: *Self, state: State) !void {
+    try self.saveFrontier(state, null);
+}
+
+fn saveFrontier(self: *Self, state: State, final: ?FinalChunk) !void {
     var bytes: [128]u8 = @splat(0);
     bytes[0..8].* = "LWMT\x01\x00\x00\x00".*;
     bytes[8..40].* = definition();
     inline for (.{ "partition", "writer", "policy", "floor", "next", "cleaned_through" }, 0..) |field, i| std.mem.writeInt(u64, bytes[40 + i * 8 ..][0..8], @field(state, field), .little);
     std.crypto.hash.sha2.Sha256.hash(bytes[0..96], bytes[96..128], .{});
     var name: [64]u8 = undefined;
-    try self.atomic(metaName(state.partition, &name), &bytes);
+    try self.atomic(metaName(state.partition, &name), &bytes, final);
 }
 
 fn metadata(self: *Self, id: u64) !?State {
@@ -479,6 +494,8 @@ pub fn appendFrames(self: *Self, id: u64, expected_lsn: ?u64, writer: u64, polic
     }
     var next = state.*;
     next.has_metadata = true;
+    next.writer = writer;
+    next.policy = policy;
     // Opening and checking an existing segment changes no accepted bytes.
     // Cancellation there leaves this owner usable. Creation or the first write
     // can change disk state; every later error still requires recovery. Other
@@ -521,21 +538,24 @@ pub fn appendFrames(self: *Self, id: u64, expected_lsn: ?u64, writer: u64, polic
         };
         if (length != next.offset) return error.WalRecoveryRequired;
         try file.writePositionalAll(self.io, bytes[byte_offset .. byte_offset + chunk_bytes], next.offset);
-        try file.sync(self.io);
-        self.syncs += 1;
-        if (next.offset == 0) try self.syncDirectory();
+        const new_segment = next.offset == 0;
         next.offset += chunk_bytes;
         next.next += chunk_frames;
         next.latest = .{ .lsn = next.next - 1, .segment = next.segment, .offset = next.offset - last_frame_bytes };
         byte_offset += chunk_bytes;
         frame_index += chunk_frames;
+        if (frame_index == payloads.len) {
+            try self.saveFrontier(next, .{ .file = file, .new_segment = new_segment });
+        } else {
+            // Keep all earlier segments recoverable before writing a successor.
+            try file.sync(self.io);
+            self.syncs += 1;
+            if (new_segment) try self.syncDirectory();
+        }
     }
-    next.writer = writer;
-    next.policy = policy;
     // The durable frontier detects missing acknowledged tail files on restart,
     // including the last segment. Complete unacknowledged frames may also be
     // recovered; callers must reconcile their original operation identity.
-    try self.save(next);
     state.* = next;
     return .{ .partition_id = id, .lsn = successor - 1, .next_lsn = successor, .writer_epoch = writer, .policy_epoch = policy, .frame_bytes = total_bytes };
 }

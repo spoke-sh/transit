@@ -263,20 +263,18 @@ test "direct collection resumes every mark checkpoint sync failure with complete
 test "direct collection drops an unpublished newer intent without deleting its older owner" {
     const Allocations = @import("DataAllocations.zig");
     const Fault = struct {
-        var real: *const std.Io.VTable = undefined;
-        var remaining: usize = 0;
-        var mutex: std.Io.Mutex = .init;
+        var armed: std.atomic.Value(bool) = .init(false);
         fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
-            try mutex.lock(t.io);
-            defer mutex.unlock(t.io);
-            if (remaining != 0) {
-                remaining -= 1;
-                if (remaining == 0) return error.InputOutput;
+            if (armed.load(.acquire)) {
+                // Only the private allocation marker has this size. Its sync
+                // can finish before or after either WAL file sync.
+                const stat = file.stat(t.io) catch return error.Unexpected;
+                if (stat.kind == .file and stat.size == Allocations.record_bytes and
+                    armed.swap(false, .acq_rel)) return error.InputOutput;
             }
-            return real.fileSync(context, file);
+            return t.io.vtable.fileSync(context, file);
         }
     };
-    Fault.real = t.io.vtable;
     var vtable = t.io.vtable.*;
     vtable.fileSync = Fault.sync;
     var io = t.io;
@@ -294,13 +292,14 @@ test "direct collection drops an unpublished newer intent without deleting its o
         _ = try f.submit(.{ .storage_fence = {} });
         var attempted = original;
         attempted.epoch = 2;
-        // Three WAL syncs publish the reuse intent. Fail the following marker
-        // file sync, leaving the old marker and a newer uncompleted intent.
-        Fault.remaining = 4;
+        // Fail just the marker. The newer intent must still be durable.
+        Fault.armed.store(true, .release);
         try t.expectError(error.InputOutput, f.owner.data_allocations.record(attempted));
-        try t.expectEqual(@as(usize, 0), Fault.remaining);
+        try t.expect(!Fault.armed.load(.acquire));
+        try t.expect(!f.owner.data_allocations.queue.requiresRecovery());
         try t.expectEqualDeep(original, (try f.owner.data_allocations.latest(original.name())).?);
         try t.expectEqual(@as(u64, 2), (try f.owner.data_allocations.current()).tail);
+        try t.expectEqualDeep(attempted, (try f.owner.data_allocations.at(1)).item.?);
         // A previous retained pass can move the old owning allocation behind
         // that unsuccessful reuse intent in the FIFO.
         try f.owner.data_allocations.consume(0, original, true);

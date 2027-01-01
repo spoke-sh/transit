@@ -117,9 +117,13 @@ throughput. It answers a memory-growth question, not every scaling question.
 
 Why does the local owner sync each accepted record instead of collecting a queue
 of independent appends? Its caller serializes validation, immutable preparation,
-log publication and receipt observation. `DiskWal.append` syncs the written frame
-and any new segment directory entry, then publishes a synced frontier before
-returning. A post-write failure poisons the owner until recovery establishes the
+log publication and receipt observation. `DiskWal.append` syncs the final
+segment on the owning task and can sync the private replacement frontier
+concurrently. The replacement stays private until both file syncs and any
+required new segment directory sync succeed. The owner then replaces the
+frontier and syncs its directory before returning. Earlier segments in the
+same append must be durable before writing the next one. A post-write
+failure poisons the owner until recovery establishes the
 original outcome. Multi-row Table operations share that one accepted record;
 separate operations do not share a deferred acknowledgement.
 
@@ -176,7 +180,7 @@ descriptor file is synced separately, and one final directory barrier covers
 their names. For `n` new objects this requires `3n + 2` sync calls instead of
 `5n`; eight objects use 26 instead of 40. These counts exclude allocation
 inventory and accepted WAL publication. The single-object ordering is unchanged.
-Independent file syncs within a group use a bounded set of eight futures. Every
+Independent file syncs within a group use up to 24 futures. Every
 started future is joined before success or failure returns, so stack buffers and
 file handles outlive the work. All content syncs finish before content links;
 the content-directory barrier still precedes descriptor replacement, and all
@@ -196,8 +200,14 @@ flushing deduplicated groups of up to eight pages before candidate publication.
 and [`NativeAllocations`](../../../packages/zig/transit-backend-local/src/NativeAllocations.zig)
 record missing inventory entries for a batch in one
 [`DiskWal.appendFrames`](../../../packages/zig/transit-storage/src/DiskWal.zig)
-segment append and one `head.json` plus directory sync before creating any
-group content, while holding their shared reclamation fence until completion. A failed
+append with one frontier replacement and directory sync before creating any
+group content. Up to eight private marker files may sync alongside that
+append. Neither a new marker nor a replacement can acquire its final name
+until the journal and every marker sync have succeeded. Every started sync
+joins even when the append fails. A marker failure after a successful
+append can leave a duplicate intent on retry. Collection consumes each
+intent under its original rules. The creator holds its shared reclamation
+fence until completion. A failed
 group can leave a visible subset of complete private objects; it returns no page
 references and installs no new publication confirmations. Exact retries repeat
 the required barriers, and quota reservations remain charged after uncertainty.
@@ -205,7 +215,7 @@ This grouping changes neither stored bytes nor the accepting owner or decision.
 [`AllocationJournal`](../../../packages/zig/transit-backend-local/src/AllocationJournal.zig)
 checks cancellation before the inventory append, then protects that single
 bounded WAL batch through its durability barriers. Protection ends before
-per-object marker and content work. A pending maintenance cancellation is
+marker publication and content work. A pending maintenance cancellation is
 delivered at the next safe point, preserving the accepted inventory prefix
 without forcing replacement of the shared foreground owner. Genuine write/sync
 failures retain the WAL's uncertainty and reopen requirement. Joining a timed-out
