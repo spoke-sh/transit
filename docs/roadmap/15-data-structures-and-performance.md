@@ -191,11 +191,16 @@ This is a design and measurement sequence. Existing release gates still apply.
   [disk recovery test](../../tests/storage/local/direct_collection.zig)
   restores the pin, catalog and allocation inventory under one local owner.
   The [offline experiment](../../packages/zig/transit-backend-local/src/cut_replay_test.zig)
-  reserves the separate journal and remaining replay work before acceptance.
-  It excludes collection, refuses a one-byte deficit and finishes at the
-  original ceiling after a failed marker sync and partial replay. The test
-  checks the original token across interrupted collection. Next prove
-  startup discovery, bounded cleanup of interrupted files, live fencing
+  reserves journal and replay space together. On reopen it discovers
+  one untrimmed journal under the exclusive root and checks up to 64
+  prefix frames against the catalog. It distinguishes an unfinished cut
+  from an applied one by verifying the actual publication. Recovery fits
+  the original quota after failures at the inventory and content barriers.
+  A 128 KiB control needs credit for verified data and checksum links
+  when the descriptor is missing. Only the disposable profile reserves
+  temporary names. Each pass inspects at most 4,096 entries and removes
+  up to eight names before requiring another reopen. The original token
+  survives interrupted collection. Next prove live fencing, retention
   and terminal settlement. Keep the current format and inventory barrier
   until those checks and the definition cutover are complete.
 - [ ] Compare initialized segments and aligned direct data-synchronous

@@ -69,10 +69,11 @@ checks, durable decisions and original-token recovery in their existing
 owners. The disposable disk test recovers one acquired cut through
 rotation and interrupted replay. The local allocation owner also
 recovers the original token across collection after materialization.
-The offline test reserves journal and replay space before acceptance,
-excludes collection and restores missing markers from the verified
-allocation suffix. Before changing the writer, prove live admission,
-recovery before service and the terminal decision separately.
+The [offline test](../../tests/storage/local/direct_collection.zig)
+reserves journal and replay space before acceptance. A fresh owner
+discovers the cut on disk before engine open. Replay checks the ordered
+allocation suffix and restores missing markers. Live admission, service
+startup and the terminal decision still need separate recovery proofs.
 
 ### Database runtime handoff
 
