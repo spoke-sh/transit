@@ -1910,6 +1910,16 @@ publication during common-cut acquisition and coordinator calls, atomic fenced
 `TransitLog` append, and immutable object storage. It does not assume that a SQL
 session or operation timeout determines the transaction outcome.
 
+During selection and acquisition the catalog groups private immutable
+directory entries, index paths and roots in a bounded
+[staging buffer](../../../packages/zig/transit-storage/src/CandidateObjects.zig).
+An entry is readable within the buffer before it reaches the object store.
+The catalog drains the buffer before binding the selection or publishing
+the acquired cut. A partial spill can leave unreachable objects. Recovery
+checks the accepted catalog and the original participant pins against
+the provider. The `transaction common cut` tests interrupt a joint source
+and history spill and the later root batch independently.
+
 The catalog freezes a paged participant directory and original attempt. Each
 written Table then accepts a preparation reference while preserving its public
 data root. This barrier prevents competing writes and ordinary reads. Commit

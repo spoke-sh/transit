@@ -192,3 +192,58 @@ test "derived page eviction does not retain an unflushed batch read" {
     try t.expectEqual(@as(u64, 0), objects.puts);
     try t.expectError(error.MissingDataIndexObject, store.load(private));
 }
+
+test "private directory staging reads its writes and spills whole batches" {
+    const Objects = s.TransitObjectStore;
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+    defer objects.deinit();
+    const base = objects.objectStore();
+    var staging: s.ObjectStaging = undefined;
+    const view = staging.start(t.allocator, base);
+    const value = "content";
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(value, &digest, .{});
+    for (0..Objects.max_put_batch - 1) |i| {
+        var name: [16]u8 = undefined;
+        _ = try view.putImmutable(try std.fmt.bufPrint(&name, "page-{d}", .{i}), value, digest);
+    }
+    var read: [16]u8 = undefined;
+    try t.expectEqualStrings(value, try view.getRange("page-0", 0, value.len, &read));
+    try t.expect((try base.head("page-0")) == null);
+    var meta: [2]Objects.ObjectMeta = undefined;
+    try view.putImmutableBatch(&.{
+        .{ .key = "source", .bytes = value, .sha256 = digest },
+        .{ .key = "history", .bytes = value, .sha256 = digest },
+    }, &meta);
+    try t.expect((try base.head("page-0")) != null);
+    try t.expect((try base.head("source")) == null);
+    try t.expect((try base.head("history")) == null);
+    try t.expectEqualDeep(meta[1], (try view.getObject("history", &read)).?);
+    try t.expectEqualDeep(meta[0], (try view.head("page-0")).?);
+    _ = try view.putImmutable("source", value, digest);
+    try staging.flush();
+    try t.expectEqualDeep(meta[0], (try base.head("source")).?);
+    try t.expectEqualDeep(meta[1], (try base.head("history")).?);
+    try t.expectEqual(@as(u64, Objects.max_put_batch + 1), objects.puts);
+}
+
+test "private directory staging rejects a corrupt acknowledgement" {
+    const Objects = s.TransitObjectStore;
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+    defer objects.deinit();
+    var provider = objects.objectStore();
+    var calls = provider.vtable.*;
+    calls.putImmutableBatch = struct {
+        fn corrupt(_: *anyopaque, items: []const Objects.ImmutablePut, output: []Objects.ObjectMeta) !void {
+            for (items, output) |item, *meta| meta.* = .{ .size = item.bytes.len + 1, .sha256 = item.sha256 };
+        }
+    }.corrupt;
+    provider.vtable = &calls;
+    var staging: s.ObjectStaging = undefined;
+    const view = staging.start(t.allocator, provider);
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash("cut", &digest, .{});
+    _ = try view.putImmutable("root", "cut", digest);
+    try t.expectError(error.InvalidCandidateObject, staging.flush());
+    try t.expect((try provider.head("root")) == null);
+}

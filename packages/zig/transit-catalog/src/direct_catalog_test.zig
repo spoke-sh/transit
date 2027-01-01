@@ -3923,6 +3923,46 @@ fn selectedTransactionDeadline(catalog: *D, access: *Access, count: usize, integ
     return binding;
 }
 
+test "transaction common cut rejects a failed joint source and history spill" {
+    const Objects = s.TransitObjectStore;
+    const Failure = struct {
+        fn put(raw: *anyopaque, batch: []const Objects.ImmutablePut, output: []Objects.ObjectMeta) !void {
+            const storage: *s.LocalSegmentStore.LocalSegmentStore = @ptrCast(@alignCast(raw));
+            var source = false;
+            var history = false;
+            for (batch) |item| {
+                source = source or std.mem.startsWith(u8, item.key, "transaction-directory/");
+                history = history or std.mem.startsWith(u8, item.key, "catalog-history/");
+            }
+            if (source and history and batch.len > 3) {
+                try storage.putImmutableBatch(batch[0..1], output[0..1]);
+                return error.IncompleteDirectoryBatch;
+            }
+            try storage.putImmutableBatch(batch, output);
+        }
+    };
+    var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+    defer wal.deinit();
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+    defer objects.deinit();
+    var catalog = try owner(&wal, &objects);
+    defer catalog.deinit();
+    var access: Access = .{};
+    try catalog.initialize(access.policy());
+    const binding = try selectedTransaction(&catalog, &access, 1);
+    const admitted = catalog.store.root;
+    const original = catalog.data_objects;
+    var calls = original.vtable.*;
+    calls.putImmutableBatch = Failure.put;
+    catalog.data_objects.vtable = &calls;
+    try t.expectError(error.IncompleteDirectoryBatch, catalog.acquireTransaction(binding.key, access.policy()));
+    try t.expectEqualDeep(admitted, catalog.store.root);
+    catalog.data_objects = original;
+    const cut = try catalog.acquireTransaction(binding.key, access.policy());
+    try t.expectEqual(@as(u64, 1), cut.cut.sources.count);
+    try t.expectEqualDeep(cut, try catalog.acquireTransaction(binding.key, access.policy()));
+}
+
 test "transaction common cut keeps a partially staged record private across restart" {
     const Objects = s.TransitObjectStore;
     const Partial = struct {

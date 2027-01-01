@@ -3429,11 +3429,15 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
     var selected = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer selected.deinit();
     try selected.restore(begin.objects);
-    var sources = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .sources, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    // Only new private directories share staging. Pin and replay checks use
+    // the actual provider. Both views die before the buffer goes out of scope.
+    var staging: s.ObjectStaging = undefined;
+    const directories = if (state.record == null) staging.start(self.allocator, self.data_objects) else self.data_objects;
+    var sources = try s.TransactionDirectory.init(self.allocator, directories, begin.identity, .sources, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer sources.deinit();
     const previous = if (state.record != null) try c.DirectTransaction.Acquired.load(self.allocator, self.data_objects, state) else null;
     if (previous) |acquired| try sources.restore(acquired.cut.sources);
-    var catalog_basis = try c.DirectHistoryDirectory.init(self.allocator, self.data_objects, begin.identity.begin, self.config().branch, .retained, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    var catalog_basis = try c.DirectHistoryDirectory.init(self.allocator, directories, begin.identity.begin, self.config().branch, .retained, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer catalog_basis.deinit();
     if (previous) |acquired| if (acquired.catalog) |catalog| try catalog_basis.restore(catalog);
     var count: u64 = 0;
@@ -3512,7 +3516,8 @@ fn acquireTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress
     var next = self.store.root;
     next.next_lsn = try std.math.add(u64, next.next_lsn, 1);
     state.revision = .{ .partition = self.config().partition, .next_lsn = next.next_lsn };
-    const staged = try c.DirectTransaction.Acquired.stageCut(self.data_objects, &state, &sources, &catalog_basis);
+    const staged = try c.DirectTransaction.Acquired.stageCut(directories, &state, &sources, &catalog_basis);
+    try staging.flush();
     state.record = staged.record;
     try state.validate();
     try self.store.clientIndices(&next, state);
@@ -3650,7 +3655,8 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
     defer scratch.deinit();
     try check(try self.guard(scratch.allocator(), policy, try self.schema(request.namespace), null, .schema));
     const identity: p.Transaction.Identity = .{ .begin = request.operation, .branch = request.key.connection.branch };
-    var selected = try s.TransactionDirectory.init(self.allocator, self.data_objects, identity, .participants, request.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+    var staging: s.ObjectStaging = undefined;
+    var selected = try s.TransactionDirectory.init(self.allocator, staging.start(self.allocator, self.data_objects), identity, .participants, request.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
     defer selected.deinit();
     switch (request.selection) {
         .explicit_objects => |objects| for (objects) |object| {
@@ -3697,6 +3703,7 @@ fn beginTransactionBounded(self: *Self, request: c.DirectTransactionRequest.Begi
     }
     if (ReadWork != void) ReadWork.observe("selected", selected.root.count);
     const begin: p.Transaction.Begin = .{ .definition = p.Growth.current_definition, .identity = identity, .mode = request.mode, .selection = if (request.selection == .explicit_objects) .explicit_objects else .authorized_catalog_objects, .objects = try selected.seal(), .catalog = .{ .partition = self.config().partition, .next_lsn = self.store.root.next_lsn }, .limits = request.limits, .deadline = request.deadline, .execution = request.execution };
+    try staging.flush();
     if (ReadWork != void) timer.next(.admission);
     const binding: c.DirectClientToken.Binding = .{ .key = request.key, .fingerprint = request.fingerprint, .budget = request.budget, .intent = .{ .transaction = .{ .connection = request.key.connection, .namespace = request.namespace, .begin = begin, .purpose = if (self.queue_transfer_owner) |value| .{ .queue_transfer = value.plan } else if (self.capture_owner) |value| .{ .source_capture = value.plan } else .interactive } } };
     return (try self.clientTokenSelected(.{ .bind = binding }, policy, true, .none)).?;

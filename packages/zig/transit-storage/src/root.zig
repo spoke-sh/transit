@@ -13,6 +13,7 @@ pub const BranchAncestry = @import("BranchAncestry.zig");
 pub const NvmeCache = @import("NvmeCache.zig");
 pub const S3ObjectStore = @import("S3ObjectStore.zig");
 pub const PartitionLease = @import("PartitionLease.zig");
+pub const ObjectStaging = @import("CandidateObjects.zig").Staging;
 pub const TreeStore = @import("TreeStore.zig");
 pub const BitmapDirectory = @import("BitmapDirectory.zig");
 pub const Tack = @import("Tack.zig");
