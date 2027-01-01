@@ -271,3 +271,15 @@ probe excludes its mode. Compare the buffered full-sync result whenever
 a preferred operation is unavailable. A failure after selection stops the
 run. Never repeat an uncertain operation through another mode. This ranking
 is local to the tested mount and workload. It changes no runtime setting.
+
+The same run times a second frontier design. Each slot has a separate
+initialized 4 KiB marker. Sync the body before writing and syncing its
+marker. Reopen scans every marker, rejects gaps and requires the exact
+chain through the last acknowledged body. A torn marker stops recovery.
+The probe checks both buffer sizes before selecting direct I/O.
+
+This comparison assumes a known segment inventory and a trusted generation
+seed held by the test. Restoring an entire suffix to its initialized state
+could erase evidence of prior completion. The harness checks the expected
+end independently. A production design still needs durable rollback detection,
+a bound on recovery work and interruption tests through rotation and reuse.

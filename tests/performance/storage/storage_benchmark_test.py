@@ -337,6 +337,54 @@ class SyncControlTests(unittest.TestCase):
             sync.assert_called_once()
             self.assertEqual(0, sync_control.reopen(path, b''))
 
+    def test_seals_require_complete_ordered_bodies_and_generation(self):
+        disk = sync_control
+        with tempfile.TemporaryDirectory() as tmp, patch.object(disk.os, 'fsync'):
+            path = Path(tmp)
+            seed = bytes(32)
+            disk.initialize_seals(path, -1, seed)
+            self.assertEqual((0, seed), disk.inspect_seals(path, seed))
+            slot = bytearray(disk.SLOT)
+            stamp = bytearray(disk.BLOCK)
+            previous = seed
+            for index in range(disk.SLOTS + 1):
+                with (path / str(index // disk.SLOTS)).open('r+b', buffering=0) as file:
+                    previous = disk.seal(file.fileno(), 'seal-fsync', slot, stamp, index, previous, seed)
+            self.assertEqual((disk.SLOTS + 1, previous), disk.inspect_seals(path, seed))
+            with self.assertRaises(ValueError):
+                disk.inspect_seals(path, bytes([1]) * 32)
+            start = disk.SLOTS * disk.SLOT
+            for pos, change, error in [(start, disk.marker(seed, 0), 'publication gap'),
+                                       (start, disk.marker(seed, 0)[:100], 'invalid seal'),
+                                       (disk.HEADER.size, b'x', 'invalid seal'),
+                                       (0, b'x', 'invalid slot')]:
+                with self.subTest(pos=pos, error=error), (path / '0').open('r+b', buffering=0) as file:
+                    saved = disk.os.pread(file.fileno(), len(change), pos)
+                    disk.write(file.fileno(), change, pos, False)
+                    with self.assertRaisesRegex(ValueError, error):
+                        disk.inspect_seals(path, seed)
+                    disk.write(file.fileno(), saved, pos, False)
+            (path / '1').write_bytes(b'')
+            with self.assertRaisesRegex(ValueError, 'wrong segment length'):
+                disk.inspect_seals(path, seed)
+
+    def test_seals_never_publish_before_body_sync_or_retry_an_uncertain_marker(self):
+        disk = sync_control
+        for n in (1, 2):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(disk.os, 'fsync'):
+                path = Path(tmp)
+                seed = bytes(32)
+                disk.initialize_seals(path, -1, seed)
+                errors = [None] * (n - 1) + [OSError('uncertain')]
+                with (path / '0').open('r+b', buffering=0) as file, \
+                        patch.object(disk.os, 'fdatasync', side_effect=errors) as sync:
+                    with self.assertRaisesRegex(OSError, 'uncertain'):
+                        disk.seal(file.fileno(), 'seal-data', bytearray(disk.SLOT),
+                                  bytearray(disk.BLOCK), 0, seed, seed)
+                self.assertEqual(n, sync.call_count)
+                # Page cache visibility after failure is not a durable acknowledgement.
+                self.assertEqual(n - 1, disk.inspect_seals(path, seed)[0])
+
     def test_segment_unavailable_path_never_wins(self):
         results = {'segment-direct': dict(unavailable=True),
                    'segment-fsync': dict(writes_ns=dict(p95=8)),

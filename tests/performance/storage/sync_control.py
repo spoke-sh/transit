@@ -41,6 +41,7 @@ SLOTS = 16
 HEADER = struct.Struct('<QQI32s')
 FRONTIER = struct.Struct('<Q32s')
 SEGMENT_MODES = ('segment-fsync', 'segment-data', 'segment-direct')
+SEAL_MODES = ('seal-fsync', 'seal-data', 'seal-direct')
 
 
 def initialize(root, directory):
@@ -106,19 +107,85 @@ def reopen(root, expected):
     return end
 
 
+def marker(seed, index, digest=None):
+    # Neither zeroes nor a stale generation represent an unused slot.
+    key = seed + struct.pack('<Q', index)
+    pattern = hashlib.sha256(key + (b'unused' if digest is None else b'sealed' + digest)).digest()
+    return pattern * (BLOCK // len(pattern))
+
+
+def initialize_seals(root, directory, seed):
+    for generation in range(COUNT // SLOTS):
+        blank = b''.join(marker(seed, generation * SLOTS + i) for i in range(SLOTS))
+        with (root / str(generation)).open('xb', buffering=0) as file:
+            write(file.fileno(), bytes(SLOT * SLOTS) + blank, 0, False)
+            os.fsync(file.fileno())
+    os.fsync(directory)
+
+
+def store(fd, mode, buf, offset):
+    direct = mode.endswith('-direct')
+    write(fd, buf, offset, direct)
+    if not direct:
+        (os.fdatasync if mode.endswith('-data') else os.fsync)(fd)
+
+
+def seal(fd, mode, slot, stamp, index, previous, seed):
+    generation, position = divmod(index, SLOTS)
+    HEADER.pack_into(slot, 0, generation, index, PAYLOAD, previous)
+    digest = hashlib.sha256(slot).digest()
+    stamp[:] = marker(seed, index, digest)
+    store(fd, mode, slot, position * SLOT)
+    store(fd, mode, stamp, SLOTS * SLOT + position * BLOCK)
+    return digest
+
+
+def inspect_seals(root, seed):
+    """Read the entire bounded inventory. Never guess past an invalid marker."""
+    previous = bytes(32)
+    count = 0
+    for generation in range(COUNT // SLOTS):
+        with (root / str(generation)).open('rb', buffering=0) as file:
+            fd = file.fileno()
+            if os.fstat(fd).st_size != (SLOT + BLOCK) * SLOTS:
+                raise ValueError('wrong segment length')
+            for position in range(SLOTS):
+                index = generation * SLOTS + position
+                stamp = os.pread(fd, BLOCK, SLOTS * SLOT + position * BLOCK)
+                if stamp == marker(seed, index):
+                    continue
+                if count != index:
+                    raise ValueError('publication gap')
+                slot = os.pread(fd, SLOT, SLOT * position)
+                if len(slot) != SLOT or HEADER.unpack_from(slot) != (generation, index, PAYLOAD, previous):
+                    raise ValueError('invalid slot')
+                previous = hashlib.sha256(slot).digest()
+                if stamp != marker(seed, index, previous):
+                    raise ValueError('invalid seal')
+                count += 1
+    return count, previous
+
+
 def segments(root, mode, data):
-    """Preinitialize names, then time slot, private frontier and directory together."""
-    direct = mode == 'segment-direct'
-    with tempfile.TemporaryDirectory(dir=root) as tmp, mmap.mmap(-1, SLOT) as slot:
+    """Time the entire publication after initializing all names."""
+    direct = mode.endswith('-direct')
+    sealed = mode in SEAL_MODES
+    seed = os.urandom(32)
+    with tempfile.TemporaryDirectory(dir=root) as tmp, mmap.mmap(-1, SLOT) as slot, mmap.mmap(-1, BLOCK) as stamp:
         path = Path(tmp)
         unavailable = probe(path, mode, slot)
+        if sealed and direct and not unavailable:
+            unavailable = probe(path, mode, stamp, 'probe-seal')
         if unavailable:
             return dict(unavailable=unavailable)
         with ExitStack() as stack:
             directory = os.open(path, os.O_DIRECTORY)
             stack.callback(os.close, directory)
             start = time.monotonic_ns()
-            initialize(path, directory)
+            if sealed:
+                initialize_seals(path, directory, seed)
+            else:
+                initialize(path, directory)
             setup_ns = time.monotonic_ns() - start
             worker = stack.enter_context(ThreadPoolExecutor(max_workers=1))
             previous = bytes(32)
@@ -133,19 +200,25 @@ def segments(root, mode, data):
                         start = time.monotonic_ns()
                         if index % 2 == 0:
                             pair_start = start
-                        previous = publish(path, directory, worker, fd, mode, slot, index, previous)
+                        if sealed:
+                            previous = seal(fd, mode, slot, stamp, index, previous, seed)
+                        else:
+                            previous = publish(path, directory, worker, fd, mode, slot, index, previous)
                         end = time.monotonic_ns()
                         singles.append(end - start)
                         if index % 2:
                             pairs.append(end - pair_start)
                 finally:
                     os.close(fd)
-        if reopen(path, data) != COUNT:
+        if sealed:
+            if inspect_seals(path, seed) != (COUNT, previous):
+                raise ValueError('incomplete sealed publication')
+        elif reopen(path, data) != COUNT:
             raise ValueError('incomplete publication')
-        return dict(setup_ns=setup_ns, bytes_per_write=SLOT, writes_ns=singles, pairs_ns=pairs)
+        return dict(setup_ns=setup_ns, bytes_per_write=SLOT, seal_bytes=BLOCK if sealed else 0, writes_ns=singles, pairs_ns=pairs)
 
 
-def probe(path, mode, data):
+def probe(path, mode, data, name='probe'):
     direct = mode.endswith('-direct')
     if direct and not all(hasattr(os, key) for key in ('O_DIRECT', 'pwritev', 'RWF_DSYNC')):
         return 'missing direct API'
@@ -154,7 +227,7 @@ def probe(path, mode, data):
     if mode.endswith('-fsync'):
         return None
     try:
-        fd = os.open(path / 'probe', os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+        fd = os.open(path / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
                      (os.O_DIRECT if direct else 0), 0o600)
         try:
             write(fd, data, 0, direct)
@@ -231,7 +304,7 @@ def summary(samples, mode):
 
 def preferred(results):
     # Rank the measured mount only. A missing capability supplies no sample.
-    return min((name for name in SEGMENT_MODES if not results[name].get('unavailable')),
+    return min((name for name in results if not results[name].get('unavailable')),
                key=lambda name: results[name]['writes_ns']['p95'])
 
 
@@ -241,7 +314,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--segments', action='store_true')
     args = parser.parse_args()
-    modes = SEGMENT_MODES if args.segments else MODES
+    modes = SEGMENT_MODES + SEAL_MODES if args.segments else MODES
     run = segments if args.segments else measure
     root = args.parent.resolve(strict=True)
     with args.output.open('x') as output, mmap.mmap(-1, BLOCK * COUNT * 16) as data:
