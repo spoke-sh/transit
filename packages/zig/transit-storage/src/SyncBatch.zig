@@ -5,19 +5,7 @@ const ReadWork = if (@hasDecl(@import("root"), "ReadWork")) @import("root").Read
 pub const concurrency = 24;
 
 pub fn sync(io: std.Io, files: []const std.Io.File) !void {
-    return run(io, files, std.Io.File.sync, null);
-}
-
-/// Runs once on the caller while independent private files are syncing.
-/// The caller must not publish any name unless all work succeeds.
-pub const Prerequisite = struct {
-    context: *anyopaque,
-    run: *const fn (*anyopaque) anyerror!void,
-};
-
-pub fn syncWith(io: std.Io, files: []const std.Io.File, prerequisite: Prerequisite) !void {
-    if (files.len == 0) return prerequisite.run(prerequisite.context);
-    return run(io, files, std.Io.File.sync, prerequisite);
+    return run(io, files, std.Io.File.sync);
 }
 
 pub const FileSync = std.Io.Future(std.Io.File.SyncError!void);
@@ -57,7 +45,7 @@ fn startSync(io: std.Io, item: anytype, comptime operation: anytype) std.Io.Futu
     }
 }
 
-fn run(io: std.Io, items: anytype, comptime operation: anytype, prerequisite: ?Prerequisite) !void {
+fn run(io: std.Io, items: anytype, comptime operation: anytype) !void {
     const Result = @typeInfo(@TypeOf(operation)).@"fn".return_type.?;
     var offset: usize = 0;
     while (offset < items.len) {
@@ -70,11 +58,6 @@ fn run(io: std.Io, items: anytype, comptime operation: anytype, prerequisite: ?P
             future.* = startSync(io, item, operation);
         }
         var failure: ?anyerror = null;
-        if (offset == 0) {
-            if (prerequisite) |action| action.run(action.context) catch |err| {
-                failure = err;
-            };
-        }
         for (futures[0..count]) |*future| future.await(io) catch |err| {
             if (failure == null) failure = err;
         };
@@ -100,7 +83,7 @@ test "file sync batch joins other work after an early or late barrier failure" {
             var finished: std.atomic.Value(usize) = .init(0);
             var tasks: [concurrency]Task = undefined;
             for (&tasks, 0..) |*task, i| task.* = .{ .finished = &finished, .fail = i == failed };
-            try std.testing.expectError(error.InputOutput, run(io, &tasks, Task.execute, null));
+            try std.testing.expectError(error.InputOutput, run(io, &tasks, Task.execute));
             try std.testing.expectEqual(concurrency - 1, finished.load(.monotonic));
         }
     }
@@ -128,6 +111,6 @@ test "file sync batches overlap waiting I/O without compute parallelism" {
         }
     };
     const task: Task = .{ .arrived = &arrived, .together = &together };
-    try run(io, &[_]Task{ task, task }, Task.execute, null);
+    try run(io, &[_]Task{ task, task }, Task.execute);
     try std.testing.expectEqual(@as(usize, 2), arrived.load(.monotonic));
 }
