@@ -247,3 +247,27 @@ serial waits. Summaries use pooled nearest ranks. Readback after reopening
 checks the bytes. This isolates the filesystem cost without database work,
 rotation, frontier updates, group formation or a simulated power failure.
 Use the [installed SQL controls](../console/installed_sql.md) separately.
+
+### Initialized segments and a durable frontier
+
+Add `--segments` to the same command with a new output file. This disposable
+experiment uses four initialized files with sixteen 16 KiB slots per file.
+Each slot holds a synthetic 14,384-byte payload matching the size observed
+in the [one-Table cut experiment](../../../packages/zig/transit-catalog/src/direct_catalog_test.zig).
+The two tests share no persistent format. Slot headers bind the generation,
+position, payload length and predecessor digest. The private frontier records
+the count and final digest.
+
+Measure the frame barrier alongside a private frontier file sync, then
+replace the frontier and sync its directory. Preinitialization time is
+reported separately. Opening the next file and preparing input bytes occur
+outside individual write samples. Reopen after all writes and check every
+payload and the entire digest chain against the frontier. The test covers
+rotation among fresh segments. It does not implement recycling or checkpoint
+retirement.
+
+The report ranks complete modes by single-publication p95. An unsupported
+probe excludes its mode. Compare the buffered full-sync result whenever
+a preferred operation is unavailable. A failure after selection stops the
+run. Never repeat an uncertain operation through another mode. This ranking
+is local to the tested mount and workload. It changes no runtime setting.

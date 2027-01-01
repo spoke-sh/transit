@@ -296,6 +296,55 @@ class SyncControlTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sync_control.summary(rows, 'fixed-direct')
 
+    def test_segment_frontier_excludes_unpublished_and_detects_stale_slots(self):
+        data = bytes([7]) * (sync_control.COUNT * sync_control.PAYLOAD)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sync_control.os, 'fsync'):
+            path = Path(tmp)
+            sync_control.initialize(path, -1)
+            self.assertEqual(0, sync_control.reopen(path, data))
+            with sync_control.ThreadPoolExecutor(max_workers=1) as pool:
+                previous = bytes(32)
+                for index in range(sync_control.SLOTS + 1):
+                    slot = bytearray(sync_control.SLOT)
+                    start = sync_control.HEADER.size
+                    slot[start:start + sync_control.PAYLOAD] = data[:sync_control.PAYLOAD]
+                    with (path / str(index // sync_control.SLOTS)).open('r+b') as f:
+                        previous = sync_control.publish(path, -1, pool, f.fileno(), 'segment-fsync',
+                                                        slot, index, previous)
+                    self.assertEqual(index + 1, sync_control.reopen(path, data))
+            # A torn private suffix beyond the frontier has no authority.
+            with (path / '1').open('r+b') as f:
+                f.seek(sync_control.SLOT)
+                f.write(b'partial')
+            self.assertEqual(sync_control.SLOTS + 1, sync_control.reopen(path, data))
+            with (path / '1').open('r+b') as f:
+                f.write((path / '0').read_bytes()[:sync_control.SLOT])
+            with self.assertRaisesRegex(ValueError, 'invalid slot'):
+                sync_control.reopen(path, data)
+            (path / 'frontier').write_bytes(b'partial')
+            with self.assertRaisesRegex(ValueError, 'invalid frontier'):
+                sync_control.reopen(path, data)
+
+    def test_segment_sync_error_is_not_retried(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sync_control.os, 'fsync'):
+            path = Path(tmp)
+            sync_control.initialize(path, -1)
+            with (path / '0').open('r+b') as f, sync_control.ThreadPoolExecutor(max_workers=1) as pool, \
+                    patch.object(sync_control.os, 'fdatasync', side_effect=OSError('uncertain')) as sync:
+                with self.assertRaisesRegex(OSError, 'uncertain'):
+                    sync_control.publish(path, -1, pool, f.fileno(), 'segment-data',
+                                         bytearray(sync_control.SLOT), 0, bytes(32))
+            sync.assert_called_once()
+            self.assertEqual(0, sync_control.reopen(path, b''))
+
+    def test_segment_unavailable_path_never_wins(self):
+        results = {'segment-direct': dict(unavailable=True),
+                   'segment-fsync': dict(writes_ns=dict(p95=8)),
+                   'segment-data': dict(writes_ns=dict(p95=5))}
+        self.assertEqual('segment-data', sync_control.preferred(results))
+        results['segment-data'] = dict(unavailable=True)
+        self.assertEqual('segment-fsync', sync_control.preferred(results))
+
     def test_short_write_is_terminal(self):
         with patch.object(sync_control.os, 'pwrite', return_value=3) as write:
             with self.assertRaises(OSError):
