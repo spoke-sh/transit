@@ -4022,6 +4022,71 @@ test "transaction common cut single-owner redo restores exact progress after eve
         try t.expectError(if (writer) error.StaleWriterEpoch else error.StalePolicyEpoch, CutRedo.append(&fenced, frame));
         try t.expectEqual(prefix, try fenced.tailLsn(h.partition_id));
     }
+    // The participant remains separately pinned. Put the admitted catalog
+    // prefix and one physical redo record on disk. Lose the reply, then
+    // rebuild from the journal twice, interrupting materialization once.
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const scratch = try t.allocator.alloc(u8, CutRedo.limit + 32);
+    defer t.allocator.free(scratch);
+    {
+        var disk = try CutRedo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "journal", CutRedo.rotating);
+        defer disk.deinit();
+        try CutRedo.copyPrefix(&wal, &disk, prefix, cfg.partition);
+        try t.expectError(error.WriteFailed, recovered.publish(&disk, scratch[0..64]));
+        try t.expectEqual(prefix, try disk.tailLsn(cfg.partition));
+        try recovered.interrupt(&disk, scratch);
+    }
+    try CutRedo.tearLast(tmp.dir, cfg.partition, prefix);
+    {
+        var disk = try CutRedo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "journal", CutRedo.rotating);
+        defer disk.deinit();
+        try t.expect(disk.truncated_tail_bytes > 0);
+        try t.expectEqual(prefix, try disk.tailLsn(cfg.partition));
+        const syncs = disk.syncs;
+        try recovered.publish(&disk, scratch);
+        const used = disk.syncs - syncs;
+        try t.expect(used > 0);
+        std.debug.print("Rotated cut journal: {d} file and directory syncs for one append.\n", .{used});
+    }
+    for ([_]bool{ true, false }) |interrupt_replay| {
+        var disk = try CutRedo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "journal", CutRedo.rotating);
+        defer disk.deinit();
+        try t.expectEqual(prefix + 1, try disk.tailLsn(cfg.partition));
+        var frames = try disk.readFrames(t.allocator, cfg.partition, prefix, 1);
+        defer frames.deinit();
+        var decoded: [CutRedo.max_objects]CutRedo.Put = undefined;
+        const outer = frames.frames[0];
+        var stale = outer;
+        stale.header.writer_epoch += 1;
+        try t.expectError(error.InvalidCutRedo, CutRedo.fromJournal(stale, &decoded));
+        const replay = try CutRedo.fromJournal(outer, &decoded);
+        try t.expectEqualDeep(frame, replay.frame);
+        try t.expectEqualDeep(recovered.objects, replay.objects);
+        var materialized = try CutRedo.Objects.openDiskAt(t.allocator, t.io, tmp.dir, "objects");
+        defer materialized.deinit();
+        if (interrupt_replay) {
+            for (objects.objects.items) |item| _ = try materialized.putImmutableObject(item.key, item.bytes, item.sha256);
+            const item = replay.objects[0];
+            _ = try materialized.putImmutableObject(item.key, item.bytes, item.sha256);
+            continue;
+        }
+        for (replay.objects) |item| _ = try materialized.putImmutableObject(item.key, item.bytes, item.sha256);
+        var restored = CutRedo.Wal.initMemory(t.allocator);
+        defer restored.deinit();
+        try CutRedo.copyPrefix(&disk, &restored, prefix, cfg.partition);
+        try CutRedo.append(&restored, replay.frame);
+        var checked = try D.init(t.allocator, cfg, restored.log(), materialized.objectStore(), wal.log(), materialized.objectStore(), .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } });
+        defer checked.deinit();
+        try checked.recover();
+        try t.expectEqualDeep(try trial.recoveryState(), try checked.recoveryState());
+        try t.expectEqualDeep(progress, (try checked.store.clientTokenState(binding.key)).?);
+        try t.expectEqualDeep(acquired, try checked.acquireTransaction(binding.key, access.policy()));
+        try t.expectEqual(prefix + 1, try restored.tailLsn(cfg.partition));
+        try t.expectEqual(before, wal.appends);
+    }
+    try CutRedo.tearLast(tmp.dir, cfg.partition, prefix);
+    try t.expectError(error.WalHistoryMissing, CutRedo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "journal", CutRedo.rotating));
     for (recovered.objects, 0..) |_, i| {
         // Repeat all earlier writes after each simulated interruption.
         for (recovered.objects[0 .. i + 1]) |item| _ = try objects.putImmutableObject(item.key, item.bytes, item.sha256);
