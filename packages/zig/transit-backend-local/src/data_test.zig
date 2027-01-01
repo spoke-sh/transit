@@ -1174,3 +1174,73 @@ test "cut redo credits only verified linked bytes when a descriptor never became
     try t.expectEqual(payload.len, meta.size);
     try t.expectEqualSlices(u8, payload, scratch[0..payload.len]);
 }
+
+test "cut redo restarts bounded temporary cleanup without unlinking final names" {
+    const Redo = storage.TestCutRedo;
+    const Restart = backend.TestCutReplay.Restart;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var puts: [Redo.max_objects]Redo.Put = undefined;
+    const survivors = [_][]const u8{ "0123456789abcdef0", "0123456789abcdeF", "0123456789abcde_" };
+    const base = blk: {
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, owner.directory, Restart.path, Redo.rotating);
+        defer redo.deinit();
+        _ = try redo.appendFrame(10, 0, 1, 1, .catalog_ddl, "prefix");
+        _ = try owner.wal.appendFrame(10, 0, 1, 1, .catalog_ddl, "prefix");
+        const keys = owner.objects.local.disk.?.keys_dir;
+        for (survivors) |name| try keys.writeFile(t.io, .{ .sub_path = name, .data = "foreign" });
+        const before = try backend.Backend.countFiles(t.io, keys);
+        for (0..2 * storage.TransitObjectStore.max_put_batch + 1) |index| {
+            var name: [16]u8 = undefined;
+            _ = try std.fmt.bufPrint(&name, "{x:0>16}", .{index});
+            // A completed link can leave a private alias to durable data.
+            try owner.directory.hardLink(".definition", keys, &name, t.io, .{ .follow_symlinks = false });
+        }
+        break :blk before;
+    };
+    const Fault = struct {
+        var directory: ?std.Io.File.Handle = null;
+        var barriers: usize = 0;
+
+        fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            if (directory == file.handle) {
+                barriers += 1;
+                if (barriers == 2) return error.InputOutput;
+            }
+            return t.io.vtable.fileSync(context, file);
+        }
+    };
+    var vtable = t.io.vtable.*;
+    vtable.fileSync = Fault.sync;
+    var fault_io = t.io;
+    fault_io.vtable = &vtable;
+    for (0..4) |pass| {
+        var owner = try backend.Backend.open(t.allocator, if (pass == 1) fault_io else t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        const before = owner.allocated;
+        const keys = owner.objects.local.disk.?.keys_dir;
+        if (pass == 0) {
+            try t.expectError(error.CutCleanupPending, Restart.open(&owner, &puts));
+            try t.expectEqual(base + 32 * (storage.TransitObjectStore.max_put_batch + 1), try backend.Backend.countFiles(t.io, keys));
+            try t.expectEqual(before, owner.allocated);
+            continue;
+        }
+        if (pass == 1) {
+            Fault.directory = keys.handle;
+            try t.expectError(error.InputOutput, Restart.open(&owner, &puts));
+            try t.expectEqual(2, Fault.barriers);
+            try t.expectEqual(base + 32, try backend.Backend.countFiles(t.io, keys));
+            try t.expectEqual(before, owner.allocated);
+            continue;
+        }
+        var restart = try Restart.open(&owner, &puts);
+        defer restart.deinit();
+        try t.expect(restart.state == .prefix);
+        try t.expectEqual(base, try backend.Backend.countFiles(t.io, keys));
+        try t.expectEqual(before - @as(u64, if (pass == 2) 32 else 0), owner.allocated);
+        for (survivors) |name| try keys.access(t.io, name, .{});
+        try t.expectEqual(1, try owner.wal.tailLsn(10));
+    }
+}

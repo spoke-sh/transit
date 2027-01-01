@@ -203,10 +203,16 @@ pub const Restart = struct {
             if (batch.frames.len != 1) return error.InvalidCutRedo;
             try matchCatalog(owner, batch.frames[0]);
         }
-        if (prefix == end) return .{ .journal = journal, .last = last, .state = .prefix };
+        if (prefix == end) {
+            try drain(owner, &journal);
+            return .{ .journal = journal, .last = last, .state = .prefix };
+        }
         const cut = try Redo.fromJournal(outer, puts);
         if (cut.inventory == null) return error.InvalidCutRedo;
-        if (target == prefix) return .{ .journal = journal, .last = last, .state = .{ .pending = cut } };
+        if (target == prefix) {
+            try drain(owner, &journal);
+            return .{ .journal = journal, .last = last, .state = .{ .pending = cut } };
+        }
 
         // An interrupted final append can already be durable. Never append
         // it again or infer that this was our publication from the LSN alone.
@@ -220,12 +226,67 @@ pub const Restart = struct {
             const marker_item = try owner.data_allocations.latest(allocation.name()) orelse return error.InvalidAllocationHistory;
             if (!std.meta.eql(marker_item.object_key, allocation.object_key) or !std.meta.eql(marker_item.meta, meta) or marker_item.epoch < allocation.epoch) return error.InvalidAllocationHistory;
         }
+        try drain(owner, &journal);
         // Pending replay reserves both stores in admit(). Applied work
         // only needs the outstanding journal charge after native recount.
         try owner.mutex.lock(owner.io);
         defer owner.mutex.unlock(owner.io);
         try owner.reserve(@intCast(try Backend.countFiles(owner.io, journal.disk.?.dir)), false);
         return .{ .journal = journal, .last = last, .state = .{ .applied = cut } };
+    }
+
+    /// Only this disposable layout reserves the exact atomic-file
+    /// namespace below and excludes every other file producer. Never
+    /// infer ownership from a short filename on a serving installation.
+    /// One recovery pass unlinks at most one batch. Reopen on any error.
+    fn drain(owner: *Backend, journal: *Redo.Wal) !void {
+        const local = owner.objects.local.disk orelse return error.InvalidCutRedo;
+        const files = @import("LocalFiles.zig");
+        const dirs = [_]std.Io.Dir{
+            local.keys_dir,                          local.objects_dir,    owner.data_allocations.directory,
+            owner.data_allocations.queue.disk.?.dir, owner.wal.disk.?.dir, journal.disk.?.dir,
+        };
+        var remaining: usize = Objects.max_put_batch;
+        var inspected: usize = 0;
+        var released: u64 = 0;
+        for (dirs, 0..) |dir, i| {
+            // Finish a previous uncertain unlink before trusting the
+            // recount, even if no temporary is still visible.
+            try files.sync(owner.io, dir);
+            const listing = try dir.openDir(owner.io, ".", .{ .iterate = true });
+            defer listing.close(owner.io);
+            var entries = listing.iterate();
+            var names: [Objects.max_put_batch][16]u8 = undefined;
+            var count: usize = 0;
+            var more = false;
+            scan: while (try entries.next(owner.io)) |entry| {
+                inspected += 1;
+                if (inspected > 4096) return error.InvalidCutRedo;
+                if (entry.kind != .file or entry.name.len != 16) continue;
+                for (entry.name) |ch| if (!std.ascii.isDigit(ch) and (ch < 'a' or ch > 'f')) continue :scan;
+                if (count == remaining) {
+                    more = true;
+                    break;
+                }
+                names[count] = entry.name[0..16].*;
+                count += 1;
+            }
+            // Separate discovery and deletion so a directory mutation
+            // cannot skip the next name. The journal is counted later.
+            for (names[0..count]) |*name| {
+                if (i != dirs.len - 1) {
+                    const stat = try dir.statFile(owner.io, name, .{ .follow_symlinks = false });
+                    released = try std.math.add(u64, released, stat.size);
+                }
+                try dir.deleteFile(owner.io, name);
+            }
+            if (count != 0) try files.sync(owner.io, dir);
+            if (more) return error.CutCleanupPending;
+            remaining -= count;
+        }
+        try owner.mutex.lock(owner.io);
+        defer owner.mutex.unlock(owner.io);
+        owner.allocated = try std.math.sub(u64, owner.allocated, released);
     }
 
     fn matchCatalog(owner: *Backend, expected: Redo.Log.Frame) !void {
