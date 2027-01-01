@@ -187,12 +187,14 @@ This is a design and measurement sequence. Existing release gates still apply.
   recovery in memory. A disposable disk WAL rotates the actual cut into
   a new segment with four syncs. It discards a torn unconfirmed tail,
   rejects the same damage below the durable end and reconstructs the
-  original catalog after interrupted materialization. The participant
-  stays pinned in memory. The [allocation test](../../packages/zig/transit-backend-local/src/data_test.zig)
-  separately exercises quota refusal and lost replies with synthetic
-  objects. Next combine these checks under one allocation owner, reserve
-  replay space before acceptance and race collection with restart.
-  Keep the production format and ordered inventory barrier until then.
+  original catalog after interrupted materialization. A separate
+  [disk recovery test](../../tests/storage/local/direct_collection.zig)
+  restores the pin, catalog and allocation inventory under one local owner.
+  It retries after quota refusal and partial replay, checks the original
+  token, then interrupts collection and reopens after reclamation. The
+  journal remains separate. Reserve replay space before acceptance and
+  fence collection against unfinished replay before changing the production
+  format or the ordered inventory barrier.
 - [ ] Compare initialized segments and aligned direct data-synchronous
   writes with buffered positional I/O on consumer storage. Test ext4 and
   XFS where available. Qualify on the actual mount. Retain a buffered path

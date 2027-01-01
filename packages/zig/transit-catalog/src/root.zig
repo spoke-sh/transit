@@ -188,6 +188,8 @@ test {
 
 pub const testing = if (@import("builtin").is_test) struct {
     pub const Authority = @import("TestAuthority.zig");
+    pub const PinnedCut = @import("direct_catalog_test.zig").PinnedCut;
+    pub const withPinnedCut = @import("direct_catalog_test.zig").withPinnedCut;
 } else struct {};
 pub const DirectIntent = @import("DirectIntent.zig");
 pub const DirectOwnedRecord = @import("DirectOwnedRecord.zig");

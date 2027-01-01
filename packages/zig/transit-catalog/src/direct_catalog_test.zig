@@ -3948,6 +3948,24 @@ fn selectedTransactionDeadline(catalog: *D, access: *Access, count: usize, integ
 const CutRedo = s.TestCutRedo;
 
 test "transaction common cut single-owner redo restores exact progress after every private prefix" {
+    try withPinnedCut(null);
+}
+
+pub const PinnedCut = struct {
+    wal: *CutRedo.Wal,
+    objects: *CutRedo.Objects,
+    candidate: CutRedo,
+    cfg: D.Configuration,
+    policy: D.Policy,
+    key: c.DirectClientToken.Key,
+    acquired: c.DirectTransaction.Acquired,
+    progress: c.DirectClientToken.Progress,
+    state: D.RecoveryState,
+};
+
+/// Pass the actual participant prefix and one matching acquired cut to a
+/// storage composition. All input views expire when the visitor returns.
+pub fn withPinnedCut(comptime visit: ?*const fn (*const PinnedCut) anyerror!void) !void {
     const Stop = struct {
         fn put(raw: *anyopaque, items: []const CutRedo.Put, output: []s.TransitObjectStore.ObjectMeta) !void {
             const objects: *CutRedo.Objects = @ptrCast(@alignCast(raw));
@@ -4000,6 +4018,17 @@ test "transaction common cut single-owner redo restores exact progress after eve
     var batch = try journal.readFrames(t.allocator, cfg.partition, prefix, 1);
     defer batch.deinit();
     const candidate: CutRedo = .{ .frame = batch.frames[0], .objects = entries[0..added.len] };
+    if (visit) |run| return run(&.{
+        .wal = &wal,
+        .objects = &objects,
+        .candidate = candidate,
+        .cfg = cfg,
+        .policy = access.policy(),
+        .key = binding.key,
+        .acquired = acquired,
+        .progress = progress,
+        .state = try trial.recoveryState(),
+    });
     var buffer: [CutRedo.limit]u8 = undefined;
     const bytes = try candidate.encode(&buffer);
     var checksum: [32]u8 = undefined;

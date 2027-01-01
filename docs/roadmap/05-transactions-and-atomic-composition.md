@@ -67,8 +67,10 @@ coordinates physical publication experiments. The catalog batches
 before acquisition and settlement progress. Keep pin acceptance, authority
 checks, durable decisions and original-token recovery in their existing
 owners. The disposable disk test recovers one acquired cut through
-rotation and interrupted replay. Keep the production writer unchanged.
-Prove the terminal decision separately before considering a shared log.
+rotation and interrupted replay. The local allocation owner also
+recovers the original token across collection after materialization.
+Keep the production writer unchanged until replay has reserved space
+and maintenance fencing. Prove the terminal decision separately.
 
 ### Database runtime handoff
 

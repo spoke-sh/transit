@@ -12319,6 +12319,7 @@
         "TableValues.zig",
         "TestAuthority.zig",
         "builtin",
+        "direct_catalog_test.zig",
         "transit_client",
         "transit_fuze",
         "transit_protocol",
