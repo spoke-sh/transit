@@ -184,15 +184,25 @@ This is a design and measurement sequence. Existing release gates still apply.
   The [one-Table cut experiment](../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
   replays the catalog frame and immutable bytes after the participant pin.
   It checks every partial object prefix, stale fences and original-token
-  recovery in memory. The next boundary is durable allocation inventory,
-  including quotas, and a verified physical frontier. Keep the current
-  writer until both survive interruption and reopen.
+  recovery in memory. The [disk allocation test](../../packages/zig/transit-backend-local/src/data_test.zig)
+  reopens the same envelope with synthetic objects across quota refusal,
+  inventory publication, partial writes and a lost append reply. It uses
+  a separate test WAL and a known commitment. Next reserve replay space
+  before accepting the actual cut and verify its frontier through restart,
+  rotation and collection. Keep the existing writer until this passes.
 - [ ] Compare initialized segments and aligned direct data-synchronous
   writes with buffered positional I/O on consumer storage. Test ext4 and
   XFS where available. Qualify on the actual mount. Retain a buffered path
   with the same recovery semantics when direct I/O is unsupported or slower.
   Keep durable directory operations. Never replay an uncertain write via
   a different path. Apply the current-v1 cutover rules to layout changes.
+  The [segment comparison](../../tests/performance/storage/storage_benchmark.md)
+  at `33963c899` measured 512 publications per mode on a shared ext4 NVMe
+  mount. Buffered data sync with initialized markers took 5.14 ms at p95
+  for one and 11.88 ms for two in sequence. Direct data sync took 5.49 and
+  12.22 ms. Buffered data sync with frontier replacement took 15.14 and
+  30.14 ms. These are synthetic I/O costs. The marker design still relies
+  on an independent expected end. No mount or API is qualified by this run.
 - [ ] Keep verified hot state within resident quotas. Move rebuildable
   work behind the decision only with a bounded replay suffix, verified
   checkpoints, retention floors, backpressure and reserved recovery space.
