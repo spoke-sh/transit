@@ -2734,14 +2734,14 @@
     },
     "packages/zig/transit-backend-local/src/Backend.zig": {
       "errors": {
-        "ImmutableObjectConflict": 2,
+        "ImmutableObjectConflict": 1,
         "IncompatibleDefinition": 1,
         "InvalidObjectBatch": 1,
         "MissingStorageObject": 1,
         "NativeObjectReserved": 1,
         "NativeStorageInUse": 1,
         "NativeStorageUnmarked": 2,
-        "ObjectTooLarge": 3,
+        "ObjectTooLarge": 1,
         "StaleStorageEpoch": 2,
         "StorageObjectTooLarge": 1,
         "StorageQuota": 1
@@ -2757,13 +2757,13 @@
       "error_sets": {},
       "error_returns": {
         "bindNativeOwner()": "<inferred>",
+        "checkCapacity()": "<inferred>",
         "confirmDataPuts()": "<inferred>",
         "countFiles()": "<inferred>",
+        "dataInventoryBytes()": "<inferred>",
         "dataKey()": "<inferred>",
         "open()": "<inferred>",
         "openWithObjectStorage()": "<inferred>",
-        "prepareDataBatch()": "<inferred>",
-        "prepareDataPut()": "<inferred>",
         "prepareNativeBatch()": "<inferred>",
         "prepareNativePut()": "<inferred>",
         "put()": "<inferred>",
@@ -2776,12 +2776,13 @@
         "recoverySource()": "<inferred>",
         "requiresRecovery()": "<inferred>",
         "reserve()": "<inferred>",
+        "stageData()": "<inferred>",
         "tierStep()": "<inferred>"
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 105,
-        "catch": 5
+        "try": 91,
+        "catch": 4
       },
       "imports": [
         "DataAllocations.zig",
@@ -2811,6 +2812,7 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
+        "Allocation.checkReuse()": "<inferred>",
         "Allocation.decode()": "<inferred>",
         "Allocation.encode()": "<inferred>",
         "Allocation.init()": "<inferred>",
@@ -2834,7 +2836,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 48,
+        "try": 49,
         "catch": 1
       },
       "imports": [
@@ -3010,6 +3012,7 @@
       "error_sets": {},
       "error_returns": {
         "append()": "<inferred>",
+        "appendChargeLocked()": "<inferred>",
         "appendImpl()": "<inferred>",
         "conditional()": "<inferred>",
         "delete()": "<inferred>",
@@ -3035,7 +3038,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 26,
+        "try": 28,
         "catch": 0
       },
       "imports": [
@@ -3491,7 +3494,9 @@
         "PageStore.zig",
         "PayloadStore.zig",
         "StorageCollection.zig",
-        "Store.zig"
+        "Store.zig",
+        "builtin",
+        "cut_replay_test.zig"
       ]
     },
     "packages/zig/transit-bitmap/src/root.zig": {
