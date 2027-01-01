@@ -27,6 +27,11 @@ pub const Allocation = struct {
         std.crypto.hash.sha2.Sha256.hash(self.object_key.slice(), &digest, .{});
         return std.fmt.bytesToHex(digest, .lower);
     }
+    pub fn checkReuse(self: Allocation, previous: Allocation) !void {
+        if (!std.meta.eql(previous.object_key, self.object_key) or !std.meta.eql(previous.meta, self.meta)) return error.ImmutableObjectConflict;
+        if (previous.epoch > self.epoch) return error.StaleStorageEpoch;
+    }
+
     fn validate(self: Allocation) !void {
         try self.object_key.validate();
         try Objects.validateKey(self.object_key.slice());
@@ -142,8 +147,7 @@ pub fn recordBatchTrackedWithPrevious(self: *Self, allocations: []const Allocati
         } else {
             const previous = if (known_previous) |slice| slice[i] else try self.latest(names[i]);
             if (previous) |known| {
-                if (!std.meta.eql(known.object_key, allocation.object_key) or !std.meta.eql(known.meta, allocation.meta)) return error.ImmutableObjectConflict;
-                if (known.epoch > allocation.epoch) return error.StaleStorageEpoch;
+                try allocation.checkReuse(known);
                 if (known.epoch == allocation.epoch) {
                     const file = try self.directory.openFile(self.io, &names[i], .{});
                     defer file.close(self.io);

@@ -141,6 +141,44 @@ test "direct owner cuts preserve their cursor when required history or fence is 
     try t.expectEqualDeep(future, cursor);
 }
 
+test "direct data quota refuses a whole batch before charging payloads or inventory" {
+    const Objects = storage.TransitObjectStore;
+    const Inventory = @import("DataAllocations.zig");
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+    defer owner.deinit();
+    const bytes = "private payload";
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+    const items = [_]Objects.ImmutablePut{
+        .{ .key = "first", .bytes = bytes, .sha256 = digest },
+        .{ .key = "second", .bytes = bytes, .sha256 = digest },
+    };
+    var output: [items.len]Objects.ObjectMeta = undefined;
+    const payload = bytes.len + 32 + 1024;
+    const inventory = Inventory.record_bytes + storage.TransitLog.alignedFrameSize(Inventory.queue_record_bytes) + 1024;
+    const one = payload + inventory;
+    const start = owner.allocated;
+    const queue = try owner.data_allocations.current();
+    owner.limits.bytes = start + one - 1;
+    try t.expectError(error.StorageQuota, owner.put("first", bytes, false));
+    try t.expectEqual(start, owner.allocated);
+    for ([_]usize{ payload, 2 * one - 1 }) |remaining| {
+        owner.limits.bytes = start + remaining;
+        try t.expectError(error.StorageQuota, owner.putBatch(&items, &output, false, true));
+        try t.expectEqual(start, owner.allocated);
+        try t.expectEqualDeep(queue, try owner.data_allocations.current());
+        for (items) |item| try t.expect(try owner.objects.objectStore().head(item.key) == null);
+    }
+    owner.limits.bytes = start + 2 * one;
+    try owner.putBatch(&items, &output, false, true);
+    try t.expectEqual(owner.limits.bytes, owner.allocated);
+    try owner.putBatch(&items, &output, false, true);
+    try t.expectEqual(queue.tail + items.len, (try owner.data_allocations.current()).tail);
+    try t.expectEqual(owner.limits.bytes, owner.allocated);
+}
+
 test "direct data inventory records newer content reuse before publication and recounts quota on reopen" {
     const Allocations = @import("DataAllocations.zig");
     var tmp = t.tmpDir(.{});

@@ -188,9 +188,26 @@ fn countFiles(io: std.Io, directory: std.Io.Dir) !u64 {
 /// The caller holds mutex. Uncertain staging consumes its reservation; only a
 /// later exclusive reopen can recount actual bytes. No accepted work is evicted.
 pub fn reserve(self: *Self, bytes: usize, control: bool) !void {
+    try self.checkCapacity(bytes, control);
+    self.allocated += bytes;
+}
+
+fn checkCapacity(self: *Self, bytes: usize, control: bool) !void {
     const ceiling = try std.math.add(u64, self.limits.bytes, if (control) self.limits.control_bytes else 0);
     if (self.allocated > ceiling or bytes > ceiling - self.allocated) return error.StorageQuota;
-    self.allocated += bytes;
+}
+
+fn dataObjectBytes(self: *Self, size: usize) usize {
+    const checks = std.math.divCeil(usize, size, 64 * 1024) catch unreachable;
+    return size + checks * 32 + 1024 + self.tierOverhead();
+}
+
+fn dataInventoryBytes(allocation: DataAllocations.Allocation, previous: ?DataAllocations.Allocation) !usize {
+    if (previous) |known| {
+        try allocation.checkReuse(known);
+        if (known.epoch == allocation.epoch) return 0;
+    }
+    return DataAllocations.record_bytes + storage.TransitLog.alignedFrameSize(DataAllocations.queue_record_bytes) + 1024;
 }
 
 pub fn put(self: *Self, key: []const u8, bytes: []const u8, control: bool) !void {
@@ -204,13 +221,7 @@ pub fn putTracked(self: *Self, key: []const u8, bytes: []const u8, control: bool
     if (bytes.len > storage.TransitObjectStore.max_object_bytes) return error.ObjectTooLarge;
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
-    try self.data_creators.lockShared(self.io);
-    defer self.data_creators.unlockShared(self.io);
-    const item: storage.TransitObjectStore.ImmutablePut = .{ .key = key, .bytes = bytes, .sha256 = digest };
-    const allocation = (try self.prepareDataPut(item, control, source)) orelse return;
-    var completed: [1]storage.TransitObjectStore.ObjectMeta = undefined;
-    try self.objects.putImmutableBatch((&item)[0..1], &completed, control);
-    try self.confirmDataPuts(&.{allocation});
+    try self.stageData(1, &.{.{ .key = key, .bytes = bytes, .sha256 = digest }}, control, source);
 }
 
 pub fn putBatch(self: *Self, batch: []const storage.TransitObjectStore.ImmutablePut, output: []storage.TransitObjectStore.ObjectMeta, control: bool, source: bool) !void {
@@ -219,39 +230,27 @@ pub fn putBatch(self: *Self, batch: []const storage.TransitObjectStore.Immutable
     const Objects = storage.TransitObjectStore;
     try Objects.validateBatch(batch, output);
     for (batch) |item| try dataKey(item.key);
-    try self.data_creators.lockShared(self.io);
-    defer self.data_creators.unlockShared(self.io);
-    var pending: [Objects.max_put_batch]Objects.ImmutablePut = undefined;
-    var allocations: [Objects.max_put_batch]DataAllocations.Allocation = undefined;
-    const count = try self.prepareDataBatch(batch, &pending, &allocations, control, source);
-    var completed: [Objects.max_put_batch]Objects.ObjectMeta = undefined;
-    if (count != 0) try self.objects.putImmutableBatch(pending[0..count], completed[0..count], control);
-    // Partial batch failure remembers no new durable publication. Exact retry
-    // must re-establish the inventory and object barriers for every such item.
-    if (count != 0) try self.confirmDataPuts(allocations[0..count]);
+    try self.stageData(Objects.max_put_batch, batch, control, source);
     for (batch, output) |item, *meta| meta.* = .{ .size = item.bytes.len, .sha256 = item.sha256 };
 }
 
-fn prepareDataBatch(
-    self: *Self,
-    batch: []const storage.TransitObjectStore.ImmutablePut,
-    pending: *[storage.TransitObjectStore.max_put_batch]storage.TransitObjectStore.ImmutablePut,
-    allocations: *[storage.TransitObjectStore.max_put_batch]DataAllocations.Allocation,
-    control: bool,
-    source: bool,
-) !usize {
+/// Callers validate the keys, sizes and digests before staging.
+fn stageData(self: *Self, comptime capacity: usize, batch: []const storage.TransitObjectStore.ImmutablePut, control: bool, source: bool) !void {
     const Objects = storage.TransitObjectStore;
+    try self.data_creators.lockShared(self.io);
+    defer self.data_creators.unlockShared(self.io);
+    var pending: [capacity]Objects.ImmutablePut = undefined;
+    var allocations: [capacity]DataAllocations.Allocation = undefined;
+    var charge: usize = 0;
     const store = self.objects.objectStore();
-    var existing: [Objects.max_put_batch]?Objects.ObjectMeta = undefined;
+    var existing: [capacity]?Objects.ObjectMeta = undefined;
     for (batch, 0..) |item, i| {
-        try dataKey(item.key);
-        if (item.bytes.len > Objects.max_object_bytes) return error.ObjectTooLarge;
         const meta: Objects.ObjectMeta = .{ .size = item.bytes.len, .sha256 = item.sha256 };
         existing[i] = try store.head(item.key);
         if (existing[i]) |known| if (!std.meta.eql(known, meta)) return error.ImmutableObjectConflict;
     }
     var count: usize = 0;
-    const epoch = blk: {
+    {
         try self.mutex.lock(self.io);
         defer self.mutex.unlock(self.io);
         const epoch = if (try self.wal.log().tail(0) == 0) 1 else (try @import("Store.zig").currentHeadLocked(self)).storage_epoch;
@@ -264,79 +263,37 @@ fn prepareDataBatch(
                 } else false;
                 if (confirmed) continue;
             } else {
-                const checks = std.math.divCeil(usize, item.bytes.len, 64 * 1024) catch unreachable;
-                try self.reserve(item.bytes.len + checks * 32 + 1024 + self.tierOverhead(), control);
+                charge += self.dataObjectBytes(item.bytes.len);
             }
             pending[count] = item;
             allocations[count] = wanted;
             count += 1;
         }
-        break :blk epoch;
-    };
-    if (count == 0) return 0;
+        if (count == 0) return;
+        // Fail promptly even when another creator is paused in inventory I/O.
+        // Recheck under the same mutex when the complete cost is known.
+        if (charge != 0) try self.checkCapacity(charge, control);
+    }
     {
         try self.data_inventory.lock(self.io);
         defer self.data_inventory.unlock(self.io);
-        var previous: [Objects.max_put_batch]?DataAllocations.Allocation = undefined;
+        var previous: [capacity]?DataAllocations.Allocation = undefined;
         for (allocations[0..count], previous[0..count]) |allocation, *prior| {
             prior.* = try self.data_allocations.latest(allocation.name());
-            if (prior.* == null or prior.*.?.epoch < epoch) {
-                try self.mutex.lock(self.io);
-                defer self.mutex.unlock(self.io);
-                try self.reserve(DataAllocations.record_bytes + storage.TransitLog.alignedFrameSize(DataAllocations.queue_record_bytes) + 1024, control);
-            }
+            charge += try dataInventoryBytes(allocation, prior.*);
+        }
+        if (charge != 0) {
+            try self.mutex.lock(self.io);
+            defer self.mutex.unlock(self.io);
+            // A refusal changes no quota. After admission even an uncertain
+            // partial write keeps the full reservation until exclusive reopen.
+            try self.reserve(charge, control);
         }
         try self.data_allocations.recordBatchTrackedWithPrevious(allocations[0..count], previous[0..count], source);
     }
-    return count;
-}
-
-/// Caller holds the shared creation fence through physical publication.
-fn prepareDataPut(self: *Self, item: storage.TransitObjectStore.ImmutablePut, control: bool, source: bool) !?DataAllocations.Allocation {
-    const key = item.key;
-    const bytes = item.bytes;
-    try dataKey(key);
-    if (bytes.len > storage.TransitObjectStore.max_object_bytes) return error.ObjectTooLarge;
-    const meta: storage.TransitObjectStore.ObjectMeta = .{ .size = bytes.len, .sha256 = item.sha256 };
-    const store = self.objects.objectStore();
-    const existing = try store.head(key);
-    if (existing) |known| if (!std.meta.eql(known, meta)) return error.ImmutableObjectConflict;
-    const epoch = blk: {
-        try self.mutex.lock(self.io);
-        defer self.mutex.unlock(self.io);
-        const epoch = if (try self.wal.log().tail(0) == 0) 1 else (try @import("Store.zig").currentHeadLocked(self)).storage_epoch;
-        if (existing != null) {
-            const wanted = try DataAllocations.Allocation.init(epoch, key, meta);
-            for (self.confirmed_data) |slot| if (slot) |known| {
-                if (std.meta.eql(known, wanted)) return null;
-            };
-        }
-        // Payload, checksum chunks, descriptor and bounded publication overhead.
-        // Concurrent missing-key observations can reserve twice. Keep both
-        // reservations until reopen rather than undercount uncertain staging.
-        // Reserve before waiting on private inventory I/O so ordinary writes
-        // still fail quota promptly while another creator's sync is paused.
-        if (existing == null) {
-            const checks = std.math.divCeil(usize, bytes.len, 64 * 1024) catch unreachable;
-            try self.reserve(bytes.len + checks * 32 + 1024 + self.tierOverhead(), control);
-        }
-        break :blk epoch;
-    };
-    const allocation = try DataAllocations.Allocation.init(epoch, key, meta);
-    {
-        try self.data_inventory.lock(self.io);
-        defer self.data_inventory.unlock(self.io);
-        const previous = try self.data_allocations.latest(allocation.name());
-        if (previous == null or previous.?.epoch < epoch) {
-            try self.mutex.lock(self.io);
-            defer self.mutex.unlock(self.io);
-            try self.reserve(DataAllocations.record_bytes + storage.TransitLog.alignedFrameSize(DataAllocations.queue_record_bytes) + 1024, control);
-        }
-        // Persist a new epoch even for deduplicated content. The old allocation
-        // cannot authorize deletion after this key is reused by newer work.
-        _ = try self.data_allocations.recordTrackedWithPrevious(allocation, previous, source);
-    }
-    return allocation;
+    var completed: [capacity]Objects.ObjectMeta = undefined;
+    try self.objects.putImmutableBatch(pending[0..count], completed[0..count], control);
+    try self.confirmDataPuts(allocations[0..count]);
 }
 
 fn confirmDataPuts(self: *Self, allocations: []const DataAllocations.Allocation) !void {
