@@ -3923,6 +3923,172 @@ fn selectedTransactionDeadline(catalog: *D, access: *Access, count: usize, integ
     return binding;
 }
 
+// A bounded, test-only physical redo experiment. The accepted catalog frame
+// stays byte-for-byte the owner's frame. No production decoder reads a new
+// layout. The replay input binds every immutable byte to that one append.
+const CutRedo = struct {
+    const Log = s.TransitLog;
+    const Wal = s.LocalWal.LocalWal;
+    const Objects = s.LocalSegmentStore.LocalSegmentStore;
+    const limit = 256 * 1024;
+    const max_objects = 32;
+    const Put = s.TransitObjectStore.ImmutablePut;
+
+    frame: Log.Frame,
+    objects: []const Put,
+
+    fn append(wal: *Wal, frame: Log.Frame) !void {
+        const h = frame.header;
+        _ = try wal.appendFrame(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, frame.payload);
+    }
+
+    fn copyPrefix(wal: *Wal, journal: *Wal, prefix: u64, partition: u64) !void {
+        for (0..prefix) |lsn| {
+            var batch = try wal.readFrames(t.allocator, partition, lsn, 1);
+            defer batch.deinit();
+            try append(journal, batch.frames[0]);
+        }
+    }
+
+    // An independent frontier authenticates the complete bounded set. A
+    // durable implementation also needs the allocation inventory and quotas.
+    fn encode(self: @This(), buffer: []u8) ![]const u8 {
+        if (self.objects.len > max_objects or buffer.len > limit) return error.InvalidCutRedo;
+        const h = self.frame.header;
+        var writer = std.Io.Writer.fixed(buffer);
+        try writer.writeInt(u16, @intCast(self.objects.len), .little);
+        for (self.objects) |item| {
+            try writer.writeInt(u16, @intCast(item.key.len), .little);
+            try writer.writeInt(u32, @intCast(item.bytes.len), .little);
+            try writer.writeAll(&item.sha256);
+            try writer.writeAll(item.key);
+            try writer.writeAll(item.bytes);
+        }
+        const frame = try Log.encodeFrame(h.partition_id, h.writer_epoch, h.policy_epoch, h.lsn, h.timestamp_ms, h.kind, self.frame.payload, buffer[writer.end..]);
+        return buffer[0 .. writer.end + frame.len];
+    }
+
+    fn decode(input: []const u8, expected: [32]u8, puts: *[max_objects]Put) !@This() {
+        if (input.len > limit) return error.InvalidCutRedo;
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(input, &digest, .{});
+        if (!std.mem.eql(u8, &expected, &digest)) return error.InvalidCutRedo;
+        var reader = std.Io.Reader.fixed(input);
+        const count = try reader.takeInt(u16, .little);
+        if (count > max_objects) return error.InvalidCutRedo;
+        for (puts[0..count]) |*item| {
+            const key_len = try reader.takeInt(u16, .little);
+            const length = try reader.takeInt(u32, .little);
+            const hash = (try reader.takeArray(32)).*;
+            const key = try reader.take(key_len);
+            try s.TransitObjectStore.validateKey(key);
+            const bytes = try reader.take(length);
+            std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+            if (!std.mem.eql(u8, &hash, &digest)) return error.InvalidCutRedo;
+            item.* = .{ .key = key, .bytes = bytes, .sha256 = hash };
+        }
+        const suffix = reader.buffered();
+        const decoded = try Log.decodeFrame(suffix);
+        if (decoded.consumed_bytes != suffix.len or decoded.frame.header.kind != .catalog_ddl) return error.InvalidCutRedo;
+        return .{ .frame = decoded.frame, .objects = puts[0..count] };
+    }
+};
+
+test "transaction common cut single-owner redo restores exact progress after every private prefix" {
+    const Stop = struct {
+        fn put(raw: *anyopaque, items: []const CutRedo.Put, output: []s.TransitObjectStore.ObjectMeta) !void {
+            const objects: *CutRedo.Objects = @ptrCast(@alignCast(raw));
+            for (items) |item| {
+                if (std.mem.startsWith(u8, item.key, "catalog-history/")) return error.BeforeCut;
+            }
+            try objects.putImmutableBatch(items, output);
+        }
+    };
+    var wal = CutRedo.Wal.initMemory(t.allocator);
+    defer wal.deinit();
+    var objects = CutRedo.Objects.initMemory(t.allocator);
+    defer objects.deinit();
+    var access: Access = .{};
+    const binding = blk: {
+        var initial = try owner(&wal, &objects);
+        defer initial.deinit();
+        try initial.initialize(access.policy());
+        const selected = try selectedTransaction(&initial, &access, 1);
+        var calls = initial.data_objects.vtable.*;
+        calls.putImmutableBatch = Stop.put;
+        initial.data_objects.vtable = &calls;
+        try t.expectError(error.BeforeCut, initial.acquireTransaction(selected.key, access.policy()));
+        break :blk selected;
+    };
+
+    // Freeze the admitted prefix with its separate participant pin. Give the
+    // real owner a private catalog journal and private immutable store.
+    const cfg = try configuration();
+    const prefix = try wal.tailLsn(cfg.partition);
+    var journal = CutRedo.Wal.initMemory(t.allocator);
+    defer journal.deinit();
+    try CutRedo.copyPrefix(&wal, &journal, prefix, cfg.partition);
+    var private = CutRedo.Objects.initMemory(t.allocator);
+    defer private.deinit();
+    for (objects.objects.items) |item| _ = try private.putImmutableObject(item.key, item.bytes, item.sha256);
+    const first = private.objects.items.len;
+    const before = wal.appends;
+    var trial = try D.init(t.allocator, cfg, journal.log(), private.objectStore(), wal.log(), private.objectStore(), .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } });
+    defer trial.deinit();
+    try trial.recover();
+    const acquired = try trial.acquireTransaction(binding.key, access.policy());
+    const progress = (try trial.store.clientTokenState(binding.key)).?;
+    try t.expectEqual(before, wal.appends);
+    try t.expectEqual(prefix + 1, try journal.tailLsn(cfg.partition));
+    var entries: [CutRedo.max_objects]CutRedo.Put = undefined;
+    const added = private.objects.items[first..];
+    try t.expect(added.len > 0 and added.len <= entries.len);
+    for (added, entries[0..added.len]) |item, *entry| entry.* = .{ .key = item.key, .bytes = item.bytes, .sha256 = item.sha256 };
+    var batch = try journal.readFrames(t.allocator, cfg.partition, prefix, 1);
+    defer batch.deinit();
+    const candidate: CutRedo = .{ .frame = batch.frames[0], .objects = entries[0..added.len] };
+    var buffer: [CutRedo.limit]u8 = undefined;
+    const bytes = try candidate.encode(&buffer);
+    var checksum: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &checksum, .{});
+    // The digest and length stand for the independent durable frontier.
+    try t.expectError(error.InvalidCutRedo, CutRedo.decode(bytes[0 .. bytes.len - 1], checksum, &entries));
+    buffer[bytes.len / 2] ^= 1;
+    try t.expectError(error.InvalidCutRedo, CutRedo.decode(bytes, checksum, &entries));
+    buffer[bytes.len / 2] ^= 1;
+    const recovered = try CutRedo.decode(bytes, checksum, &entries);
+    const frame = recovered.frame;
+    try t.expectEqualDeep(batch.frames[0], frame);
+    const h = frame.header;
+    try t.expectError(error.WalLsnConflict, wal.appendFrame(h.partition_id, h.lsn + 1, h.writer_epoch, h.policy_epoch, h.kind, frame.payload));
+    for ([_]bool{ false, true }) |writer| {
+        var fenced = CutRedo.Wal.initMemory(t.allocator);
+        defer fenced.deinit();
+        try CutRedo.copyPrefix(&wal, &fenced, prefix, cfg.partition);
+        try fenced.fenceEpochs(h.partition_id, h.writer_epoch + @as(u64, @intFromBool(writer)), h.policy_epoch + @as(u64, @intFromBool(!writer)));
+        try t.expectError(if (writer) error.StaleWriterEpoch else error.StalePolicyEpoch, CutRedo.append(&fenced, frame));
+        try t.expectEqual(prefix, try fenced.tailLsn(h.partition_id));
+    }
+    for (recovered.objects, 0..) |_, i| {
+        // Repeat all earlier writes after each simulated interruption.
+        for (recovered.objects[0 .. i + 1]) |item| _ = try objects.putImmutableObject(item.key, item.bytes, item.sha256);
+        var reopened = try owner(&wal, &objects);
+        defer reopened.deinit();
+        try t.expectEqual(prefix, reopened.store.root.next_lsn);
+        try t.expectEqual(null, (try reopened.store.clientTokenState(binding.key)).?.record);
+    }
+    try CutRedo.append(&wal, frame);
+    // An unknown acknowledgement must resolve by the original token.
+    try t.expectError(error.WalLsnConflict, CutRedo.append(&wal, frame));
+    var reopened = try owner(&wal, &objects);
+    defer reopened.deinit();
+    try t.expectEqualDeep(trial.store.root, reopened.store.root);
+    try t.expectEqualDeep(progress, (try reopened.store.clientTokenState(binding.key)).?);
+    try t.expectEqualDeep(acquired, try reopened.acquireTransaction(binding.key, access.policy()));
+    try t.expectEqual(prefix + 1, try wal.tailLsn(cfg.partition));
+    std.debug.print("One pinned Table cut: {d} immutable objects and {d} catalog payload bytes in {d} redo bytes.\n", .{ recovered.objects.len, frame.payload.len, bytes.len });
+}
+
 test "transaction common cut rejects a failed joint source and history spill" {
     const Objects = s.TransitObjectStore;
     const Failure = struct {

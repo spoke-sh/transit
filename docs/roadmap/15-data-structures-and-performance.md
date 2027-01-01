@@ -181,6 +181,12 @@ This is a design and measurement sequence. Existing release gates still apply.
   pins, decision evidence and outstanding work. Prove every acknowledged
   command recoverable before combining publications. Repeat for settlement
   and eligible Table writes. Keep cross-owner preparation intact.
+  The [one-Table cut experiment](../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
+  replays the catalog frame and immutable bytes after the participant pin.
+  It checks every partial object prefix, stale fences and original-token
+  recovery in memory. The next boundary is durable allocation inventory,
+  including quotas, and a verified physical frontier. Keep the current
+  writer until both survive interruption and reopen.
 - [ ] Compare initialized segments and aligned direct data-synchronous
   writes with buffered positional I/O on consumer storage. Test ext4 and
   XFS where available. Qualify on the actual mount. Retain a buffered path
