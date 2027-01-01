@@ -568,14 +568,19 @@ pub fn current(self: *Self) !void {
 fn currentOnce(self: *Self) !void {
     const credential = try loadCredential(self.allocator, self.io, self.account);
     if (!std.meta.eql(credential, self.credential)) return error.GatewayCredentialChanged;
-    const native: g.wire.AuthorizationClient = .{ .transport = &self.wire, .realm = self.account.execution.realm, .principal = self.account.execution.table_principal, .key = self.table.key, .role = self.table.connection.role };
-    const identity = (try native.read(.identity)).body.authorization.body.identity;
-    try credential.checkIdentity(identity.principal, identity.login_role, identity.credential_epoch);
-    self.table.credential_epoch = identity.credential_epoch;
-    self.observer.credential_epoch = identity.credential_epoch;
     var ordinary = self.table;
     ordinary.transaction = null;
-    _ = try ordinary.require(.{ .namespace = self.namespace, .target = null, .access = .schema });
+    if (localSchemaIdentity(&ordinary, credential)) {
+        try checkCurrentSchema(&ordinary, credential, self.namespace);
+    } else {
+        const native: g.wire.AuthorizationClient = .{ .transport = &self.wire, .realm = self.account.execution.realm, .principal = self.account.execution.table_principal, .key = self.table.key, .role = self.table.connection.role };
+        const identity = (try native.read(.identity)).body.authorization.body.identity;
+        try credential.checkIdentity(identity.principal, identity.login_role, identity.credential_epoch);
+        self.table.credential_epoch = identity.credential_epoch;
+        self.observer.credential_epoch = identity.credential_epoch;
+        ordinary.credential_epoch = identity.credential_epoch;
+        _ = try ordinary.require(.{ .namespace = self.namespace, .target = null, .access = .schema });
+    }
     // Revocation can also withdraw account readiness. Report the caller's
     // current denial before waiting for that account to recover; readiness is
     // still required before the activation fence and any result disclosure.
@@ -583,6 +588,80 @@ fn currentOnce(self: *Self) !void {
     try self.runtime.fence(&self.observer);
     if (self.source) |source| try source.current();
 }
+
+/// Only an established direct caller with both routes on the same local
+/// owner can use the schema guard's verified identity. A known epoch lets
+/// us sign that fresh request. It cannot authorize it.
+fn localSchemaIdentity(caller: *const c.DirectTableClient, credential: g.Configuration.Credential) bool {
+    if (caller.authority != caller.service or caller.delegation != null or caller.borrow != null or
+        caller.closure != null or caller.execution != null or caller.transaction != null or
+        caller.connection.principal != credential.principal or caller.credential_epoch != credential.credential_epoch) return false;
+    const endpoint = caller.service.local orelse return false;
+    return endpoint.handles("/v1/query") and endpoint.handles("/table/v1");
+}
+
+fn checkCurrentSchema(caller: *const c.DirectTableClient, credential: g.Configuration.Credential, namespace: u64) !void {
+    const subject = caller.require(.{ .namespace = namespace, .target = null, .access = .schema }) catch |err| {
+        if (err == error.Conflict and caller.service.last_rejection == .StaleAuthorizationCredential) return error.GatewayCredentialChanged;
+        return err;
+    };
+    try credential.checkIdentity(subject.principal, subject.login_role, subject.credential_epoch);
+}
+
+test "local schema check authenticates the session identity on every use" {
+    const t = std.testing;
+    const Host = struct {
+        key: p.Ed25519.KeyPair,
+        calls: usize = 0,
+        login_role: u64 = 12,
+        refused: ?p.ErrorCode = null,
+
+        fn run(raw: *anyopaque, invocation: *g.wire.LocalEndpoint.Invocation) !void {
+            const self: *@This() = @ptrCast(@alignCast(raw));
+            self.calls += 1;
+            try t.expectEqualStrings("/table/v1", invocation.path);
+            const request = try invocation.requestPtr(c.DirectTableProtocol.Request);
+            try request.validate(t.allocator);
+            try request.proof.verify(self.key.public_key.toBytes());
+            try t.expect(request.action == .check and request.action.check.access == .schema);
+            try t.expectEqual(2, request.proof.claim.credential_epoch);
+            if (self.refused) |code| return invocation.client.reject(if (code == .StaleAuthorizationCredential) .conflict else .forbidden, code);
+            const context = request.proof.claim.context;
+            const out = try invocation.responseBuffer(c.DirectTableProtocol.Response);
+            out.* = .{
+                .definition = p.Growth.current_definition,
+                .context = context,
+                .policy_revision = 3,
+                .subject = .{ .principal = 6, .login_role = self.login_role, .role = 14, .credential_epoch = 2, .audience = 5, .context = context },
+                .result = .checked,
+            };
+            try invocation.respondPtr(out);
+        }
+    };
+    var host = Host{ .key = try p.Ed25519.KeyPair.generateDeterministic(@splat(9)) };
+    var transport = g.wire.Client.init(t.allocator, t.io, "http://127.0.0.1:1");
+    defer transport.deinit();
+    const credential: g.Configuration.Credential = .{ .version = 1, .definition = p.Growth.current_definition, .account = @splat(31), .revision = 1, .principal = 6, .login_role = 12, .credential_epoch = 2, .enabled = true, .verifier = null };
+    var caller: c.DirectTableClient = .{ .allocator = t.allocator, .authority = &transport, .service = &transport, .connection = .{ .scope = .{ .realm = 42, .resource = 3, .catalog = 1 }, .branch = 1, .principal = 6, .role = 14, .audience = 5 }, .key = host.key };
+    transport.local = .{ .context = &host, .invoke = Host.run };
+    try t.expect(!localSchemaIdentity(&caller, credential));
+    caller.credential_epoch = 2;
+    try t.expect(localSchemaIdentity(&caller, credential));
+    try checkCurrentSchema(&caller, credential, 1);
+    host.login_role = 13;
+    try t.expectError(error.GatewayCredentialChanged, checkCurrentSchema(&caller, credential, 1));
+    host.login_role = 12;
+    host.refused = .StaleAuthorizationCredential;
+    try t.expectError(error.GatewayCredentialChanged, checkCurrentSchema(&caller, credential, 1));
+    host.refused = .AccessDenied;
+    try t.expectError(error.AccessDenied, checkCurrentSchema(&caller, credential, 1));
+    try t.expectEqual(4, host.calls);
+    transport.local.?.routes = &.{"/table/v1"};
+    try t.expect(!localSchemaIdentity(&caller, credential));
+    transport.local = null;
+    try t.expect(!localSchemaIdentity(&caller, credential));
+}
+
 /// Exact-current metadata reads may race a concurrent committed catalog turn.
 /// Retry only pure preparation/validation, retaining the original statement on
 /// validation. An independently idempotent sticky cancellation may also retry
