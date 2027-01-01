@@ -2734,14 +2734,14 @@
     },
     "packages/zig/transit-backend-local/src/Backend.zig": {
       "errors": {
-        "ImmutableObjectConflict": 1,
+        "ImmutableObjectConflict": 2,
         "IncompatibleDefinition": 1,
         "InvalidObjectBatch": 1,
         "MissingStorageObject": 1,
         "NativeObjectReserved": 1,
         "NativeStorageInUse": 1,
         "NativeStorageUnmarked": 2,
-        "ObjectTooLarge": 2,
+        "ObjectTooLarge": 3,
         "StaleStorageEpoch": 2,
         "StorageObjectTooLarge": 1,
         "StorageQuota": 1
@@ -2756,7 +2756,6 @@
       },
       "error_sets": {},
       "error_returns": {
-        "DataInventory.record()": "<inferred>",
         "bindNativeOwner()": "<inferred>",
         "confirmDataPuts()": "<inferred>",
         "countFiles()": "<inferred>",
@@ -2764,6 +2763,7 @@
         "open()": "<inferred>",
         "openWithObjectStorage()": "<inferred>",
         "prepareDataBatch()": "<inferred>",
+        "prepareDataPut()": "<inferred>",
         "prepareNativeBatch()": "<inferred>",
         "prepareNativePut()": "<inferred>",
         "put()": "<inferred>",
@@ -2780,8 +2780,8 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 91,
-        "catch": 4
+        "try": 105,
+        "catch": 5
       },
       "imports": [
         "DataAllocations.zig",
@@ -5463,6 +5463,7 @@
         "historySourceUnchanged()": "<inferred>",
         "historyStatus()": "<inferred>",
         "init()": "<inferred>",
+        "initInPlace()": "<inferred>",
         "initialize()": "<inferred>",
         "inspectAcceptedTransaction()": "<inferred>",
         "inspectBranch()": "<inferred>",
@@ -5691,7 +5692,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3138,
+        "try": 3139,
         "catch": 40
       },
       "imports": [
@@ -6367,6 +6368,7 @@
         "historyTransferPending()": "<inferred>",
         "historyTransition()": "<inferred>",
         "init()": "<inferred>",
+        "initInPlace()": "<inferred>",
         "loadLogRecord()": "<inferred>",
         "loadTokenRecord()": "<inferred>",
         "logAt()": "<inferred>",
@@ -6409,7 +6411,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 456,
+        "try": 457,
         "catch": 1
       },
       "imports": [
@@ -39736,6 +39738,7 @@
         "Read.nextBatch()": "<inferred>",
         "Read.observation()": "<inferred>",
         "Read.pull()": "<inferred>",
+        "Read.pullSingle()": "<inferred>",
         "Read.transactionBasis()": "<inferred>",
         "Read.validateDisclosure()": "<inferred>",
         "acquireHistoricalPin()": "<inferred>",
@@ -47244,7 +47247,6 @@
         "getObject()": "<inferred>",
         "head()": "<inferred>",
         "linkContentFile()": "<inferred>",
-        "lockBatch()": "<inferred>",
         "lockKey()": "<inferred>",
         "open()": "<inferred>",
         "prepareContent()": "<inferred>",
@@ -47254,7 +47256,6 @@
         "publishName()": "<inferred>",
         "publishRecordName()": "<inferred>",
         "publishStagedContent()": "<inferred>",
-        "putAfterInventory()": "<inferred>",
         "putConditional()": "<inferred>",
         "putImmutable()": "<inferred>",
         "putImmutableBatch()": "<inferred>",
@@ -47273,7 +47274,7 @@
       },
       "open_error_set_uses": 0,
       "propagation": {
-        "try": 124,
+        "try": 121,
         "catch": 10
       },
       "imports": [
@@ -48135,7 +48136,6 @@
         "LocalSegmentStore.headObject()": "<inferred>",
         "LocalSegmentStore.openDisk()": "<inferred>",
         "LocalSegmentStore.openDiskAt()": "<inferred>",
-        "LocalSegmentStore.putAfterInventory()": "<inferred>",
         "LocalSegmentStore.putConditionalErased()": "anyerror",
         "LocalSegmentStore.putConditionalObject()": "<inferred>",
         "LocalSegmentStore.putImmutableBatch()": "<inferred>",
@@ -48146,12 +48146,11 @@
       },
       "open_error_set_uses": 5,
       "propagation": {
-        "try": 26,
+        "try": 25,
         "catch": 1
       },
       "imports": [
         "DiskObjects.zig",
-        "SyncBatch.zig",
         "TransitObjectStore.zig",
         "std"
       ]
@@ -50084,16 +50083,14 @@
       "outcomes": {},
       "error_sets": {},
       "error_returns": {
-        "Prerequisite.run()": "anyerror",
         "run()": "<inferred>",
         "sync()": "<inferred>",
-        "syncPair()": "<inferred>",
-        "syncWith()": "<inferred>"
+        "syncPair()": "<inferred>"
       },
-      "open_error_set_uses": 2,
+      "open_error_set_uses": 1,
       "propagation": {
         "try": 2,
-        "catch": 4
+        "catch": 3
       },
       "imports": [
         "root",
