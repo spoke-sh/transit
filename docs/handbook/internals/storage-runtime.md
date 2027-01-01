@@ -1957,6 +1957,13 @@ do not resolve barriers implicitly. Whole-Table validation also admits false
 conflicts between disjoint logical writes. Physical flush, archive and pin
 bookkeeping do not change the logical conflict frontier.
 
+A lost reply can leave a durable journal decision ahead of catalog
+progress. Recovery uses that original decision. If the catalog already
+records a decision, settlement requires an exact match in the recovered
+coordination log before appending or resuming cleanup. Missing or
+contradictory evidence returns `InvalidTransactionControl`. Recover a
+consistent set of owners before retrying.
+
 Cleanup releases original pins and account reservations only after a terminal
 decision. The retained graph follows latest accepted transaction progress for
 private data, and coordination history for original decision/preparation evidence.

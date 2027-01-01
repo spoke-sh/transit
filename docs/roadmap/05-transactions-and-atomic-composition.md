@@ -81,6 +81,13 @@ discovers the cut on disk before engine open. Replay checks the ordered
 allocation suffix and restores missing markers. Live admission, service
 startup and the terminal decision still need separate recovery proofs.
 
+The [coordinator recovery test](../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
+restores mismatched owner prefixes in memory. A projected decision
+requires an identical journal decision before retry or cleanup. Losing
+the journal suffix or substituting a valid opposite outcome stops both
+commit and abort retries before any append. A complete restore returns
+the original result. Keep this control when changing publication order.
+
 ### Database runtime handoff
 
 The SQL database dependency on Station has been removed by the
