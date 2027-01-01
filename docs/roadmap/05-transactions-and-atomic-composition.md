@@ -66,7 +66,9 @@ coordinates physical publication experiments. The catalog batches
 [private directory writes](../handbook/internals/storage-runtime.md)
 before acquisition and settlement progress. Keep pin acceptance, authority
 checks, durable decisions and original-token recovery in their existing
-owners. The single-cut redo tests do not change the transaction format.
+owners. The disposable disk test recovers one acquired cut through
+rotation and interrupted replay. Keep the production writer unchanged.
+Prove the terminal decision separately before considering a shared log.
 
 ### Database runtime handoff
 

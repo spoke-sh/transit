@@ -849,6 +849,20 @@ p50 and p95 in each matched case. Compare both against the absolute
 target. Preserve all stronger native evidence. A client can win the
 comparison while both miss the target.
 
+In a shared ext4 development run, the [installed SQL driver](../../tests/performance/console/installed_sql.py)
+checked 100 warm reads per client. Between `d2a626d28` and the runtime
+in `fb20a5c19`, native p50/p95 fell from 26.29/33.35 to 18.02/22.69 ms
+and PostgreSQL from 20.09/29.46 to 14.87/20.23 ms. A separate probe
+counted eight local Table calls and zero foreground syncs for a point read.
+Measure these exchanges and current authorization independently of WAL work.
+
+In a two-sample diagnostic on the latter runtime, native one-read
+transactions took up to 3,472 ms. Changed INSERT and UPDATE took up to
+225 and 236 ms. These maxima under variable load cannot rank write
+paths. The earlier nested inventory sync trial hit an authority timeout
+and was withdrawn. Retain the ordered barrier and test cancellation,
+cleanup and lost replies before reconsidering overlap.
+
 **First review — attribute before changing the path**
 
 - [ ] Extend the [installed read counters](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read)
