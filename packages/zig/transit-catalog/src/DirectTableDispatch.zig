@@ -46,6 +46,42 @@ fn workloadQueue(context: *anyopaque, output: std.mem.Allocator, catalog: *D, po
     return (execution.queue orelse return error.QueueServiceUnavailable)(execution.context, output, catalog, policy, request);
 }
 
+// Page budgets already count the canonical bytes of every row. Reuse a
+// single buffer no larger than that total or the largest permitted row.
+fn encodeRows(output: std.mem.Allocator, scratch_allocator: std.mem.Allocator, page: anytype, declared: c.fuze.TableSchema.Schema) ![]w.Binary {
+    const rows = try output.alloc(w.Binary, page.count);
+    const scratch = try scratch_allocator.alloc(u8, @min(page.encoded_bytes, c.fuze.TableRow.max_bytes));
+    defer scratch_allocator.free(scratch);
+    for (rows, 0..) |*row, i| row.* = try w.Binary.encode(output, try page.rows[i].?.row().encode(declared, scratch));
+    return rows;
+}
+
+fn encodePoint(output: std.mem.Allocator, scratch_allocator: std.mem.Allocator, row: c.fuze.TableRow.Row, declared: c.fuze.TableSchema.Schema) !w.Binary {
+    const scratch = try scratch_allocator.alloc(u8, try row.encodedSize(declared));
+    defer scratch_allocator.free(scratch);
+    return w.Binary.encode(output, try row.encode(declared, scratch));
+}
+
+test "a point response fits exact row scratch and owns its canonical bytes" {
+    const t = std.testing;
+    const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
+    const declared: c.fuze.TableSchema.Schema = .{ .object = 7, .revision = 1, .next_column = 2, .columns = &columns, .primary_key = &.{1} };
+    const cells = [_]c.fuze.Types.Values.Cell{.{ .value = .{ .atom = .{ .signed = 42 } } }};
+    const row: c.fuze.TableRow.Row = .{ .identity = .{ .origin = 2, .operation = 3, .ordinal = 1 }, .cells = &cells };
+    var canonical: [512]u8 = undefined;
+    const bytes = try row.encode(declared, &canonical);
+    var scratch: [512]u8 = undefined;
+    var short = std.heap.FixedBufferAllocator.init(scratch[0 .. bytes.len - 1]);
+    try t.expectError(error.OutOfMemory, encodePoint(t.allocator, short.allocator(), row, declared));
+    var exact = std.heap.FixedBufferAllocator.init(scratch[0..bytes.len]);
+    const encoded = try encodePoint(t.allocator, exact.allocator(), row, declared);
+    defer t.allocator.free(encoded.base64);
+    @memset(&scratch, 0);
+    const decoded = try encoded.decode(t.allocator, bytes.len);
+    defer t.allocator.free(decoded);
+    try t.expectEqualSlices(u8, bytes, decoded);
+}
+
 fn schema(allocator: std.mem.Allocator, scratch_allocator: std.mem.Allocator, value: c.fuze.TableSchema.Schema) !w.Binary {
     const buffer = try scratch_allocator.alloc(u8, c.fuze.TableSchema.max_bytes);
     defer scratch_allocator.free(buffer);
@@ -456,10 +492,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             var current = try catalog.observe(catalog.allocator, value.namespace, value.interpretation, value.rows, policy);
             defer current.deinit();
             const page: ?w.CurrentPage = if (current.page) |*found| blk: {
-                const rows = try allocator.alloc(w.Binary, found.count);
-                const scratch = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-                defer catalog.allocator.free(scratch);
-                for (rows, 0..) |*row, i| row.* = try w.Binary.encode(allocator, try found.rows[i].?.row().encode(current.view.table.declaration.schema.schema, scratch));
+                const rows = try encodeRows(allocator, catalog.allocator, found, current.view.table.declaration.schema.schema);
                 break :blk .{ .rows = rows, .encoded_bytes = found.encoded_bytes, .more = found.more };
             } else null;
             return .{ .observation = .{ .definition = try encodeDefinition(allocator, catalog.allocator, &current.view), .authority = current.authority, .page = page } };
@@ -470,13 +503,10 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             var found = try catalog.readCurrent(catalog.allocator, value, policy);
             defer found.deinit();
             const declared = found.current.view.table.declaration.schema.schema;
-            const scratch = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-            defer catalog.allocator.free(scratch);
             const selection: @FieldType(w.CurrentReadResult, "selection") = switch (found.selection) {
-                .key => |maybe| .{ .key = if (maybe) |row| try w.Binary.encode(allocator, try row.row().encode(declared, scratch)) else null },
-                .rows => |page| blk: {
-                    const rows = try allocator.alloc(w.Binary, page.count);
-                    for (rows, 0..) |*row, i| row.* = try w.Binary.encode(allocator, try page.rows[i].?.row().encode(declared, scratch));
+                .key => |maybe| .{ .key = if (maybe) |*row| try encodePoint(allocator, catalog.allocator, row.row(), declared) else null },
+                .rows => |*page| blk: {
+                    const rows = try encodeRows(allocator, catalog.allocator, page, declared);
                     break :blk .{ .rows = .{ .rows = rows, .encoded_bytes = page.encoded_bytes, .next = if (page.next) |next| try c.fuze.TableRow.Identity.decode(&next) else null } };
                 },
             };
@@ -600,10 +630,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             var found = try catalog.scanHistory(catalog.allocator, value.source.object, value.source.point, value.after, value.limits, policy);
             defer found.deinit();
             const page = found.page;
-            const rows = try allocator.alloc(w.Binary, page.count);
-            const scratch = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-            defer catalog.allocator.free(scratch);
-            for (rows, 0..) |*row, i| row.* = try w.Binary.encode(allocator, try page.rows[i].?.row().encode(declaration.declaration.schema.schema, scratch));
+            const rows = try encodeRows(allocator, catalog.allocator, &page, declaration.declaration.schema.schema);
             return .{ .history_page = .{ .point = found.point, .page = .{ .snapshot = source.source.snapshot, .interpretation = page.interpretation, .accepted = page.accepted, .changed_lsn = page.changed_lsn, .total_rows = page.total_rows, .rows = rows, .encoded_bytes = page.encoded_bytes, .next = page.next } } };
         },
         .pin_status => {
@@ -653,11 +680,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             defer allocator.free(key);
             var found = try catalog.readRow(catalog.allocator, value.snapshot.object, value.snapshot.handle, key, policy);
             defer if (found) |*row| row.deinit();
-            const encoded: ?w.Binary = if (found) |row| encoded: {
-                const scratch = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-                defer catalog.allocator.free(scratch);
-                break :encoded try w.Binary.encode(allocator, try row.row().encode(definition.schema.schema, scratch));
-            } else null;
+            const encoded = if (found) |*row| try encodePoint(allocator, catalog.allocator, row.row(), definition.schema.schema) else null;
             return .{ .point = .{ .snapshot = value.snapshot, .interpretation = definition.root.declared(), .accepted = definition.position(), .changed_lsn = definition.changedLsn(), .total_rows = definition.root.live_rows, .row = encoded } };
         },
         .scan, .column_scan => {
@@ -672,10 +695,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             const row_schema = if (selected) |*projection| try projection.projectedSchema(definition.schema.schema, &projected_columns) else definition.schema.schema;
             var page = if (selected) |*projection| try catalog.scanColumns(catalog.allocator, value.snapshot.object, value.snapshot.handle, projection.columns(), value.after, value.limits, policy) else try catalog.scanRows(catalog.allocator, value.snapshot.object, value.snapshot.handle, value.after, value.limits, policy);
             defer page.deinit();
-            const rows = try allocator.alloc(w.Binary, page.count);
-            const scratch = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-            defer catalog.allocator.free(scratch);
-            for (rows, 0..) |*row, i| row.* = try w.Binary.encode(allocator, try page.rows[i].?.row().encode(row_schema, scratch));
+            const rows = try encodeRows(allocator, catalog.allocator, &page, row_schema);
             return .{ .page = .{ .snapshot = value.snapshot, .interpretation = page.interpretation, .accepted = page.accepted, .changed_lsn = page.changed_lsn, .total_rows = page.total_rows, .rows = rows, .encoded_bytes = page.encoded_bytes, .next = page.next } };
         },
         .filter_scan => {
@@ -701,10 +721,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             var result = try catalog.scanFiltered(catalog.allocator, value.snapshot.object, value.snapshot.handle, plan, value.after, value.limits, policy);
             defer result.deinit();
             const page = &result.page;
-            const rows = try allocator.alloc(w.Binary, page.count);
-            const scratch = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-            defer catalog.allocator.free(scratch);
-            for (rows, 0..) |*row, i| row.* = try w.Binary.encode(allocator, try page.rows[i].?.row().encode(row_schema, scratch));
+            const rows = try encodeRows(allocator, catalog.allocator, page, row_schema);
             return .{ .filtered_page = .{
                 .page = .{ .snapshot = value.snapshot, .interpretation = page.interpretation, .accepted = page.accepted, .changed_lsn = page.changed_lsn, .total_rows = page.total_rows, .rows = rows, .encoded_bytes = page.encoded_bytes, .next = page.next },
                 .examined = result.examined,
@@ -733,10 +750,7 @@ fn applySelected(comptime action_tag: std.meta.Tag(w.Action), allocator: std.mem
             const after = if (value.after) |cursor| try cursor.native(bounds.allocator()) else null;
             var page = try catalog.rangeRows(catalog.allocator, value.snapshot.object, value.snapshot.handle, interval, after, value.limits, policy);
             defer page.deinit();
-            const rows = try allocator.alloc(w.Binary, page.count);
-            const scratch = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-            defer catalog.allocator.free(scratch);
-            for (rows, 0..) |*row, i| row.* = try w.Binary.encode(allocator, try page.rows[i].?.row().encode(definition.schema.schema, scratch));
+            const rows = try encodeRows(allocator, catalog.allocator, &page, definition.schema.schema);
             return .{ .key_range = .{ .snapshot = value.snapshot, .interpretation = page.interpretation, .accepted = page.accepted, .changed_lsn = page.changed_lsn, .total_rows = page.total_rows, .rows = rows, .encoded_bytes = page.encoded_bytes, .next = if (page.next) |cursor| try w.KeyCursor.encode(allocator, cursor) else null } };
         },
         .release => {
@@ -790,10 +804,7 @@ fn branch(output: std.mem.Allocator, catalog: *D, policy: D.Policy, request: c.D
         }
         var page = try selected.access.view.table.scanSnapshot(catalog.allocator, selected.entry.pin, read.after, read.limits, current);
         defer page.deinit();
-        const rows = try output.alloc(w.Binary, page.count);
-        const buffer = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-        defer catalog.allocator.free(buffer);
-        for (rows, 0..) |*row, i| row.* = try w.Binary.encode(output, try page.rows[i].?.row().encode(definition.schema.schema, buffer));
+        const rows = try encodeRows(output, catalog.allocator, &page, definition.schema.schema);
         break :result .{ .page = .{ .head = head, .source = selected.entry.source, .total_rows = page.total_rows, .rows = rows, .encoded_bytes = page.encoded_bytes, .next = page.next } };
     };
     // Includes buffered rows, schema, and genuinely empty terminal results.
@@ -846,10 +857,7 @@ fn historical(output: std.mem.Allocator, catalog: *D, policy: D.Policy, request:
         const read = request.scan;
         var page = try selected.access.view.table.scanSnapshot(catalog.allocator, selected.binding.pin.?, read.after, read.limits, current);
         defer page.deinit();
-        const rows = try output.alloc(w.Binary, page.count);
-        const buffer = try catalog.allocator.alloc(u8, c.fuze.TableRow.max_bytes);
-        defer catalog.allocator.free(buffer);
-        for (rows, 0..) |*row, i| row.* = try w.Binary.encode(output, try page.rows[i].?.row().encode(definition.schema.schema, buffer));
+        const rows = try encodeRows(output, catalog.allocator, &page, definition.schema.schema);
         break :result .{ .page = .{ .snapshot = snapshot, .source = selected.binding.source, .total_rows = page.total_rows, .rows = rows, .encoded_bytes = page.encoded_bytes, .next = page.next } };
     };
     _ = try current.acquire(current.context);
