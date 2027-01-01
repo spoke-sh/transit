@@ -220,8 +220,17 @@ pub const VerifiedWorkloadIntent = struct {
 };
 
 pub fn init(allocator: std.mem.Allocator, configuration: Configuration, control_log: s.TransitLog.Log, control_objects: s.TransitObjectStore.ObjectStore, data_log: s.TransitLog.Log, data_objects: s.TransitObjectStore.ObjectStore, options: Options) !Self {
+    var value: Self = undefined;
+    try value.initInPlace(allocator, configuration, control_log, control_objects, data_log, data_objects, options);
+    return value;
+}
+
+/// For owners with a stable destination, avoid copying the fixed caches
+/// through the stack. Discard the uninitialized destination on error.
+pub fn initInPlace(self: *Self, allocator: std.mem.Allocator, configuration: Configuration, control_log: s.TransitLog.Log, control_objects: s.TransitObjectStore.ObjectStore, data_log: s.TransitLog.Log, data_objects: s.TransitObjectStore.ObjectStore, options: Options) !void {
     if (options.index_work_bytes == 0 or options.client_token_quota == 0) return error.InvalidStorageBudget;
-    return .{ .allocator = allocator, .store = try Store.init(allocator, configuration, control_log, control_objects, options.resident_pages), .data_log = data_log, .data_objects = data_objects, .options = options };
+    self.* = .{ .allocator = allocator, .store = undefined, .data_log = data_log, .data_objects = data_objects, .options = options };
+    try self.store.initInPlace(allocator, configuration, control_log, control_objects, options.resident_pages);
 }
 pub fn deinit(self: *Self) void {
     self.store.deinit();

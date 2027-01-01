@@ -57,7 +57,7 @@ pub const Resident = struct {
         cached_options.table_owner = &self.table;
         cached_options.table_owners = &self.extra_tables;
         const Provider = if (TokenProbe != void) TokenProbe else backend.DataStore;
-        self.catalog = D.init(self.memory.allocator(), configuration, Provider.log(&self.control), Provider.objects(&self.control), Provider.log(&self.data), Provider.objects(&self.data), cached_options) catch |err| return if (err == error.OutOfMemory and self.memory.exhausted) error.TableResidentCapacity else err;
+        self.catalog.initInPlace(self.memory.allocator(), configuration, Provider.log(&self.control), Provider.objects(&self.control), Provider.log(&self.data), Provider.objects(&self.data), cached_options) catch |err| return if (err == error.OutOfMemory and self.memory.exhausted) error.TableResidentCapacity else err;
         errdefer self.catalog.deinit();
         self.catalog.recoverSince(prior) catch |err| return if (err == error.OutOfMemory and self.memory.exhausted) error.TableResidentCapacity else err;
         return self;

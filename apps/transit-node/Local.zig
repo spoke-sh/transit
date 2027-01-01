@@ -143,11 +143,12 @@ pub const Runtime = struct {
     }
     pub fn configureTable(self: *Runtime, config: TableHost.Config) !void {
         if (self.table != null) return error.LocalTableAlreadyConfigured;
-        self.table = try TableHost.init(self.admission.allocator(false), self.init.io, config, &self.engine);
-        errdefer {
-            self.table.?.deinit();
-            self.table = null;
-        }
+        // Runtime already owns this storage. Keep large recovery hints off
+        // the caller stack, and only publish the lanes after warmup succeeds.
+        self.table = @as(TableHost, undefined);
+        errdefer self.table = null;
+        try self.table.?.initInPlace(self.admission.allocator(false), self.init.io, config, &self.engine);
+        errdefer self.table.?.deinit();
         self.table.?.admission = &self.admission;
         self.table.?.resident_memory.attach(&self.admission);
         try self.table.?.warm(&self.engine);

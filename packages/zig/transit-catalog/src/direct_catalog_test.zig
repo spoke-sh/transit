@@ -436,6 +436,28 @@ fn owner(wal: *s.LocalWal.LocalWal, objects: *s.LocalSegmentStore.LocalSegmentSt
 }
 const columns = [_]c.fuze.TableSchema.Column{.{ .id = 1, .name = "id", .type = .int64, .nullable = false }};
 
+test "direct catalog initializes in place after invalid limits and unavailable cache" {
+    var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+    defer wal.deinit();
+    var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+    defer objects.deinit();
+    const catalog = try t.allocator.create(D);
+    defer t.allocator.destroy(catalog);
+    const config = try configuration();
+    const log = wal.log();
+    const store = objects.objectStore();
+    try t.expectError(error.InvalidStorageBudget, catalog.initInPlace(t.allocator, config, log, store, log, store, .{ .index_work_bytes = 0 }));
+    const options: D.Options = .{ .resident_pages = 1, .table = .{ .resident_pages = 1 } };
+    try t.expectError(error.OutOfMemory, catalog.initInPlace(t.failing_allocator, config, log, store, log, store, options));
+    try catalog.initInPlace(t.allocator, config, log, store, log, store, options);
+    defer catalog.deinit();
+    try t.expectError(error.CatalogRecoveryRequired, catalog.recoveryState());
+    try catalog.recover();
+    var expected = try owner(&wal, &objects);
+    defer expected.deinit();
+    try t.expectEqualDeep(try expected.recoveryState(), try catalog.recoveryState());
+}
+
 test "browser record storage remains distinct from protected branch records across recovery" {
     var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
     defer wal.deinit();

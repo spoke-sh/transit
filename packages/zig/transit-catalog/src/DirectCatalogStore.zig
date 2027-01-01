@@ -43,8 +43,16 @@ recent_logs: [16]?CachedLog = @splat(null),
 recent_log_next: usize = 0,
 
 pub fn init(allocator: std.mem.Allocator, configuration: r.Configuration, log: s.TransitLog.Log, objects: s.TransitObjectStore.ObjectStore, resident_pages: usize) !Self {
+    var value: Self = undefined;
+    try value.initInPlace(allocator, configuration, log, objects, resident_pages);
+    return value;
+}
+
+/// For owners with a stable destination, avoid copying the fixed caches
+/// through the stack. Discard the uninitialized destination on error.
+pub fn initInPlace(self: *Self, allocator: std.mem.Allocator, configuration: r.Configuration, log: s.TransitLog.Log, objects: s.TransitObjectStore.ObjectStore, resident_pages: usize) !void {
     const root = try r.Root.empty(configuration);
-    return .{ .allocator = allocator, .log = log, .objects = objects, .index = try s.TreeStore.init(allocator, objects, resident_pages), .root = root };
+    self.* = .{ .allocator = allocator, .log = log, .objects = objects, .index = try s.TreeStore.init(allocator, objects, resident_pages), .root = root };
 }
 
 pub fn deinit(self: *Self) void {
