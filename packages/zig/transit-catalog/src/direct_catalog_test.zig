@@ -13756,3 +13756,76 @@ test "client token truncate fences stale resets, quota and DELETE rights and pre
     defer view.deinit();
     try t.expectEqual(@as(u64, 1), view.table.root.live_rows);
 }
+
+test "one read-only Table freezes empty preparation without spending a cleanup step" {
+    const Scenario = enum { unit, lost_freeze, lost_decision, revoked, serializable, multiple };
+    for (std.enums.values(Scenario)) |scenario| {
+        var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+        defer wal.deinit();
+        var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+        defer objects.deinit();
+        var access: Access = .{};
+        const op: p.DataLifecycle.Operation = .{ .scope = scope, .principal = 1, .operation = 9600 };
+        const key = blk: {
+            var catalog = try owner(&wal, &objects);
+            defer catalog.deinit();
+            try catalog.initialize(access.policy());
+            const count: usize = if (scenario == .multiple) 2 else 1;
+            for (0..count) |i| {
+                const create = try creation(10 + i, 100 + i, if (i == 0) "first" else "second");
+                _ = try catalog.admit(create, access.policy());
+                _ = try catalog.perform(create.binding, access.policy());
+            }
+            const template = try transactionToken(&catalog, 9500, 2, 0);
+            const request: c.DirectTransactionRequest.Begin = .{
+                .key = template.key,
+                .fingerprint = template.fingerprint,
+                .operation = template.intent.transaction.begin.identity.begin,
+                .namespace = 1,
+                .mode = if (scenario == .serializable) .serializable else .read_only,
+                .deadline = null,
+                .execution = null,
+                .selection = .authorized_catalog_objects,
+                .limits = c.DirectTransaction.default_limits,
+                .budget = template.budget,
+            };
+            const receipt = try catalog.beginTransaction(request, access.policy());
+            const selected = try catalog.acquireTransaction(request.key, access.policy());
+            try t.expectEqual(count, selected.cut.sources.count);
+            const before = catalog.store.root.next_lsn;
+            if (scenario == .lost_freeze or scenario == .lost_decision or scenario == .revoked) {
+                catalog.lose_transaction_reply = true;
+                try t.expectError(error.LostAcknowledgement, catalog.settleTransaction(request.key, op, .commit, 1, access.policy()));
+                try t.expectEqual(before + 1, catalog.store.root.next_lsn);
+                if (scenario == .lost_decision) {
+                    try t.expectError(error.LostAcknowledgement, catalog.settleTransaction(request.key, op, .commit, 1, access.policy()));
+                    try t.expectEqual(before + 1, catalog.store.root.next_lsn);
+                }
+                try t.expectEqual(@as(u64, if (scenario == .lost_decision) 2 else 1), try wal.tailLsn(receipt.coordination.?));
+            } else {
+                const status = try catalog.settleTransaction(request.key, op, .commit, 1, access.policy());
+                try t.expect(!status.cleanup_complete);
+                if (scenario == .multiple) {
+                    try t.expect(status.observation == .preparing);
+                } else {
+                    try t.expectEqual(.committed, status.observation.decided.outcome);
+                    try t.expectEqual(before + @as(u64, if (scenario == .unit) 2 else 3), catalog.store.root.next_lsn);
+                }
+            }
+            break :blk request.key;
+        };
+        var reopened = try owner(&wal, &objects);
+        defer reopened.deinit();
+        try reopened.recover();
+        if (scenario == .revoked) {
+            access.denied_privileges = .{ .id = 110, .mask = a.select };
+            try t.expectError(error.CatalogDenied, reopened.settleTransaction(key, op, .commit, 2, access.policy()));
+            access.denied_privileges = null;
+            try t.expect((try reopened.inspectTransaction(key, access.policy())).observation == .preparing);
+        }
+        const status = try reopened.settleTransaction(key, op, if (scenario == .lost_decision) .abort else .commit, 8, access.policy());
+        try t.expect(status.cleanup_complete);
+        try t.expectEqual(.committed, status.observation.decided.outcome);
+        try t.expectEqualDeep(status, try reopened.settleTransaction(key, op, .abort, 1, access.policy()));
+    }
+}
