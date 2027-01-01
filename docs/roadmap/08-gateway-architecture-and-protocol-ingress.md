@@ -849,19 +849,26 @@ p50 and p95 in each matched case. Compare both against the absolute
 target. Preserve all stronger native evidence. A client can win the
 comparison while both miss the target.
 
-In a shared ext4 development run, the [installed SQL driver](../../tests/performance/console/installed_sql.py)
-checked 100 warm reads per client. Between `d2a626d28` and the runtime
-in `fb20a5c19`, native p50/p95 fell from 26.29/33.35 to 18.02/22.69 ms
-and PostgreSQL from 20.09/29.46 to 14.87/20.23 ms. A separate probe
-counted eight local Table calls and zero foreground syncs for a point read.
-Measure these exchanges and current authorization independently of WAL work.
+The [installed SQL driver](../../tests/performance/console/installed_sql.py)
+compared `d2a626d28` with `9d20a8ee2` on shared ext4 NVMe storage.
+Warm runs checked 100 reads per client and revision. Mixed runs used
+two rounds of ten sweeps twice in opposite build order. Pool the 40
+raw observations per mixed case, including release. All restarts passed.
 
-In a two-sample diagnostic on the latter runtime, native one-read
-transactions took up to 3,472 ms. Changed INSERT and UPDATE took up to
-225 and 236 ms. These maxima under variable load cannot rank write
-paths. The earlier nested inventory sync trial hit an authority timeout
-and was withdrawn. Retain the ordered barrier and test cancellation,
-cleanup and lost replies before reconsidering overlap.
+| p50 / p95 (ms) | Native base | Native candidate | PostgreSQL base | PostgreSQL candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Warm point read | 26.29 / 33.35 | 17.26 / 21.69 | 20.09 / 29.46 | 14.46 / 17.90 |
+| One-read transaction | 1,464 / 1,645 | 1,339 / 1,844 | 1,454 / 1,579 | 1,334 / 1,757 |
+| Changed INSERT | 174 / 203 | 165 / 191 | 169 / 198 | 165 / 233 |
+| Changed UPDATE | 214 / 237 | 210 / 276 | 206 / 232 | 210 / 295 |
+
+Warm reads improved. A separate probe saw eight local Table calls and
+zero foreground syncs on that path. Transaction p95 moved in opposite
+directions across the two comparisons. BEGIN and COMMIT consumed a
+median 94% of the candidate one-read interval on both clients. Prioritize
+these boundaries and preserve independent readback timings. All absolute
+targets remain open. The earlier nested inventory sync trial hit an
+authority timeout and was withdrawn. Retain the ordered barrier.
 
 **First review — attribute before changing the path**
 
