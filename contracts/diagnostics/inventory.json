@@ -51460,6 +51460,8 @@
         "TransitLog.zig",
         "TransitObjectStore.zig",
         "TreeStore.zig",
+        "builtin",
+        "cut_redo_test.zig",
         "transit_document"
       ]
     },
