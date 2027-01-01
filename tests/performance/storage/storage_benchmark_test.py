@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 import tempfile
+from performance.storage import sync_control
 import performance.storage.storage_benchmark as driver
 import performance.storage.storage_ingest_benchmark as ingestion
 import storage.local.storage_growth as growth
@@ -275,6 +276,31 @@ class GrowthReports(unittest.TestCase):
             bad['record']['phases'][-1]['counters']['wal_appends'] = 1
             with self.assertRaises(ValueError):
                 growth.validate(bad, owner, 32, 'verify', limit)
+
+
+class SyncControlTests(unittest.TestCase):
+    def test_pairs_are_observed_and_required(self):
+        records = [dict(mode='fixed-data', round=i, writes_ns=[3] * sync_control.COUNT,
+                        pairs_ns=[9] * (sync_control.COUNT // 2)) for i in range(sync_control.ROUNDS)]
+        self.assertEqual(sync_control.summary(records, 'fixed-data')['pairs_ns']['p95'], 9)
+        with self.assertRaises(ValueError):
+            sync_control.summary(records[1:], 'fixed-data')
+        records[0]['pairs_ns'].pop()
+        with self.assertRaises(ValueError):
+            sync_control.summary(records, 'fixed-data')
+
+    def test_direct_support_cannot_change_during_a_comparison(self):
+        rows = [dict(mode='fixed-direct', round=i, unavailable='EINVAL') for i in range(sync_control.ROUNDS)]
+        self.assertTrue(sync_control.summary(rows, 'fixed-direct')['unavailable'])
+        del rows[0]['unavailable']
+        with self.assertRaises(ValueError):
+            sync_control.summary(rows, 'fixed-direct')
+
+    def test_short_write_is_terminal(self):
+        with patch.object(sync_control.os, 'pwrite', return_value=3) as write:
+            with self.assertRaises(OSError):
+                sync_control.write(0, b'abcd', 0, False)
+            write.assert_called_once()
 
 
 if __name__ == '__main__':

@@ -222,3 +222,28 @@ construction, with bounded readback below 11 MiB virtual. Neither smoke result
 establishes the full growth matrix. The driver and its file inventory/value
 oracle run outside the child limit, and the report retains host memory size;
 data exceeding a process ceiling must not be described as exceeding host RAM.
+
+## File synchronization
+
+In the development shell, choose an existing mount and a fresh report.
+
+```sh
+mkdir -p .cache/storage
+just test storage-sync --parent /var/tmp --output .cache/storage/sync.jsonl
+```
+
+Run alone. Record the device, firmware, free space, write cache reporting,
+filesystem features and mount options with each result. Repeat on native
+ext4 and XFS on comparable hardware before drawing filesystem conclusions.
+Only a terminal `complete` record supplies summaries. Keep failed attempts.
+An unavailable direct mode has no latency estimate.
+
+Each of eight rotating rounds writes 64 successive positions in a fresh
+file per mode. Growing files start empty. Fixed files are written and synced
+in full before timing. Each 4 KiB write waits for full sync, data sync or
+an aligned direct data-synchronous write. The group uses one buffered 64 KiB
+write and one data sync for sixteen ready records. Pair times include both
+serial waits. Summaries use pooled nearest ranks. Readback after reopening
+checks the bytes. This isolates the filesystem cost without database work,
+rotation, frontier updates, group formation or a simulated power failure.
+Use the [installed SQL controls](../console/installed_sql.md) separately.
