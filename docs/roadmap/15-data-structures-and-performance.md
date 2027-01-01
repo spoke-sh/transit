@@ -190,11 +190,14 @@ This is a design and measurement sequence. Existing release gates still apply.
   original catalog after interrupted materialization. A separate
   [disk recovery test](../../tests/storage/local/direct_collection.zig)
   restores the pin, catalog and allocation inventory under one local owner.
-  It retries after quota refusal and partial replay, checks the original
-  token, then interrupts collection and reopens after reclamation. The
-  journal remains separate. Reserve replay space before acceptance and
-  fence collection against unfinished replay before changing the production
-  format or the ordered inventory barrier.
+  The [offline experiment](../../packages/zig/transit-backend-local/src/cut_replay_test.zig)
+  reserves the separate journal and remaining replay work before acceptance.
+  It excludes collection, refuses a one-byte deficit and finishes at the
+  original ceiling after a failed marker sync and partial replay. The test
+  checks the original token across interrupted collection. Next prove
+  startup discovery, bounded cleanup of interrupted files, live fencing
+  and terminal settlement. Keep the current format and inventory barrier
+  until those checks and the definition cutover are complete.
 - [ ] Compare initialized segments and aligned direct data-synchronous
   writes with buffered positional I/O on consumer storage. Test ext4 and
   XFS where available. Qualify on the actual mount. Retain a buffered path

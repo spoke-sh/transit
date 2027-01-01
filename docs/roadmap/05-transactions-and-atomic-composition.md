@@ -69,8 +69,10 @@ checks, durable decisions and original-token recovery in their existing
 owners. The disposable disk test recovers one acquired cut through
 rotation and interrupted replay. The local allocation owner also
 recovers the original token across collection after materialization.
-Keep the production writer unchanged until replay has reserved space
-and maintenance fencing. Prove the terminal decision separately.
+The offline test reserves journal and replay space before acceptance,
+excludes collection and restores missing markers from the verified
+allocation suffix. Before changing the writer, prove live admission,
+recovery before service and the terminal decision separately.
 
 ### Database runtime handoff
 

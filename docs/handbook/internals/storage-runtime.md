@@ -211,7 +211,12 @@ fence until completion. A failed
 group can leave a visible subset of complete private objects; it returns no page
 references and installs no new publication confirmations. Exact retries repeat
 the required barriers, and quota reservations remain charged after uncertainty.
-This grouping changes neither stored bytes nor the accepting owner or decision.
+The [local owner](../../../packages/zig/transit-backend-local/src/Backend.zig)
+checks missing data bytes before waiting for the direct-data inventory lock.
+With that lock held it charges the payloads and required inventory records
+together. A quota refusal leaves the charge and queue unchanged. The same
+rule applies to one object. Each batch has its own reservation, so earlier
+batches can remain on disk if a later batch fails.
 [`AllocationJournal`](../../../packages/zig/transit-backend-local/src/AllocationJournal.zig)
 checks cancellation before the inventory append, then protects that single
 bounded WAL batch through its durability barriers. Protection ends before
