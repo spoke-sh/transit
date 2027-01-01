@@ -109,6 +109,12 @@ pub fn prepare(host: *g.Session, sql: []const u8) !?Self {
     if (first.tag != .word or (!std.ascii.eqlIgnoreCase(first.text, "SHOW") and
         !std.ascii.eqlIgnoreCase(first.text, "DESCRIBE") and
         !std.ascii.eqlIgnoreCase(first.text, "EXPLAIN"))) return null;
+    return prepareInspection(host, sql);
+}
+
+// Keep the inspection planner and its large temporary values off the stack
+// of ordinary statements.
+noinline fn prepareInspection(host: *g.Session, sql: []const u8) !?Self {
     if (try g.database.SourceSql.parse(host.allocator, sql, host.dialect)) |parsed_value| {
         var parsed = parsed_value;
         defer parsed.deinit();
