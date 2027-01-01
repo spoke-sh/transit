@@ -870,6 +870,14 @@ these boundaries and preserve independent readback timings. All absolute
 targets remain open. The earlier nested inventory sync trial hit an
 authority timeout and was withdrawn. Retain the ordered barrier.
 
+The [local session](../../packages/zig/transit-sql-service/src/Session.zig)
+can check identity in a fresh signed schema response when both routes
+share one local owner. Cold and split routes retain the identity query.
+Check revocation and a changed credential epoch before timing this path.
+Count the saved owner exchange separately from [read-only settlement](05-transactions-and-atomic-composition.md#publication-cost).
+The latter saves one catalog publication for an eligible single Table.
+Neither change establishes a latency bound.
+
 **First review — attribute before changing the path**
 
 - [ ] Extend the [installed read counters](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read)

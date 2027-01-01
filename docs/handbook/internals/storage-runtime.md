@@ -1937,6 +1937,14 @@ unchanged policy epoch, actual Table preparation acceptance and immutable data
 availability. A single coordination-log append decides the attempt. Read-only
 transactions retain their common cut without requiring current data versions.
 
+For a read-only commit with one Table, no writes and no execution
+condition, the catalog seals the empty preparation directory with the
+frozen attempt. This consumes one preparation step and saves a separate
+catalog publication. Current authorization and participant checks still
+precede the decision. A caller with one step can observe a decision with
+cleanup pending. Recovery consults the original coordinator log even if
+the decision reply was lost.
+
 Table resolution reopens the actual journal and checks prepared-directory
 membership before accepting private data roots. Abort clears the barrier without
 publishing those roots. A crash between participant finalizations leaves a

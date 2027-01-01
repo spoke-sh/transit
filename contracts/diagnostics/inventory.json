@@ -5697,7 +5697,7 @@
       },
       "open_error_set_uses": 15,
       "propagation": {
-        "try": 3139,
+        "try": 3141,
         "catch": 40
       },
       "imports": [
