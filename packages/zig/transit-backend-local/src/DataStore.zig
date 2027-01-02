@@ -47,16 +47,24 @@ fn appendImpl(self: *Self, id: u64, expected: ?u64, writer: u64, policy: u64, ki
     if (expected == null) return error.DataExpectationRequired;
     try self.backend.mutex.lock(self.backend.io);
     defer self.backend.mutex.unlock(self.backend.io);
-    const current = try Store.currentHeadLocked(self.backend);
+    const charge = try appendChargeLocked(self.backend, id, expected.?, writer, policy, payload.len);
+    try self.backend.reserve(charge, self.control);
+    self.observe.metrics.request_payload_bytes +|= payload.len;
+    return self.backend.wal.log().append(id, expected, writer, policy, kind, payload);
+}
+
+/// The caller holds the owner mutex through both validation and publication.
+pub fn appendChargeLocked(owner: *Backend, id: u64, expected: u64, writer: u64, policy: u64, size: usize) !usize {
+    try partition(id);
+    const current = try Store.currentHeadLocked(owner);
     if (writer != current.storage_epoch) return error.StaleStorageEpoch;
     if (policy != current.authorization.revision + 1) return error.AuthorizationChanged;
-    const value_log = self.backend.wal.log();
-    if (try value_log.tail(id) != expected.?) return error.WalLsnConflict;
-    if (payload.len > Log.max_payload_bytes) return error.WalPayloadTooLarge;
-    try self.backend.reserve(Log.alignedFrameSize(payload.len) + 128, self.control);
-    self.observe.metrics.request_payload_bytes +|= payload.len;
-    return value_log.append(id, expected, writer, policy, kind, payload);
+    const value_log = owner.wal.log();
+    if (try value_log.tail(id) != expected) return error.WalLsnConflict;
+    if (size > Log.max_payload_bytes) return error.WalPayloadTooLarge;
+    return Log.alignedFrameSize(size) + 128;
 }
+
 fn read(context: *anyopaque, allocator: std.mem.Allocator, id: u64, from: u64, count: usize) !Log.Log.OwnedBatch {
     const self = erased(context);
     return self.observe.run(self.backend.io, "data.read", readImpl, .{ self, allocator, id, from, count });

@@ -66,11 +66,33 @@ coordinates physical publication experiments. The catalog batches
 [private directory writes](../handbook/internals/storage-runtime.md)
 before acquisition and settlement progress. Keep pin acceptance, authority
 checks, durable decisions and original-token recovery in their existing
-owners. The disposable disk test recovers one acquired cut through
+owners. The [one read-only Table test](../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
+checks two catalog advances through decision with one step. The empty
+preparation directory now travels with the frozen attempt. Lost freeze
+and decision replies, denial on restart, serializable access and multiple
+Tables are separate controls. Cleanup retains its own step.
+
+The statement completion test interrupts a group of five workspace
+objects after one write. Reopening retains the pending statement.
+After retry and a lost reply the same provisional result is visible
+only inside the transaction. Keep the per-write charge and drain
+before publishing the token.
+
+The disposable disk test recovers one acquired cut through
 rotation and interrupted replay. The local allocation owner also
 recovers the original token across collection after materialization.
-Keep the production writer unchanged until replay has reserved space
-and maintenance fencing. Prove the terminal decision separately.
+The [offline test](../../tests/storage/local/direct_collection.zig)
+reserves journal and replay space before acceptance. A fresh owner
+discovers the cut on disk before engine open. Replay checks the ordered
+allocation suffix and restores missing markers. Live admission, service
+startup and the terminal decision still need separate recovery proofs.
+
+The [coordinator recovery test](../../packages/zig/transit-catalog/src/direct_catalog_test.zig)
+restores mismatched owner prefixes in memory. A projected decision
+requires an identical journal decision before retry or cleanup. Losing
+the journal suffix or substituting a valid opposite outcome stops both
+commit and abort retries before any append. A complete restore returns
+the original result. Keep this control when changing publication order.
 
 ### Database runtime handoff
 

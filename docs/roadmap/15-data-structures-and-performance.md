@@ -190,11 +190,19 @@ This is a design and measurement sequence. Existing release gates still apply.
   original catalog after interrupted materialization. A separate
   [disk recovery test](../../tests/storage/local/direct_collection.zig)
   restores the pin, catalog and allocation inventory under one local owner.
-  It retries after quota refusal and partial replay, checks the original
-  token, then interrupts collection and reopens after reclamation. The
-  journal remains separate. Reserve replay space before acceptance and
-  fence collection against unfinished replay before changing the production
-  format or the ordered inventory barrier.
+  The [offline experiment](../../packages/zig/transit-backend-local/src/cut_replay_test.zig)
+  reserves journal and replay space together. On reopen it discovers
+  one untrimmed journal under the exclusive root and checks up to 64
+  prefix frames against the catalog. It distinguishes an unfinished cut
+  from an applied one by verifying the actual publication. Recovery fits
+  the original quota after failures at the inventory and content barriers.
+  A 128 KiB control needs credit for verified data and checksum links
+  when the descriptor is missing. Only the disposable profile reserves
+  temporary names. Each pass inspects at most 4,096 entries and removes
+  up to eight names before requiring another reopen. The original token
+  survives interrupted collection. Next prove live fencing, retention
+  and terminal settlement. Keep the current format and inventory barrier
+  until those checks and the definition cutover are complete.
 - [ ] Compare initialized segments and aligned direct data-synchronous
   writes with buffered positional I/O on consumer storage. Test ext4 and
   XFS where available. Qualify on the actual mount. Retain a buffered path
@@ -212,6 +220,11 @@ This is a design and measurement sequence. Existing release gates still apply.
   work behind the decision only with a bounded replay suffix, verified
   checkpoints, retention floors, backpressure and reserved recovery space.
   Preserve the original snapshot and recheck rights before disclosure.
+  [Control scans](../../packages/zig/transit-core/src/catalog.zig) reuse
+  decoded grants and required associations within the existing 16 slots
+  per root. The [installed comparison](08-gateway-architecture-and-protocol-ingress.md#installed-sql-latency-plan)
+  improved warm reads. Check eviction under larger active policies before
+  changing capacity.
 - [ ] Validate compatible commands in order and share a flush across ready
   commands without waiting for another caller. Acknowledge only the
   confirmed contiguous prefix. Compare bounded workers with `io_uring`

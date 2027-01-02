@@ -4082,6 +4082,11 @@ fn transactionStatementBounded(self: *Self, progress: c.DirectClientToken.Progre
     const outcome = try evaluator.execute(request.statement, intent.request, write_fence.guard());
     const next_table = evaluator.state();
     try next_table.validate();
+    // The table state, result and their index pages have one publication
+    // boundary. Keep the logical byte meter above this private buffer.
+    // The index already uses staging.objects(), so it sees these writes.
+    var batch: s.ObjectStaging = undefined;
+    staging.underlying = batch.start(self.allocator, self.data_objects);
     const table_record = try TransactionWorkspace.stage(staging.objects(), record_scope, TransactionWorkspace.table_format, next_table);
     head.tables = try TransactionWorkspace.put(&index, head.tables, request.binding.target.object, table_record, self.options.index_work_bytes);
     const completed: TransactionWorkspace.StatementCompletion = .{ .state = .{ .request = request, .outcome = outcome } };
@@ -4090,7 +4095,7 @@ fn transactionStatementBounded(self: *Self, progress: c.DirectClientToken.Progre
     head.statements = try TransactionWorkspace.put(&index, head.statements, request.statement.sequence, result_record, self.options.index_work_bytes);
     head.pending = null;
     try check(read_fence.guard());
-    try self.publishTransactionWorkspace(progress, &head, &staging, write_fence.guard());
+    try self.publishWorkspace(progress, &head, &staging, write_fence.guard(), &batch);
     try check(read_fence.guard());
     return outcome;
 }
@@ -4834,6 +4839,10 @@ fn executeTransactionBatchBounded(self: *Self, progress: c.DirectClientToken.Pro
 }
 
 pub fn publishTransactionWorkspace(self: *Self, prior: c.DirectClientToken.Progress, head: *TransactionWorkspace.Head, staging: *TransactionWorkspace.Staging, current: P.Guard) !void {
+    return self.publishWorkspace(prior, head, staging, current, null);
+}
+
+fn publishWorkspace(self: *Self, prior: c.DirectClientToken.Progress, head: *TransactionWorkspace.Head, staging: *TransactionWorkspace.Staging, current: P.Guard, batch: ?*s.ObjectStaging) !void {
     // Reserve the fixed metadata ceiling before staging. This conservative
     // charge includes header growth without a self-referential byte count.
     const charge = try std.math.add(u64, staging.used, TransactionWorkspace.max_bytes);
@@ -4847,6 +4856,7 @@ pub fn publishTransactionWorkspace(self: *Self, prior: c.DirectClientToken.Progr
     head.charged_bytes = charge;
     try head.validate(progress);
     progress.record = try TransactionWorkspace.stage(staging.objects(), prior.receipt.binding.key.scope(), TransactionWorkspace.head_format, head.*);
+    if (batch) |group| try group.flush();
     var index_batch: s.TreeStore.Batch = .{};
     try self.store.index.beginBatch(self.options.index_work_bytes, &index_batch);
     defer self.store.index.end();
@@ -5415,7 +5425,7 @@ fn publishTransactionControl(self: *Self, progress: *c.DirectClientToken.Progres
     try check(guard_value);
 }
 
-fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, operation: d.Operation, command: TransactionControl.Command, guard_value: P.Guard) !TransactionControl.State {
+fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, operation: d.Operation, command: TransactionControl.Command, guard_value: P.Guard, remaining: *u16) !TransactionControl.State {
     if (progress.record != null and progress.record.?.format == TransactionControl.format) {
         const control = try TransactionControl.load(self.allocator, self.data_objects, progress.*);
         if (!std.meta.eql(control.binding.attempt.operation, operation)) return error.TransactionIdentityConflict;
@@ -5441,6 +5451,7 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
     if (head) |value| if (value.logs) |directory| try private_logs.restore(directory);
     var index = try s.TreeStore.init(self.allocator, self.data_objects, self.options.resident_pages);
     defer index.deinit();
+    var read_table: ?s.TransactionDirectory.Cursor = null;
     var after: ?s.TransactionDirectory.Cursor = null;
     while (true) {
         const page = try selected.page(after);
@@ -5454,6 +5465,7 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
             }
             const guard_basis = try selected_guard.requirePagedState();
             const private = if (head) |value| try TransactionWorkspace.get(s.TableWorkspace.State, self.allocator, &index, value.tables, entry_value.object().object, progress.receipt.binding.key.scope(), TransactionWorkspace.table_format) else null;
+            if (private == null and selected_guard.state.kind == .table) read_table = entry_value.cursor();
             try participants.put(.{ .participant = .{ .state = .{ .kind = selected_guard.state.kind, .guard = guard_basis, .access = if (private != null) .write else .read } } });
         };
         after = page.next orelse break;
@@ -5469,11 +5481,25 @@ fn freezeTransaction(self: *Self, progress: *c.DirectClientToken.Progress, opera
         .last_statement = if (head) |value| value.last_statement else 0,
     } };
     try binding.validate();
+    var control: TransactionControl.State = .{ .definition = p.Growth.current_definition, .revision = progress.revision, .binding = binding, .abort_requested = command == .abort, .workspace = head, .preparations = null, .prepared_after = null, .preparation_complete = false, .decision = null, .cleanup_after = null, .cleanup_complete = false };
+    // A single read-only Table has no participant preparation to
+    // install. Seal the empty directory with the frozen attempt. This
+    // records no decision and grants no access. Settlement still checks
+    // the selected Table and current privileges before journal.commit.
+    if (command == .commit and begin.mode == .read_only and begin.execution == null and
+        binding.attempt.participants.count == 1 and binding.attempt.writes == 0 and read_table != null)
+    {
+        var empty = try s.TransactionDirectory.init(self.allocator, directories, begin.identity, .preparations, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
+        defer empty.deinit();
+        control.preparations = try empty.seal();
+        control.prepared_after = read_table;
+        control.preparation_complete = true;
+        remaining.* -= 1;
+    }
     // The attempt claim may outlive this call, including a lost reply.
     try staging.flush();
     try check(guard_value);
     try c.OperationBinding.claimTransactionAttempt(self.allocator, self.data_objects, binding);
-    var control: TransactionControl.State = .{ .definition = p.Growth.current_definition, .revision = progress.revision, .binding = binding, .abort_requested = command == .abort, .workspace = head, .preparations = null, .prepared_after = null, .preparation_complete = false, .decision = null, .cleanup_after = null, .cleanup_complete = false };
     try self.publishTransactionControl(progress, &control, guard_value, null);
     return control;
 }
@@ -5491,11 +5517,19 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
     const guard_value = publication.guard();
     try check(guard_value);
     var progress = admitted;
-    var control = try self.freezeTransaction(&progress, operation, command, guard_value);
+    var remaining = steps;
+    var control = try self.freezeTransaction(&progress, operation, command, guard_value, &remaining);
     if (control.cleanup_complete) return;
     const begin = control.binding.begin;
     var journal = try s.TransactionDecisionLog.init(self.allocator, self.data_log, self.data_objects, progress.receipt.coordination.?, control.binding);
     try journal.recover();
+    // A catalog projection can lag a durable decision after a lost
+    // reply. The reverse means recovery evidence is missing or divergent.
+    // Check before freeze can append, and before resolving or releasing
+    // any participant on the strength of the projected decision.
+    if (control.decision) |known| {
+        if (journal.decision == null or !std.meta.eql(known, journal.decision.?)) return error.InvalidTransactionControl;
+    }
     journal.lose_reply = self.lose_transaction_reply;
     try journal.freeze(guard_value);
     var participants = try s.TransactionDirectory.init(self.allocator, self.data_objects, begin.identity, .participants, begin.limits.participants, self.options.resident_pages, self.options.index_work_bytes);
@@ -5504,9 +5538,9 @@ fn settleTransactionBounded(self: *Self, admitted: c.DirectClientToken.Progress,
     if (ReadWork != void) {
         ReadWork.observe("advances", 1);
         ReadWork.observe("allowance", steps);
+        if (remaining < steps) ReadWork.observe("prepared", steps - remaining);
         timer.next(.decision);
     }
-    var remaining = steps;
     if (journal.decision == null and (command == .abort or control.abort_requested)) {
         if (!control.abort_requested) {
             control.abort_requested = true;

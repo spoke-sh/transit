@@ -15,6 +15,11 @@ pub const CutRedo = struct {
 
     frame: Log.Frame,
     objects: []const Put,
+    inventory: ?Inventory = null,
+
+    /// The exclusive disk experiment binds the exact inventory prefix
+    /// and the subset which still needs a creation or reuse record.
+    pub const Inventory = struct { tail: u64, cursor: u64, activity: u64, missing: u32 };
 
     pub fn append(wal: *Wal, frame: Log.Frame) !void {
         const h = frame.header;
@@ -83,13 +88,17 @@ pub const CutRedo = struct {
         try file.sync(t.io);
     }
 
-    // An independent frontier authenticates the complete bounded set. A
-    // durable implementation also needs the allocation inventory and quotas.
+    // An independent frontier authenticates the complete bounded set.
     pub fn encode(self: @This(), buffer: []u8) ![]const u8 {
         if (self.objects.len > max_objects or buffer.len > limit) return error.InvalidCutRedo;
         const h = self.frame.header;
         var writer = std.Io.Writer.fixed(buffer);
         try writer.writeInt(u16, @intCast(self.objects.len), .little);
+        try writer.writeByte(@intFromBool(self.inventory != null));
+        if (self.inventory) |base| {
+            inline for (.{ "tail", "cursor", "activity" }) |field| try writer.writeInt(u64, @field(base, field), .little);
+            try writer.writeInt(u32, base.missing, .little);
+        }
         for (self.objects) |item| {
             try writer.writeInt(u16, @intCast(item.key.len), .little);
             try writer.writeInt(u32, @intCast(item.bytes.len), .little);
@@ -109,6 +118,20 @@ pub const CutRedo = struct {
         var reader = std.Io.Reader.fixed(input);
         const count = try reader.takeInt(u16, .little);
         if (count > max_objects) return error.InvalidCutRedo;
+        const inventory: ?Inventory = switch (try reader.takeByte()) {
+            0 => null,
+            1 => .{
+                .tail = try reader.takeInt(u64, .little),
+                .cursor = try reader.takeInt(u64, .little),
+                .activity = try reader.takeInt(u64, .little),
+                .missing = try reader.takeInt(u32, .little),
+            },
+            else => return error.InvalidCutRedo,
+        };
+        if (inventory) |base| {
+            if (base.cursor > base.tail or base.activity > base.tail or
+                (count < max_objects and (base.missing >> @intCast(count)) != 0)) return error.InvalidCutRedo;
+        }
         for (puts[0..count], 0..) |*item, index| {
             const key_len = try reader.takeInt(u16, .little);
             const length = try reader.takeInt(u32, .little);
@@ -126,6 +149,6 @@ pub const CutRedo = struct {
         const suffix = reader.buffered();
         const decoded = try Log.decodeFrame(suffix);
         if (decoded.consumed_bytes != suffix.len or decoded.frame.header.kind != .catalog_ddl) return error.InvalidCutRedo;
-        return .{ .frame = decoded.frame, .objects = puts[0..count] };
+        return .{ .frame = decoded.frame, .objects = puts[0..count], .inventory = inventory };
     }
 };

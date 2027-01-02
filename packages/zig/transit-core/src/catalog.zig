@@ -195,6 +195,20 @@ pub const RecordCache = struct {
         }
         return try decode(T, value);
     }
+    // A page hit still checks the range and cursor. Reuse the bounded
+    // point cache only for previously decoded immutable control records.
+    // A different requested type must parse the original bytes again.
+    fn readScan(self: *RecordCache, comptime T: type, entry: *const pages.Entry) !T {
+        for (&self.entries) |*slot| if (slot.*) |*cached| {
+            if (!std.mem.eql(u8, cached.key.slice(), entry.key.slice())) continue;
+            if (cached.value == null or !std.mem.eql(u8, cached.value.?.slice(), entry.value.slice())) return error.InvalidCatalogSnapshot;
+            return (try self.read(T, cached)).?;
+        };
+        const slot = &self.entries[self.next];
+        slot.* = .{ .key = entry.key, .value = entry.value };
+        self.next = (self.next + 1) % capacity;
+        return (try self.read(T, &slot.*.?)).?;
+    }
     fn select(self: *RecordCache, root: ?pages.Reference) void {
         if (!std.meta.eql(root, self.root)) {
             self.entries = @splat(null);
@@ -413,7 +427,7 @@ pub fn Catalog(comptime Store: type) type {
                 for (&scans.entries) |*slot| if (slot.*) |*cached| {
                     if (std.meta.eql(cached.range, range) and std.meta.eql(cached.after, after)) {
                         scans.hits +|= 1;
-                        return decodePage(T, prefix, &cached.page);
+                        return self.decodePage(T, prefix, &cached.page, true);
                     }
                 };
                 scans.misses +|= 1;
@@ -428,14 +442,17 @@ pub fn Catalog(comptime Store: type) type {
                 scans.entries[scans.next] = .{ .range = range, .after = after, .page = page };
                 scans.next = (scans.next + 1) % ControlScanCache.capacity;
             }
-            return decodePage(T, range.prefix(), &page);
+            return self.decodePage(T, range.prefix(), &page, cache != null);
         }
-        fn decodePage(comptime T: type, prefix: pages.Key, page: *const pages.Slice) !Batch(T) {
+        fn decodePage(self: *const Self, comptime T: type, prefix: pages.Key, page: *const pages.Slice, control: bool) !Batch(T) {
+            const cache = if (control and (T == p.Growth.Association or T == p.Authorization.Grant)) self.record_cache else null;
+            if (cache) |records| records.select(self.snapshot.root);
             var result: Batch(T) = .{};
             for (&page.entries, 0..) |*slot, i| if (slot.*) |*entry| {
                 if (!std.mem.startsWith(u8, entry.key.slice(), prefix.slice())) return result;
                 try validateKey(&entry.key);
-                result.records[i] = .{ .key = entry.key, .value = try decode(T, &entry.value) };
+                const value = if (cache) |records| try records.readScan(T, entry) else try decode(T, &entry.value);
+                result.records[i] = .{ .key = entry.key, .value = value };
             };
             result.next = page.next;
             return result;

@@ -175,6 +175,14 @@ their native polling; this reduces competition with current authorization reads 
 admission limits. Progress still requires available storage, current worker
 rights and eventual scheduling. Backoff supplies no latency guarantee.
 
+[SQL sessions](../../../packages/zig/transit-sql-service/src/Session.zig)
+check the credential file on each admission. Opening a session uses a
+signed native identity query. An established session with both routes on
+the same local owner can check principal, login role and credential epoch
+against the verified subject of a fresh schema check. A split route or
+remote owner still needs the identity query. Activation, readiness and
+disclosure checks remain separate.
+
 This design chooses retained enrollment over deleting accounts on configuration
 removal, and explicit authorization over reconciling desired grants on every
 start. The costs are additional private recovery records, visible enrollment

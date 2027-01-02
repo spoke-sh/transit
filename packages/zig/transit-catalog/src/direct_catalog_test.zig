@@ -13756,3 +13756,213 @@ test "client token truncate fences stale resets, quota and DELETE rights and pre
     defer view.deinit();
     try t.expectEqual(@as(u64, 1), view.table.root.live_rows);
 }
+
+test "one read-only Table freezes empty preparation without spending a cleanup step" {
+    const Scenario = enum { unit, lost_freeze, lost_decision, revoked, serializable, multiple };
+    for (std.enums.values(Scenario)) |scenario| {
+        var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+        defer wal.deinit();
+        var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+        defer objects.deinit();
+        var access: Access = .{};
+        const op: p.DataLifecycle.Operation = .{ .scope = scope, .principal = 1, .operation = 9600 };
+        const key = blk: {
+            var catalog = try owner(&wal, &objects);
+            defer catalog.deinit();
+            try catalog.initialize(access.policy());
+            const count: usize = if (scenario == .multiple) 2 else 1;
+            for (0..count) |i| {
+                const create = try creation(10 + i, 100 + i, if (i == 0) "first" else "second");
+                _ = try catalog.admit(create, access.policy());
+                _ = try catalog.perform(create.binding, access.policy());
+            }
+            const template = try transactionToken(&catalog, 9500, 2, 0);
+            const request: c.DirectTransactionRequest.Begin = .{
+                .key = template.key,
+                .fingerprint = template.fingerprint,
+                .operation = template.intent.transaction.begin.identity.begin,
+                .namespace = 1,
+                .mode = if (scenario == .serializable) .serializable else .read_only,
+                .deadline = null,
+                .execution = null,
+                .selection = .authorized_catalog_objects,
+                .limits = c.DirectTransaction.default_limits,
+                .budget = template.budget,
+            };
+            const receipt = try catalog.beginTransaction(request, access.policy());
+            const selected = try catalog.acquireTransaction(request.key, access.policy());
+            try t.expectEqual(count, selected.cut.sources.count);
+            const before = catalog.store.root.next_lsn;
+            if (scenario == .lost_freeze or scenario == .lost_decision or scenario == .revoked) {
+                catalog.lose_transaction_reply = true;
+                try t.expectError(error.LostAcknowledgement, catalog.settleTransaction(request.key, op, .commit, 1, access.policy()));
+                try t.expectEqual(before + 1, catalog.store.root.next_lsn);
+                if (scenario == .lost_decision) {
+                    try t.expectError(error.LostAcknowledgement, catalog.settleTransaction(request.key, op, .commit, 1, access.policy()));
+                    try t.expectEqual(before + 1, catalog.store.root.next_lsn);
+                }
+                try t.expectEqual(@as(u64, if (scenario == .lost_decision) 2 else 1), try wal.tailLsn(receipt.coordination.?));
+            } else {
+                const status = try catalog.settleTransaction(request.key, op, .commit, 1, access.policy());
+                try t.expect(!status.cleanup_complete);
+                if (scenario == .multiple) {
+                    try t.expect(status.observation == .preparing);
+                } else {
+                    try t.expectEqual(.committed, status.observation.decided.outcome);
+                    try t.expectEqual(before + @as(u64, if (scenario == .unit) 2 else 3), catalog.store.root.next_lsn);
+                }
+            }
+            break :blk request.key;
+        };
+        var reopened = try owner(&wal, &objects);
+        defer reopened.deinit();
+        try reopened.recover();
+        if (scenario == .revoked) {
+            access.denied_privileges = .{ .id = 110, .mask = a.select };
+            try t.expectError(error.CatalogDenied, reopened.settleTransaction(key, op, .commit, 2, access.policy()));
+            access.denied_privileges = null;
+            try t.expect((try reopened.inspectTransaction(key, access.policy())).observation == .preparing);
+        }
+        const status = try reopened.settleTransaction(key, op, if (scenario == .lost_decision) .abort else .commit, 8, access.policy());
+        try t.expect(status.cleanup_complete);
+        try t.expectEqual(.committed, status.observation.decided.outcome);
+        try t.expectEqualDeep(status, try reopened.settleTransaction(key, op, .abort, 1, access.policy()));
+    }
+}
+
+test "transaction statement completion batch remains private across a failed spill and lost reply" {
+    const Objects = s.TransitObjectStore;
+    const Partial = struct {
+        fn put(raw: *anyopaque, items: []const Objects.ImmutablePut, metas: []Objects.ObjectMeta) !void {
+            const store: *s.LocalSegmentStore.LocalSegmentStore = @ptrCast(@alignCast(raw));
+            var records: usize = 0;
+            for (items) |item| {
+                if (std.mem.startsWith(u8, item.key, "direct-records/")) records += 1;
+            }
+            if (records == 3 and items.len == 5) {
+                try store.putImmutableBatch(items[0..1], metas[0..1]);
+                return error.IncompleteWorkspaceBatch;
+            }
+            try store.putImmutableBatch(items, metas);
+        }
+    };
+    var expected: ?c.DirectClientToken.Progress = null;
+    for ([_]bool{ false, true }) |interrupt| {
+        var wal = s.LocalWal.LocalWal.initMemory(t.allocator);
+        defer wal.deinit();
+        var objects = s.LocalSegmentStore.LocalSegmentStore.initMemory(t.allocator);
+        defer objects.deinit();
+        var access: Access = .{};
+        var binding: c.DirectClientToken.Binding = undefined;
+        var request: c.DirectTransactionWorkspace.Request = undefined;
+        var pending: c.DirectClientToken.Progress = undefined;
+        {
+            var catalog = try owner(&wal, &objects);
+            defer catalog.deinit();
+            try catalog.initialize(access.policy());
+            binding = try selectedTransaction(&catalog, &access, 1);
+            _ = try catalog.acquireTransaction(binding.key, access.policy());
+            request = try workspaceRequest(&catalog, &access, binding.key, 10, 1, 500);
+            try t.expectEqual(null, try catalog.admitTransactionStatement(binding.key, request, access.policy()));
+            pending = (try catalog.store.clientTokenState(binding.key)).?;
+            if (interrupt) {
+                const root = catalog.store.root;
+                const original = catalog.data_objects;
+                defer catalog.data_objects = original;
+                var calls = original.vtable.*;
+                calls.putImmutableBatch = Partial.put;
+                catalog.data_objects.vtable = &calls;
+                try t.expectError(error.IncompleteWorkspaceBatch, catalog.executeTransactionStatement(binding.key, request, access.policy()));
+                try t.expectEqualDeep(root, catalog.store.root);
+            }
+        }
+        {
+            var catalog = try owner(&wal, &objects);
+            defer catalog.deinit();
+            try catalog.recover();
+            try t.expectEqualDeep(pending, (try catalog.store.clientTokenState(binding.key)).?);
+            catalog.store.lose_reply = true;
+            try t.expectError(error.LostAcknowledgement, catalog.executeTransactionStatement(binding.key, request, access.policy()));
+        }
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        try catalog.recover();
+        const completed = (try catalog.store.clientTokenState(binding.key)).?;
+        if (expected) |control| try t.expectEqualDeep(control, completed) else expected = completed;
+        const root = catalog.store.root;
+        const outcome = try catalog.executeTransactionStatement(binding.key, request, access.policy());
+        try t.expectEqual(1, outcome.provisional.affected);
+        try t.expectEqualDeep(root, catalog.store.root);
+        try t.expectEqual(1, (try catalog.transactionTableState(binding.key, request.binding.target, access.policy())).root.live_rows);
+        var public = (try resolve(&catalog, &access, "selected_0")).?;
+        defer public.deinit();
+        try t.expectEqual(0, public.table.root.live_rows);
+    }
+}
+
+test "transaction coordinator recovery refuses missing decision evidence before retry or cleanup" {
+    var wal = CutRedo.Wal.initMemory(t.allocator);
+    defer wal.deinit();
+    var objects = CutRedo.Objects.initMemory(t.allocator);
+    defer objects.deinit();
+    var access: Access = .{};
+    const attempt: p.DataLifecycle.Operation = .{ .scope = scope, .principal = 1, .operation = 9700 };
+    var key: c.DirectClientToken.Key = undefined;
+    const decided = blk: {
+        var catalog = try owner(&wal, &objects);
+        defer catalog.deinit();
+        try catalog.initialize(access.policy());
+        key = (try selectedTransaction(&catalog, &access, 1)).key;
+        _ = try catalog.acquireTransaction(key, access.policy());
+        const result = try catalog.settleTransaction(key, attempt, .commit, 1, access.policy());
+        try t.expectEqual(.committed, result.observation.decided.outcome);
+        try t.expect(!result.cleanup_complete);
+        break :blk result.observation.decided;
+    };
+    // Recover each owner from an individually valid prefix, withholding the
+    // last coordination record while retaining its catalog projection.
+    const Case = enum { frozen, empty, opposite, intact };
+    for (std.enums.values(Case)) |scenario| {
+        const retained: u64 = switch (scenario) {
+            .frozen, .opposite => 1,
+            .empty => 0,
+            .intact => 2,
+        };
+        var restored = CutRedo.Wal.initMemory(t.allocator);
+        defer restored.deinit();
+        for (wal.partitions.items) |part| {
+            const count = if (part.partition_id == decided.position.partition) retained else part.next_lsn;
+            try CutRedo.copyPrefix(&wal, &restored, count, part.partition_id);
+        }
+        var catalog = try owner(&restored, &objects);
+        defer catalog.deinit();
+        try catalog.recover();
+        if (scenario == .opposite) {
+            // A fully decodable decision for the same frozen attempt must
+            // also agree with the exact outcome recorded by the catalog.
+            const progress = (try catalog.store.clientTokenState(key)).?;
+            const control = try c.DirectTransactionControl.load(t.allocator, catalog.data_objects, progress);
+            var journal = try s.TransactionDecisionLog.init(t.allocator, restored.log(), objects.objectStore(), decided.position.partition, control.binding);
+            try journal.recover();
+            var view = (try resolve(&catalog, &access, "selected_0")).?;
+            defer view.deinit();
+            var guards = std.heap.ArenaAllocator.init(t.allocator);
+            defer guards.deinit();
+            const aborted = try journal.abort(try access.dataGuard(guards.allocator(), view.properties, 10));
+            try t.expectEqual(.aborted, aborted.outcome);
+        }
+        if (scenario == .intact) {
+            const status = try catalog.settleTransaction(key, attempt, .abort, 1, access.policy());
+            try t.expectEqualDeep(decided, status.observation.decided);
+            try t.expect(status.cleanup_complete);
+            continue;
+        }
+        const appends = restored.appends;
+        const root = catalog.store.root;
+        try t.expectError(error.InvalidTransactionControl, catalog.inspectTransaction(key, access.policy()));
+        try t.expectError(error.InvalidTransactionControl, catalog.settleTransaction(key, attempt, .abort, 1, access.policy()));
+        try t.expectError(error.InvalidTransactionControl, catalog.settleTransaction(key, attempt, .commit, 1, access.policy()));
+        try t.expectEqual(appends, restored.appends);
+        try t.expectEqualDeep(root, catalog.store.root);
+    }
+}

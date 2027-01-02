@@ -795,15 +795,43 @@ test "pinned cut redo rebuilds a real allocation inventory and catalog together 
 fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
     const Redo = s.TestCutRedo;
     const h = input.candidate.frame.header;
+    const Replay = local.TestCutReplay;
     const root = try Fixture.keyPair();
     const genesis: core.growing.Genesis = .{ .realm = input.cfg.scope.realm, .root_key = root.public_key.toBytes(), .max_clock_error_ms = 5 };
     var tmp = t.tmpDir(.{});
     defer tmp.cleanup();
     var base: u64 = undefined;
-    const Step = enum { seed, refuse, partial, replay, recover, collect, collected };
-    for ([_]Step{ .seed, .refuse, .partial, .replay, .recover, .collect, .collected }) |step| {
-        var owner = try local.Backend.open(t.allocator, t.io, tmp.dir, "target", .{});
+    var ceiling: u64 = undefined;
+    var original_charge: usize = undefined;
+    const ReplayFault = struct {
+        var content: ?std.Io.File.Handle = null;
+        var real: *const std.Io.VTable = undefined;
+        var armed: std.atomic.Value(bool) = .init(false);
+
+        fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            if (armed.load(.acquire) and (if (content) |handle| handle == file.handle else (file.length(t.io) catch 0) == @FieldType(local.Backend, "data_allocations").record_bytes) and
+                armed.swap(false, .acq_rel)) return error.InputOutput;
+            return real.fileSync(context, file);
+        }
+    };
+    ReplayFault.real = t.io.vtable;
+    var vtable = t.io.vtable.*;
+    vtable.fileSync = ReplayFault.sync;
+    var fault_io = t.io;
+    fault_io.vtable = &vtable;
+    const Step = enum { seed, admit, refuse, intent, content, partial, replay, recover, collect, collected };
+    for ([_]Step{ .seed, .admit, .refuse, .intent, .content, .partial, .replay, .recover, .collect, .collected }) |step| {
+        const io = if (step == .intent or step == .content) fault_io else t.io;
+        var owner = try local.Backend.open(t.allocator, io, tmp.dir, "target", .{});
         defer owner.deinit();
+        var decoded: [Redo.max_objects]Redo.Put = undefined;
+        var restart = if (step != .seed) try Replay.Restart.open(&owner, &decoded) else null;
+        defer if (restart) |*r| r.deinit();
+        if (restart) |*r| switch (step) {
+            .admit => try t.expect(r.state == .prefix),
+            .recover, .collect, .collected => try t.expect(r.state == .applied),
+            else => try t.expect(r.state == .pending),
+        };
         var pages = try local.PageStore.init(&owner, 1);
         defer pages.deinit();
         var journal: local.Store = .{ .backend = &owner };
@@ -818,9 +846,9 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
         var data: local.DataStore = .{ .backend = &owner };
         const objects = data.objects();
         const log = data.log();
-        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "journal", Redo.rotating);
-        defer redo.deinit();
         if (step == .seed) {
+            var redo = try Redo.Wal.openDiskWithOptions(t.allocator, io, owner.directory, Replay.Restart.path, Redo.rotating);
+            defer redo.deinit();
             for (input.objects.objects.items) |item| _ = try objects.putImmutable(item.key, item.bytes, item.sha256);
             for (input.wal.partitions.items) |part| {
                 for (0..part.next_lsn) |lsn| {
@@ -833,40 +861,85 @@ fn checkCutRecovery(input: *const c.testing.PinnedCut) !void {
             }
             base = (try owner.data_allocations.current()).tail;
             try Redo.copyPrefix(input.wal, &redo, h.lsn, h.partition_id);
-            const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
-            defer t.allocator.free(scratch);
-            try input.candidate.publish(&redo, scratch);
+            continue;
+        }
+        const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+        defer t.allocator.free(scratch);
+        var puts: [Redo.max_objects]Redo.Put = undefined;
+        const redo = &restart.?.journal;
+        if (step == .admit) {
+            var stale = input.candidate;
+            stale.frame.header.writer_epoch += 1;
+            try t.expectError(error.StaleStorageEpoch, Replay.plan(&owner, redo, stale, scratch, &puts));
+            stale = input.candidate;
+            stale.frame.header.policy_epoch += 1;
+            try t.expectError(error.AuthorizationChanged, Replay.plan(&owner, redo, stale, scratch, &puts));
+            stale = input.candidate;
+            stale.frame.header.lsn += 1;
+            try t.expectError(error.WalLsnConflict, Replay.plan(&owner, redo, stale, scratch, &puts));
+            var plan = try Replay.plan(&owner, redo, input.candidate, scratch, &puts);
+            defer plan.close();
+            const before = owner.allocated;
+            original_charge = plan.projection_charge;
+            ceiling = before + plan.journal_charge + plan.projection_charge;
+            owner.limits.bytes = ceiling - 1;
+            try t.expectError(error.StorageQuota, plan.admit());
+            try t.expectEqual(before, owner.allocated);
+            try t.expectEqual(h.lsn, try redo.tailLsn(h.partition_id));
+            try t.expectEqual(base, (try owner.data_allocations.current()).tail);
+            owner.limits.bytes = ceiling;
+            try plan.admit();
+            try t.expectEqual(ceiling, owner.allocated);
+            try t.expectError(error.StorageQuota, owner.reserve(1, false));
+            try t.expectError(error.InvalidCutRedo, plan.admit());
+            try t.expect(!owner.collection.tryLock());
+            try t.expect(!owner.authority.tryLock(t.io));
+            try t.expectEqual(h.lsn, try owner.wal.log().tail(h.partition_id));
             continue;
         }
         try t.expectEqual(h.lsn + 1, try redo.tailLsn(h.partition_id));
-        var frames = try redo.readFrames(t.allocator, h.partition_id, h.lsn, 1);
-        defer frames.deinit();
-        var decoded: [Redo.max_objects]Redo.Put = undefined;
-        const cut = try Redo.fromJournal(frames.frames[0], &decoded);
-        try t.expectEqualDeep(input.candidate, cut);
+        const cut = if (accepted) restart.?.state.applied else restart.?.state.pending;
+        try t.expectEqual(base, cut.inventory.?.tail);
+        try t.expectEqualDeep(input.candidate.frame, cut.frame);
+        try t.expectEqualDeep(input.candidate.objects, cut.objects);
         try t.expectEqual(h.lsn + @as(u64, @intFromBool(accepted)), try log.tail(h.partition_id));
         for (input.wal.partitions.items) |part| {
             if (part.partition_id != h.partition_id) try t.expectEqual(part.next_lsn, try log.tail(part.partition_id));
         }
-        if (step == .refuse) {
-            owner.limits.bytes = owner.allocated;
-            const first = cut.objects[0];
-            try t.expectError(error.StorageQuota, objects.putImmutable(first.key, first.bytes, first.sha256));
-            try t.expectEqual(base, (try owner.data_allocations.current()).tail);
-            try t.expectEqual(null, try objects.head(first.key));
-            continue;
-        }
         if (!accepted) {
-            // Interrupt a prefix and retry it along with the remaining objects.
-            try t.expect(cut.objects.len > 1);
-            const pending = if (step == .partial) cut.objects[0 .. cut.objects.len / 2] else cut.objects;
-            var batches = std.mem.window(Redo.Put, pending, s.TransitObjectStore.max_put_batch, s.TransitObjectStore.max_put_batch);
-            var output: [s.TransitObjectStore.max_put_batch]s.TransitObjectStore.ObjectMeta = undefined;
-            while (batches.next()) |batch| {
-                try objects.putImmutableBatch(batch, output[0..batch.len]);
+            var plan = try Replay.plan(&owner, redo, cut, scratch, &puts);
+            defer plan.close();
+            if (step == .refuse) {
+                owner.limits.bytes = owner.allocated;
+                try t.expectError(error.StorageQuota, plan.admit());
+                try t.expectError(error.InvalidCutRedo, plan.materialize(1));
+                try t.expectEqual(base, (try owner.data_allocations.current()).tail);
+                try t.expectEqual(null, try owner.objects.headObject(cut.objects[0].key));
+                continue;
             }
-            if (step == .partial) continue;
-            _ = try log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, cut.frame.payload);
+            // A new owner must fit the remaining work inside the original
+            // ceiling even after a prefix made it to disk.
+            owner.limits.bytes = ceiling;
+            if (step == .replay) try t.expect(plan.projection_charge < original_charge);
+            try plan.admit();
+            const prepaid = owner.allocated;
+            try t.expect(!owner.collection.tryLock());
+            try t.expect(!owner.authority.tryLock(t.io));
+            try t.expect(cut.objects.len > 1);
+            if (step == .intent or step == .content) {
+                ReplayFault.content = if (step == .content) owner.objects.local.disk.?.objects_dir.handle else null;
+                ReplayFault.armed.store(true, .release);
+                try t.expectError(error.InputOutput, plan.materialize(cut.objects.len));
+                try t.expectEqual(base + s.TransitObjectStore.max_put_batch, (try owner.data_allocations.current()).tail);
+                try t.expect(!ReplayFault.armed.load(.acquire));
+                try t.expectEqual(step == .content, try owner.data_allocations.latest(plan.allocations[0].name()) != null);
+                try t.expectEqual(null, try owner.objects.headObject(cut.objects[0].key));
+                try t.expectError(error.InvalidCutRedo, plan.materialize(1));
+                continue;
+            }
+            try plan.materialize(if (step == .partial) cut.objects.len / 2 else cut.objects.len);
+            try t.expectEqual(prepaid, owner.allocated);
+            try t.expectError(error.InvalidCutRedo, plan.materialize(cut.objects.len));
             continue;
         }
         if (step == .recover) try t.expectEqual(base + cut.objects.len, (try owner.data_allocations.current()).tail);

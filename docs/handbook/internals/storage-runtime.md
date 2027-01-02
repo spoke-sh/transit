@@ -211,7 +211,12 @@ fence until completion. A failed
 group can leave a visible subset of complete private objects; it returns no page
 references and installs no new publication confirmations. Exact retries repeat
 the required barriers, and quota reservations remain charged after uncertainty.
-This grouping changes neither stored bytes nor the accepting owner or decision.
+The [local owner](../../../packages/zig/transit-backend-local/src/Backend.zig)
+checks missing data bytes before waiting for the direct-data inventory lock.
+With that lock held it charges the payloads and required inventory records
+together. A quota refusal leaves the charge and queue unchanged. The same
+rule applies to one object. Each batch has its own reservation, so earlier
+batches can remain on disk if a later batch fails.
 [`AllocationJournal`](../../../packages/zig/transit-backend-local/src/AllocationJournal.zig)
 checks cancellation before the inventory append, then protects that single
 bounded WAL batch through its durability barriers. Protection ends before
@@ -1041,9 +1046,10 @@ multi-writer or provider safety.
   native and policy caches at their exact Catalog roots. Known owned record
   types retain their decoded form, including principal sequences and domain
   binding IDs. Separate eight-page caches retain policy and required-dependency
-  scan pages, including
-  empty ranges, at the exact root/range/cursor. Hits decode directly from the
-  retained page. Evaluators still validate records, check current rights and
+  scan pages, including empty ranges, at the exact root, range and cursor.
+  Grant and dependency scans reuse decoded records in the same 16 slots
+  when the key, bytes and type match. Eviction requires another decode.
+  Evaluators still charge and validate records, check current rights and
   sample the time for lifetime checks. The caches hold no permission decisions.
   Private candidate records take precedence over cached published records,
   and a root change invalidates reuse.
@@ -1924,6 +1930,12 @@ checks the accepted catalog and the original participant pins against
 the provider. The `transaction common cut` tests interrupt a joint source
 and history spill and the later root batch independently.
 
+After evaluating a private Table statement, the catalog groups Table
+state, the statement result, both index paths and the workspace head.
+It charges each logical write before buffering and drains the group
+before token progress can refer to it. A failed spill leaves the
+admitted statement pending. Recovery resumes the same statement.
+
 The catalog freezes a paged participant directory and original attempt. Each
 written Table then accepts a preparation reference while preserving its public
 data root. This barrier prevents competing writes and ordinary reads. Commit
@@ -1931,6 +1943,14 @@ checks all serializable read/write logical guards, current permissions under one
 unchanged policy epoch, actual Table preparation acceptance and immutable data
 availability. A single coordination-log append decides the attempt. Read-only
 transactions retain their common cut without requiring current data versions.
+
+For a read-only commit with one Table, no writes and no execution
+condition, the catalog seals the empty preparation directory with the
+frozen attempt. This consumes one preparation step and saves a separate
+catalog publication. Current authorization and participant checks still
+precede the decision. A caller with one step can observe a decision with
+cleanup pending. Recovery consults the original coordinator log even if
+the decision reply was lost.
 
 Table resolution reopens the actual journal and checks prepared-directory
 membership before accepting private data roots. Abort clears the barrier without
@@ -1943,6 +1963,13 @@ This is an availability cost of the blocking design; successful ordinary reads
 do not resolve barriers implicitly. Whole-Table validation also admits false
 conflicts between disjoint logical writes. Physical flush, archive and pin
 bookkeeping do not change the logical conflict frontier.
+
+A lost reply can leave a durable journal decision ahead of catalog
+progress. Recovery uses that original decision. If the catalog already
+records a decision, settlement requires an exact match in the recovered
+coordination log before appending or resuming cleanup. Missing or
+contradictory evidence returns `InvalidTransactionControl`. Recover a
+consistent set of owners before retrying.
 
 Cleanup releases original pins and account reservations only after a terminal
 decision. The retained graph follows latest accepted transaction progress for

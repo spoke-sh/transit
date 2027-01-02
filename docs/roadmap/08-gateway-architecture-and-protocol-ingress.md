@@ -870,6 +870,28 @@ these boundaries and preserve independent readback timings. All absolute
 targets remain open. The earlier nested inventory sync trial hit an
 authority timeout and was withdrawn. Retain the ordered barrier.
 
+The [local session](../../packages/zig/transit-sql-service/src/Session.zig)
+can check identity in a fresh signed schema response when both routes
+share one local owner. Cold and split routes retain the identity query.
+At `8ae6e00eb` the warm probe counted zero separate identity requests
+on both clients, down from one at `9d20a8ee2`. Table calls remained at
+eight native and seven PostgreSQL. In opposite build orders on shared
+ext4 NVMe, 200 ordinary warm reads per client and revision gave native
+p95 of 23.27 → 22.30 ms and PostgreSQL 18.82 → 18.51 ms.
+
+[Read-only settlement](05-transactions-and-atomic-composition.md#publication-cost)
+at `4c4ed94ce` saved one catalog publication for a single Table.
+A separate one-read probe counted 208 → 187 foreground sync calls at
+native COMMIT and 196 → 178 on PostgreSQL. Both finished cleanup.
+Counts include concurrent calls. Use uninstrumented runs for latency.
+
+Warm reads also repeatedly decoded grants and required associations
+on verified page hits. Reusing the existing record cache at the exact
+root (`3245942bc` → `04eb150a7`) reduced native p50/p95 from 18.09/22.17
+to 16.74/20.48 ms and PostgreSQL from 13.90/17.36 to 12.86/16.26 ms.
+Each revision ran 200 ordinary warm reads per client on shared ext4
+in opposite build orders. Both still exceed the 1 ms target.
+
 **First review — attribute before changing the path**
 
 - [ ] Extend the [installed read counters](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read)

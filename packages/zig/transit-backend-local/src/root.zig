@@ -4,6 +4,7 @@ pub const Store = @import("Store.zig");
 pub const PageStore = @import("PageStore.zig");
 pub const DataStore = @import("DataStore.zig");
 pub const DataAuthority = @import("DataAuthority.zig");
+pub const TestCutReplay = if (@import("builtin").is_test) @import("cut_replay_test.zig") else void;
 pub const DataCuts = @import("DataCuts.zig");
 pub const DataCollection = @import("DataCollection.zig");
 pub const StorageCollection = @import("StorageCollection.zig");

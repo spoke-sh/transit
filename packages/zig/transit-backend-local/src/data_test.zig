@@ -141,6 +141,44 @@ test "direct owner cuts preserve their cursor when required history or fence is 
     try t.expectEqualDeep(future, cursor);
 }
 
+test "direct data quota refuses a whole batch before charging payloads or inventory" {
+    const Objects = storage.TransitObjectStore;
+    const Inventory = @import("DataAllocations.zig");
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+    defer owner.deinit();
+    const bytes = "private payload";
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+    const items = [_]Objects.ImmutablePut{
+        .{ .key = "first", .bytes = bytes, .sha256 = digest },
+        .{ .key = "second", .bytes = bytes, .sha256 = digest },
+    };
+    var output: [items.len]Objects.ObjectMeta = undefined;
+    const payload = bytes.len + 32 + 1024;
+    const inventory = Inventory.record_bytes + storage.TransitLog.alignedFrameSize(Inventory.queue_record_bytes) + 1024;
+    const one = payload + inventory;
+    const start = owner.allocated;
+    const queue = try owner.data_allocations.current();
+    owner.limits.bytes = start + one - 1;
+    try t.expectError(error.StorageQuota, owner.put("first", bytes, false));
+    try t.expectEqual(start, owner.allocated);
+    for ([_]usize{ payload, 2 * one - 1 }) |remaining| {
+        owner.limits.bytes = start + remaining;
+        try t.expectError(error.StorageQuota, owner.putBatch(&items, &output, false, true));
+        try t.expectEqual(start, owner.allocated);
+        try t.expectEqualDeep(queue, try owner.data_allocations.current());
+        for (items) |item| try t.expect(try owner.objects.objectStore().head(item.key) == null);
+    }
+    owner.limits.bytes = start + 2 * one;
+    try owner.putBatch(&items, &output, false, true);
+    try t.expectEqual(owner.limits.bytes, owner.allocated);
+    try owner.putBatch(&items, &output, false, true);
+    try t.expectEqual(queue.tail + items.len, (try owner.data_allocations.current()).tail);
+    try t.expectEqual(owner.limits.bytes, owner.allocated);
+}
+
 test "direct data inventory records newer content reuse before publication and recounts quota on reopen" {
     const Allocations = @import("DataAllocations.zig");
     var tmp = t.tmpDir(.{});
@@ -963,5 +1001,246 @@ test "cut redo restores allocation inventory across disk reopen and quota refusa
         defer accepted.deinit();
         try t.expectEqualDeep(cut.frame, accepted.frames[0]);
         try t.expectError(error.WalLsnConflict, log.append(h.partition_id, h.lsn, h.writer_epoch, h.policy_epoch, h.kind, cut.frame.payload));
+    }
+}
+
+test "cut redo refuses unrelated inventory without repairing a marker or publishing a frame" {
+    const Redo = storage.TestCutRedo;
+    const Replay = backend.TestCutReplay;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+    defer t.allocator.free(scratch);
+    var puts: [Redo.max_objects]Redo.Put = undefined;
+    {
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var pages = try backend.PageStore.init(&owner, 1);
+        defer pages.deinit();
+        var journal: backend.Store = .{ .backend = &owner };
+        const engine = try Engine.bootstrap(&journal, &pages, try genesis());
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "redo", .{});
+        defer redo.deinit();
+        var frame_bytes: [512]u8 = undefined;
+        const encoded = try storage.TransitLog.encodeFrame(10, 1, engine.head.authorization.revision + 1, 0, 0, .catalog_ddl, "candidate", &frame_bytes);
+        var items: [2]Redo.Put = undefined;
+        for (&items, [_][]const u8{ "retained", "missing" }) |*item, key| {
+            item.* = .{ .key = key, .bytes = key, .sha256 = undefined };
+            std.crypto.hash.sha2.Sha256.hash(key, &item.sha256, .{});
+        }
+        try owner.put("retained", "retained", false);
+        const candidate: Redo = .{ .frame = (try storage.TransitLog.decodeFrame(encoded)).frame, .objects = &items };
+        var plan = try Replay.plan(&owner, &redo, candidate, scratch, &puts);
+        defer plan.close();
+        try t.expectEqual(2, plan.cut.inventory.?.missing);
+        try plan.admit();
+    }
+    var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+    defer owner.deinit();
+    var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, tmp.dir, "redo", .{});
+    defer redo.deinit();
+    var frames = try redo.readFrames(t.allocator, 10, 0, 1);
+    defer frames.deinit();
+    var decoded: [Redo.max_objects]Redo.Put = undefined;
+    const cut = try Redo.fromJournal(frames.frames[0], &decoded);
+    // Same epoch, cursor, tail and activity as a completed intent. Only the
+    // stored key and digest distinguish it from the expected allocation.
+    try owner.put("unrelated", "other", false);
+    const before = owner.allocated;
+    try t.expectError(error.InvalidAllocationHistory, Replay.plan(&owner, &redo, cut, scratch, &puts));
+    try t.expectEqual(before, owner.allocated);
+    try t.expectEqual(0, try owner.wal.log().tail(10));
+    try t.expectEqual(null, try owner.objects.headObject("missing"));
+    const missing = try @import("DataAllocations.zig").Allocation.init(1, "missing", .{ .size = "missing".len, .sha256 = cut.objects[1].sha256 });
+    try t.expectEqual(null, try owner.data_allocations.latest(missing.name()));
+}
+
+test "cut redo discovery rejects ambiguous histories and incomplete projections before service" {
+    const Redo = storage.TestCutRedo;
+    const Restart = backend.TestCutReplay.Restart;
+    const Scenario = enum { absent, unmarked, empty, multiple, prefix, conflict, missing, marker, capacity, applied };
+    const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+    defer t.allocator.free(scratch);
+    for (std.enums.values(Scenario)) |scenario| {
+        var tmp = t.tmpDir(.{});
+        defer tmp.cleanup();
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var puts: [Redo.max_objects]Redo.Put = undefined;
+        if (scenario == .absent or scenario == .unmarked) {
+            if (scenario == .unmarked) try owner.directory.createDir(t.io, Restart.path, .default_dir);
+            try t.expectError(error.FileNotFound, Restart.open(&owner, &puts));
+            try t.expectError(error.FileNotFound, owner.directory.access(t.io, Restart.path ++ "/.definition", .{}));
+            continue;
+        }
+        var item: Redo.Put = .{ .key = "item", .bytes = "payload", .sha256 = undefined };
+        std.crypto.hash.sha2.Sha256.hash(item.bytes, &item.sha256, .{});
+        const id = 10;
+        const charge = blk: {
+            var wal = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, owner.directory, Restart.path, Redo.rotating);
+            defer wal.deinit();
+            if (scenario == .empty) break :blk 0;
+            _ = try wal.appendFrame(id, 0, 1, 1, .catalog_ddl, "first");
+            if (scenario == .multiple) _ = try wal.appendFrame(id + 1, 0, 1, 1, .catalog_ddl, "other");
+            _ = try owner.wal.appendFrame(id, 0, 1, 1, .catalog_ddl, if (scenario == .prefix) "alien" else "first");
+            var frame: [512]u8 = undefined;
+            const encoded = try storage.TransitLog.encodeFrame(id, 1, 1, 1, 0, .catalog_ddl, "cut", &frame);
+            const candidate: Redo = .{
+                .frame = (try storage.TransitLog.decodeFrame(encoded)).frame,
+                .objects = &.{item},
+                .inventory = .{ .tail = 0, .cursor = 0, .activity = 0, .missing = 1 },
+            };
+            try candidate.publish(&wal, scratch);
+            if (scenario != .prefix and scenario != .multiple) {
+                _ = try owner.wal.appendFrame(id, 1, 1, 1, .catalog_ddl, if (scenario == .conflict) "bad" else "cut");
+                if (scenario == .marker) {
+                    _ = try owner.objects.objectStore().putImmutable(item.key, item.bytes, item.sha256);
+                } else if (scenario == .capacity or scenario == .applied) {
+                    try owner.put(item.key, item.bytes, false);
+                }
+            }
+            break :blk try backend.Backend.countFiles(t.io, wal.disk.?.dir);
+        };
+        const before = owner.allocated;
+        if (scenario == .capacity or scenario == .applied) owner.limits.bytes = before + charge - @as(u64, @intFromBool(scenario == .capacity));
+        const tail = try owner.wal.tailLsn(id);
+        if (scenario == .applied) {
+            var restart = try Restart.open(&owner, &puts);
+            defer restart.deinit();
+            try t.expect(restart.state == .applied);
+            try t.expectEqual(before + charge, owner.allocated);
+        } else {
+            try t.expectError(switch (scenario) {
+                .capacity => error.StorageQuota,
+                .marker => error.InvalidAllocationHistory,
+                else => error.InvalidCutRedo,
+            }, Restart.open(&owner, &puts));
+            try t.expectEqual(before, owner.allocated);
+        }
+        try t.expectEqual(tail, try owner.wal.tailLsn(id));
+    }
+}
+
+test "cut redo credits only verified linked bytes when a descriptor never became durable" {
+    const Replay = backend.TestCutReplay;
+    const Redo = storage.TestCutRedo;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    const scratch = try t.allocator.alloc(u8, Redo.limit + 32);
+    defer t.allocator.free(scratch);
+    var puts: [Redo.max_objects]Redo.Put = undefined;
+    const payload = try t.allocator.alloc(u8, 128 * 1024);
+    defer t.allocator.free(payload);
+    @memset(payload, 42);
+    const ceiling = blk: {
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var pages = try backend.PageStore.init(&owner, 1);
+        defer pages.deinit();
+        var journal: backend.Store = .{ .backend = &owner };
+        const engine = try Engine.bootstrap(&journal, &pages, try genesis());
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, owner.directory, Replay.Restart.path, Redo.rotating);
+        defer redo.deinit();
+        var frame_bytes: [512]u8 = undefined;
+        const encoded = try storage.TransitLog.encodeFrame(10, 1, engine.head.authorization.revision + 1, 0, 0, .catalog_ddl, "candidate", &frame_bytes);
+        var items: [2]Redo.Put = .{
+            .{ .key = "large", .bytes = payload, .sha256 = undefined },
+            .{ .key = "small", .bytes = "remaining", .sha256 = undefined },
+        };
+        for (&items) |*item| std.crypto.hash.sha2.Sha256.hash(item.bytes, &item.sha256, .{});
+        var plan = try Replay.plan(&owner, &redo, .{ .frame = (try storage.TransitLog.decodeFrame(encoded)).frame, .objects = &items }, scratch, &puts);
+        defer plan.close();
+        try plan.admit();
+        try plan.materialize(1);
+        // Model a durable content link and sidecar with no durable key.
+        try owner.objects.deleteObject("large");
+        break :blk owner.allocated;
+    };
+    var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+    defer owner.deinit();
+    owner.limits.bytes = ceiling;
+    try t.expectEqual(null, try owner.objects.headObject("large"));
+    var decoded: [Redo.max_objects]Redo.Put = undefined;
+    var restart = try Replay.Restart.open(&owner, &decoded);
+    defer restart.deinit();
+    var plan = try Replay.plan(&owner, &restart.journal, restart.state.pending, scratch, &puts);
+    defer plan.close();
+    try plan.admit();
+    try plan.materialize(2);
+    try t.expect(owner.allocated <= ceiling);
+    try t.expectEqual(2, (try owner.data_allocations.current()).tail);
+    try t.expectEqual(1, try owner.wal.tailLsn(10));
+    const meta = (try owner.objects.objectStore().getObject("large", scratch)).?;
+    try t.expectEqual(payload.len, meta.size);
+    try t.expectEqualSlices(u8, payload, scratch[0..payload.len]);
+}
+
+test "cut redo restarts bounded temporary cleanup without unlinking final names" {
+    const Redo = storage.TestCutRedo;
+    const Restart = backend.TestCutReplay.Restart;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    var puts: [Redo.max_objects]Redo.Put = undefined;
+    const survivors = [_][]const u8{ "0123456789abcdef0", "0123456789abcdeF", "0123456789abcde_" };
+    const base = blk: {
+        var owner = try backend.Backend.open(t.allocator, t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        var redo = try Redo.Wal.openDiskWithOptions(t.allocator, t.io, owner.directory, Restart.path, Redo.rotating);
+        defer redo.deinit();
+        _ = try redo.appendFrame(10, 0, 1, 1, .catalog_ddl, "prefix");
+        _ = try owner.wal.appendFrame(10, 0, 1, 1, .catalog_ddl, "prefix");
+        const keys = owner.objects.local.disk.?.keys_dir;
+        for (survivors) |name| try keys.writeFile(t.io, .{ .sub_path = name, .data = "foreign" });
+        const before = try backend.Backend.countFiles(t.io, keys);
+        for (0..2 * storage.TransitObjectStore.max_put_batch + 1) |index| {
+            var name: [16]u8 = undefined;
+            _ = try std.fmt.bufPrint(&name, "{x:0>16}", .{index});
+            // A completed link can leave a private alias to durable data.
+            try owner.directory.hardLink(".definition", keys, &name, t.io, .{ .follow_symlinks = false });
+        }
+        break :blk before;
+    };
+    const Fault = struct {
+        var directory: ?std.Io.File.Handle = null;
+        var barriers: usize = 0;
+
+        fn sync(context: ?*anyopaque, file: std.Io.File) std.Io.File.SyncError!void {
+            if (directory == file.handle) {
+                barriers += 1;
+                if (barriers == 2) return error.InputOutput;
+            }
+            return t.io.vtable.fileSync(context, file);
+        }
+    };
+    var vtable = t.io.vtable.*;
+    vtable.fileSync = Fault.sync;
+    var fault_io = t.io;
+    fault_io.vtable = &vtable;
+    for (0..4) |pass| {
+        var owner = try backend.Backend.open(t.allocator, if (pass == 1) fault_io else t.io, tmp.dir, "native", .{});
+        defer owner.deinit();
+        const before = owner.allocated;
+        const keys = owner.objects.local.disk.?.keys_dir;
+        if (pass == 0) {
+            try t.expectError(error.CutCleanupPending, Restart.open(&owner, &puts));
+            try t.expectEqual(base + 32 * (storage.TransitObjectStore.max_put_batch + 1), try backend.Backend.countFiles(t.io, keys));
+            try t.expectEqual(before, owner.allocated);
+            continue;
+        }
+        if (pass == 1) {
+            Fault.directory = keys.handle;
+            try t.expectError(error.InputOutput, Restart.open(&owner, &puts));
+            try t.expectEqual(2, Fault.barriers);
+            try t.expectEqual(base + 32, try backend.Backend.countFiles(t.io, keys));
+            try t.expectEqual(before, owner.allocated);
+            continue;
+        }
+        var restart = try Restart.open(&owner, &puts);
+        defer restart.deinit();
+        try t.expect(restart.state == .prefix);
+        try t.expectEqual(base, try backend.Backend.countFiles(t.io, keys));
+        try t.expectEqual(before - @as(u64, if (pass == 2) 32 else 0), owner.allocated);
+        for (survivors) |name| try keys.access(t.io, name, .{});
+        try t.expectEqual(1, try owner.wal.tailLsn(10));
     }
 }
