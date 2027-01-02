@@ -102,6 +102,8 @@ test "retained revoked grants do not consume the active decision budget" {
     try store.putGrant(.{ .id = 101, .object = reference, .grantee = 1, .grantor = 0, .privileges = 1, .revision = 1 });
     var scans: core.catalog.ControlScanCache = .{};
     store.catalog.control_scan_cache = &scans;
+    var records: core.catalog.RecordCache = .{};
+    store.catalog.record_cache = &records;
     var check = try core.authorization.Evaluator(Store).init(&store, 1, .{ .records = 32 });
     const first = try check.evaluate(1, reference, 1);
     try t.expect(first.permits());
@@ -113,6 +115,9 @@ test "retained revoked grants do not consume the active decision budget" {
     try t.expectEqual(@as(u64, 0), (try store.grant(1)).?.privileges);
     const active = try store.grants(reference, 1, null);
     try t.expectEqual(@as(u64, 101), active.records[0].?.id);
+    const before = records.decoded_hits;
+    try t.expectEqualDeep(active, try store.grants(reference, 1, null));
+    try t.expectEqual(before + 1, records.decoded_hits);
     try t.expect(active.records[1] == null and active.next == null);
     try store.putGrant(.{ .id = 101, .object = reference, .grantee = 1, .grantor = 0, .privileges = 0, .revision = 1 });
     check = try core.authorization.Evaluator(Store).init(&store, 1, .{ .records = 32 });

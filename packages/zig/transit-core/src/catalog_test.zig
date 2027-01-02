@@ -417,3 +417,38 @@ test "complete candidates preserve read-your-writes and old roots through every 
     }
     std.debug.print("Complete catalog candidate: {d} separate stages, {d} shared stages; all acknowledgement faults preserved the old root.\n", .{ separate_stages, stages });
 }
+
+test "decoded dependencies in control scans follow the exact root and respect candidate isolation" {
+    const protocol = @import("root.zig").protocol;
+    const Association = protocol.Growth.Association;
+    var store: Store = .{};
+    defer store.deinit();
+    var catalog = try c.Catalog(Store).open(&store, .{});
+    var records: c.RecordCache = .{};
+    var scans: c.ControlScanCache = .{};
+    catalog.record_cache = &records;
+    catalog.control_scan_cache = &scans;
+    const range: c.Range = .{ .namespace = .required_association, .major = 7 };
+    const key = try c.key(.required_association, 7, 2, "");
+    const original: Association = .{ .pid = 7, .name = try protocol.Value.init("source"), .resource = 2, .revision = 1, .required = true };
+    try catalog.put(key, original);
+    const old = catalog.snapshot;
+    var first = try catalog.scan(Association, range, null);
+    first.records[0].?.value.name.data[0] = 'x';
+    try t.expectEqualDeep(original, (try catalog.scan(Association, range, null)).records[0].?.value);
+    try t.expectEqual(1, records.decoded_hits);
+    if (catalog.scan(protocol.Authorization.Grant, range, null)) |_| return error.WrongRecordTypeAccepted else |_| {}
+    try t.expectEqualDeep(original, (try catalog.scan(Association, range, null)).records[0].?.value);
+    var replacement = original;
+    replacement.revision += 1;
+    try catalog.put(key, replacement);
+    try t.expectEqualDeep(replacement, (try catalog.scan(Association, range, null)).records[0].?.value);
+    var retained = try c.Catalog(Store).open(&store, old);
+    retained.record_cache = &records;
+    retained.control_scan_cache = &scans;
+    try t.expectEqualDeep(original, (try retained.scan(Association, range, null)).records[0].?.value);
+    var pending: c.Candidate = .{};
+    catalog.pending = &pending;
+    try catalog.put(key, original);
+    try t.expectError(error.UnflushedCandidateScan, catalog.scan(Association, range, null));
+}
