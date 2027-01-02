@@ -437,6 +437,11 @@ test "decoded dependencies in control scans follow the exact root and respect ca
     first.records[0].?.value.name.data[0] = 'x';
     try t.expectEqualDeep(original, (try catalog.scan(Association, range, null)).records[0].?.value);
     try t.expectEqual(1, records.decoded_hits);
+    // Fault injection: the exact key under one root must have one value.
+    // A cached decode cannot override conflicting verified page bytes.
+    records.entries[0].?.value.?.data[0] ^= 1;
+    try t.expectError(error.InvalidCatalogSnapshot, catalog.scan(Association, range, null));
+    records.entries[0].?.value.?.data[0] ^= 1;
     if (catalog.scan(protocol.Authorization.Grant, range, null)) |_| return error.WrongRecordTypeAccepted else |_| {}
     try t.expectEqualDeep(original, (try catalog.scan(Association, range, null)).records[0].?.value);
     var replacement = original;
