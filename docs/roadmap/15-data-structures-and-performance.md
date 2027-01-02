@@ -220,6 +220,11 @@ This is a design and measurement sequence. Existing release gates still apply.
   work behind the decision only with a bounded replay suffix, verified
   checkpoints, retention floors, backpressure and reserved recovery space.
   Preserve the original snapshot and recheck rights before disclosure.
+  [Control scans](../../packages/zig/transit-core/src/catalog.zig) reuse
+  decoded grants and required associations within the existing 16 slots
+  per root. The [installed comparison](08-gateway-architecture-and-protocol-ingress.md#installed-sql-latency-plan)
+  improved warm reads. Check eviction under larger active policies before
+  changing capacity.
 - [ ] Validate compatible commands in order and share a flush across ready
   commands without waiting for another caller. Acknowledge only the
   confirmed contiguous prefix. Compare bounded workers with `io_uring`

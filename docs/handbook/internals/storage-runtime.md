@@ -1046,9 +1046,10 @@ multi-writer or provider safety.
   native and policy caches at their exact Catalog roots. Known owned record
   types retain their decoded form, including principal sequences and domain
   binding IDs. Separate eight-page caches retain policy and required-dependency
-  scan pages, including
-  empty ranges, at the exact root/range/cursor. Hits decode directly from the
-  retained page. Evaluators still validate records, check current rights and
+  scan pages, including empty ranges, at the exact root, range and cursor.
+  Grant and dependency scans reuse decoded records in the same 16 slots
+  when the key, bytes and type match. Eviction requires another decode.
+  Evaluators still charge and validate records, check current rights and
   sample the time for lifetime checks. The caches hold no permission decisions.
   Private candidate records take precedence over cached published records,
   and a root change invalidates reuse.

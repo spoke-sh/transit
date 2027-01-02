@@ -885,6 +885,13 @@ A separate one-read probe counted 208 → 187 foreground sync calls at
 native COMMIT and 196 → 178 on PostgreSQL. Both finished cleanup.
 Counts include concurrent calls. Use uninstrumented runs for latency.
 
+Warm reads also repeatedly decoded grants and required associations
+on verified page hits. Reusing the existing record cache at the exact
+root (`3245942bc` → `04eb150a7`) reduced native p50/p95 from 18.09/22.17
+to 16.74/20.48 ms and PostgreSQL from 13.90/17.36 to 12.86/16.26 ms.
+Each revision ran 200 ordinary warm reads per client on shared ext4
+in opposite build orders. Both still exceed the 1 ms target.
+
 **First review — attribute before changing the path**
 
 - [ ] Extend the [installed read counters](03-live-storage-and-sql-cutover.md#measure-the-storage-work-of-one-table-read)
